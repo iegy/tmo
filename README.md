@@ -22,11 +22,16 @@
 
 ## حالة المشروع
 
-**المرحلة 0** (الحالية):
+- [x] **المرحلة 0:** مسودة المواصفات v0.1 ([`spec/tmo-spec-v0.1.md`](spec/tmo-spec-v0.1.md))، ومكتبة `tmo-core` لقراءة وكتابة الملفات والتحقق منها، وأداة `tmo`
+- [x] **المرحلة 1:** محرك النصوص `tmo-text`: تشكيل الحروف العربية، العربي والإنجليزي والأرقام في نفس السطر، تقسيم السطور، وربط كل حرف مرسوم بمكانه في النص
+- [ ] **المرحلة 2:** التخطيط وتقسيم الصفحات، ودمج الخطوط في الملف
 
-- [x] مسودة المواصفات v0.1: [`spec/tmo-spec-v0.1.md`](spec/tmo-spec-v0.1.md)
-- [x] `tmo-core`: قراءة وكتابة الحاوية، التحقق من سلامتها، والتعديلات المتتالية
-- [x] `tmo`: أداة سطر أوامر للفحص والتحقق واستخراج النص
+مثال من محرك النصوص (الصورة مرسومة بالكامل من مخرجات المحرك):
+
+<p align="center">
+  <img src="docs/images/text-engine-arabic.svg" alt="فقرة عربية فيها English وأرقام، مرسومة بمحرك TMO" width="420">
+  <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="420">
+</p>
 
 الخطة الكاملة في [`ROADMAP.md`](ROADMAP.md).
 
@@ -40,6 +45,10 @@ cargo build --release
 ./target/release/tmo validate demo.tmo   # verify all checksums and document rules
 ./target/release/tmo text demo.tmo       # print the text, in logical order
 ./target/release/tmo inspect demo.tmo    # show revisions and chunks
+
+# Shape a paragraph with the text engine and write an SVG preview
+./target/release/tmo shape --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf \
+    --size 20 --width 260 --svg preview.svg "مرحبا بالعالم، Hello 2026"
 cargo test                               # run the test suite
 ```
 
@@ -48,10 +57,11 @@ cargo test                               # run the test suite
 ```
 spec/              The TMO format specification (CC BY 4.0)
 crates/tmo-core/   Container read/write/verify, document model (Apache-2.0)
+crates/tmo-text/   Text engine: shaping, bidi, line breaking, fallback
 crates/tmo-cli/    The `tmo` command-line tool
 ```
 
-Planned crates: `tmo-text` (shaping, bidi, line breaking), `tmo-layout`
+Planned crates: `tmo-layout`
 (pagination), `tmo-render`, `tmo-sign`, `tmo-convert` (Markdown/DOCX/HTML to
 TMO, TMO to PDF), `tmo-viewer` (web via WASM, and desktop).
 

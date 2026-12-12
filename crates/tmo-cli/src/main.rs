@@ -28,6 +28,27 @@ enum Command {
     Text { file: PathBuf },
     /// Write a small Arabic/English sample document.
     Sample { out: PathBuf },
+    /// Shape and break a paragraph with the text engine; print the lines, and
+    /// optionally write an SVG preview.
+    Shape {
+        /// The text to shape.
+        text: String,
+        /// OpenType font file(s), in fallback order.
+        #[arg(long = "font", required = true)]
+        fonts: Vec<PathBuf>,
+        /// Font size in points.
+        #[arg(long, default_value_t = 14.0)]
+        size: f64,
+        /// Line width in points.
+        #[arg(long, default_value_t = 300.0)]
+        width: f64,
+        /// Base direction: auto, rtl or ltr.
+        #[arg(long, default_value = "auto")]
+        dir: String,
+        /// Write an SVG preview to this file.
+        #[arg(long)]
+        svg: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -37,6 +58,14 @@ fn main() -> ExitCode {
         Command::Validate { file } => validate(file),
         Command::Text { file } => text(file),
         Command::Sample { out } => sample(out),
+        Command::Shape {
+            text,
+            fonts,
+            size,
+            width,
+            dir,
+            svg,
+        } => shape(text, fonts, size, width, dir, svg),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -161,5 +190,82 @@ fn sample(out: PathBuf) -> Res {
     };
     std::fs::write(&out, doc.to_bytes()?)?;
     println!("wrote {}", out.display());
+    Ok(())
+}
+
+fn shape(
+    text: String,
+    font_paths: Vec<PathBuf>,
+    size_pt: f64,
+    width_pt: f64,
+    dir: String,
+    svg: Option<PathBuf>,
+) -> Res {
+    use tmo_text::{BaseDirection, Font, FontStack, Paragraph, ParagraphStyle};
+
+    let fonts = font_paths
+        .iter()
+        .map(Font::from_file)
+        .collect::<Result<Vec<_>, _>>()?;
+    let fonts = FontStack::new(fonts)?;
+    let base = match dir.as_str() {
+        "rtl" => BaseDirection::Rtl,
+        "ltr" => BaseDirection::Ltr,
+        "auto" => BaseDirection::Auto,
+        other => return Err(format!("unknown direction `{other}`").into()),
+    };
+    let size = (size_pt * 100.0).round() as i32;
+    let width = (width_pt * 100.0).round() as i32;
+    let style = ParagraphStyle {
+        size,
+        base,
+        language: None,
+    };
+    let para = Paragraph::shape(&fonts, &text, &style)?;
+    let lines = para.break_lines(width);
+
+    println!(
+        "{} line(s), base direction {}",
+        lines.len(),
+        if para.is_rtl() { "RTL" } else { "LTR" }
+    );
+    if !para.missing_chars().is_empty() {
+        println!("missing glyphs for: {:?}", para.missing_chars());
+    }
+    for (n, line) in lines.iter().enumerate() {
+        println!(
+            "\nline {}: {:?}  ({:.2} pt wide, {} glyphs)",
+            n + 1,
+            &text[line.content.clone()],
+            line.width as f64 / 100.0,
+            line.glyphs.len()
+        );
+        for run in para.glyph_runs(line) {
+            let glyphs: Vec<String> = run
+                .glyphs
+                .iter()
+                .map(|(id, x, y)| {
+                    if *y == 0 {
+                        format!("{id}@{x}")
+                    } else {
+                        format!("{id}@{x},{y}")
+                    }
+                })
+                .collect();
+            println!("  font {} at x={}: {}", run.font, run.x, glyphs.join(" "));
+            let clusters: Vec<String> = run
+                .clusters
+                .iter()
+                .map(|(g, c)| format!("{g}->{c}"))
+                .collect();
+            println!("    clusters (glyph->char): {}", clusters.join(" "));
+        }
+    }
+    if let Some(path) = svg {
+        let doc =
+            tmo_text::svg::preview_svg(&para, &lines, width, size, tmo_text::svg::Align::Start);
+        std::fs::write(&path, doc)?;
+        println!("\nwrote {}", path.display());
+    }
     Ok(())
 }

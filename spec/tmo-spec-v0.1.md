@@ -233,7 +233,7 @@ The origin is the **top-left** corner of the page, y grows downward.
       "items": [
         { "kind": "glyphs", "block": "b1", "font": 1, "size": 2400,
           "color": "#1A1A1A", "x": 52000, "y": 9000,
-          "glyphs": [ [412, 0], [87, 1310], [530, 2105] ],
+          "glyphs": [ [412, 0, 0], [87, 1310, 0], [530, 2105, -380] ],
           "clusters": [ [0, 0], [1, 1], [2, 3] ] },
         { "kind": "image", "block": "b3", "image": 1,
           "x": 7000, "y": 20000, "w": 45000, "h": 25000 },
@@ -246,8 +246,11 @@ The origin is the **top-left** corner of the page, y grows downward.
 ```
 
 - `glyphs` items draw a run of glyphs from one font at one size.
-  - `glyphs` is a list of `[glyph_id, x_offset]` pairs, offsets in tu
-    relative to the run's `x`, left to right in **visual** order.
+  - `x` and `y` place the run: `y` is the **baseline**.
+  - `glyphs` is a list of `[glyph_id, x, y]` triples in tu, in **visual**
+    order (left to right): `x` is relative to the run's `x`, and `y` is the
+    offset from the baseline, positive downward (non-zero mostly for marks
+    such as Arabic harakat).
   - `block` names the `CONT` block the run comes from.
   - `clusters` maps glyphs back to text: each `[glyph_index, char_index]`
     pair says that glyph starts the cluster beginning at that character

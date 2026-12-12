@@ -15,4 +15,5 @@ path = "src/main.rs"
 
 [dependencies]
 tmo-core.workspace = true
+tmo-text.workspace = true
 clap = { version = "4", features = ["derive"] }

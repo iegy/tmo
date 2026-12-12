@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tmo-core", "crates/tmo-cli"]
+members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,3 +13,4 @@ rust-version = "1.75"
 
 [workspace.dependencies]
 tmo-core = { path = "crates/tmo-core" }
+tmo-text = { path = "crates/tmo-text" }

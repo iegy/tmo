@@ -1,0 +1,15 @@
+[package]
+name = "tmo-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustybuzz = "0.20.1"
+thiserror = "2"
+unicode-bidi = "0.3.18"
+unicode-linebreak = "0.1.5"
