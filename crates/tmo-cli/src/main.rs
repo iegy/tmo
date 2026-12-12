@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! `tmo`: command-line tool for TMO documents.
 
 use std::path::PathBuf;
@@ -11,7 +14,9 @@ use tmo_core::{Document, ReadOptions, TmoFile};
 #[command(
     name = "tmo",
     version,
-    about = "Inspect, verify and create TMO (.tmo) documents"
+    author = "Mohammed Hussein <https://iegy.net>",
+    about = "Inspect, verify and create TMO (.tmo) documents",
+    after_help = "TMO, Copyright (c) 2026 Mohammed Hussein (https://iegy.net). Apache-2.0."
 )]
 struct Cli {
     #[command(subcommand)]

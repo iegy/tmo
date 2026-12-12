@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Reading and verifying TMO containers (spec §2, §5, §6).
 //!
 //! Every offset and length in the file is treated as untrusted and checked

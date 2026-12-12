@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Writing TMO containers, including incremental updates (spec §2, §6).
 
 use std::collections::HashSet;

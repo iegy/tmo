@@ -1,3 +1,5 @@
+Copyright © 2026 Mohammed Hussein (https://iegy.net)
+
 # Specification license
 
 The TMO specification documents in this directory are licensed under the

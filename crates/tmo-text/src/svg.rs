@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! SVG preview of shaped lines, for debugging and demos.
 //!
 //! This is not the TMO renderer (that is `tmo-render`); it only draws glyph

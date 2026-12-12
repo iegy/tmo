@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 use tmo_convert::markdown::to_content;
 use tmo_core::model::*;
 

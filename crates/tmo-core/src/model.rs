@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Data model of the `MANI`, `CONT` and `meta` chunks (spec §4).
 
 use serde::{Deserialize, Serialize};

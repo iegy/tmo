@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Byte-level constants of the TMO container (spec §2).
 
 /// File magic: `\x89TMO\r\n\x1a\n`.

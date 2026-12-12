@@ -1,3 +1,6 @@
+/* Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+   SPDX-License-Identifier: Apache-2.0 */
+
 :root {
   --desk: #B8C3CC;
   --desk-deep: #A3B0BA;
@@ -234,6 +237,20 @@ button, input { color: inherit; }
   background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px;
 }
 
+/* ---------- Credit ---------- */
+.credit {
+  flex: none;
+  display: flex; align-items: center; gap: 18px;
+  padding: 0 16px; height: 34px;
+  background: var(--chrome);
+  border-top: 1px solid var(--chrome-line);
+  font-size: 12.5px; color: var(--ink-soft);
+}
+.credit p { margin: 0; }
+.credit a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.credit a:hover { text-decoration: underline; }
+.credit > a { margin-inline-start: auto; font-weight: 400; }
+
 /* ---------- Small screens ---------- */
 @media (max-width: 900px) {
   .copy-wide, #copyAll, #openOther { display: none; }
@@ -255,6 +272,8 @@ button, input { color: inherit; }
     box-shadow: -8px 0 24px rgba(29, 53, 87, .2);
   }
   .pages { padding: 16px 8px 50px; gap: 16px; }
+  .credit .made { display: none; }
+  .credit { height: 30px; gap: 12px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .seal.stamp svg { animation: none; }

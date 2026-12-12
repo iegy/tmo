@@ -2,6 +2,7 @@
 
 > Status: **Draft**. Anything in this document may change before 1.0.
 > Author: Mohammed Hussein ([iegy.net](https://iegy.net)).
+> Copyright © 2026 Mohammed Hussein. All rights not granted by the license below are reserved.
 > License: this specification is published under
 > [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Anyone may
 > implement it, in any software, open or closed.

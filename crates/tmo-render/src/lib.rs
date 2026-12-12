@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! # tmo-render
 //!
 //! Draws the fixed pages of a TMO document. Everything comes from the file

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 use tmo_text::*;
 
 const FONT: &[u8] = include_bytes!("fonts/NotoNaskhArabic-Regular.ttf");

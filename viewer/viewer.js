@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 // TMO web viewer. All parsing, checking and drawing happens in WebAssembly
 // (crates/tmo-wasm); this file only builds the page and handles input.
 // Nothing is sent over the network except fetching the viewer itself and,

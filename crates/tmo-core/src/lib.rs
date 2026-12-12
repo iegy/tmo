@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! # tmo-core
 //!
 //! Reference implementation of the TMO (`.tmo`) container: reading, writing,

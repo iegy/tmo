@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 use crate::chunk::ChunkType;
 
 /// Everything that can go wrong while reading or writing a TMO file.

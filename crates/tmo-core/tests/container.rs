@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 use tmo_core::format::{HEADER_CRC_AT, HEADER_LEN, TRAILER_LEN};
 use tmo_core::model::*;
 use tmo_core::*;

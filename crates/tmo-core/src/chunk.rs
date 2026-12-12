@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! Chunk types and chunk table entries (spec §2.3, §3).
 
 use std::fmt;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! # tmo-convert
 //!
 //! Conversions between TMO and other formats. For now: Markdown (CommonMark

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! High-level document API on top of the container.
 
 use std::collections::{BTreeMap, HashMap};

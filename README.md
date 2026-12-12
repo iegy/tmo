@@ -99,5 +99,9 @@ desktop viewer.
 
 ## License
 
-- Code: [Apache License 2.0](LICENSE), Copyright 2026 Mohammed Hussein
+Copyright © 2026 Mohammed Hussein (محمد حسين), [iegy.net](https://iegy.net).
+
+- Code: [Apache License 2.0](LICENSE). See [`NOTICE`](NOTICE).
 - Specification: [CC BY 4.0](spec/LICENSE.md). Anyone may implement the format.
+
+حقوق المشروع محفوظة لمحمد حسين. الرخصة بتسمح لأي حد يستخدم الكود ويعدّل فيه، بشرط إنه يحافظ على اسم صاحب المشروع وملف `NOTICE` وسطور الحقوق اللي في أول كل ملف. واسم "TMO" مش داخل في الرخصة.

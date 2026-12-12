@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! # tmo-layout
 //!
 //! Typesets a TMO document into fixed pages: it breaks the semantic content

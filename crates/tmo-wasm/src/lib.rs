@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
 //! # tmo-wasm
 //!
 //! The TMO reader and page renderer compiled to WebAssembly, for the web
