@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render"]
+members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,8 +12,15 @@ repository = "https://github.com/iegy/Mega"
 rust-version = "1.75"
 
 [workspace.dependencies]
-tmo-core = { path = "crates/tmo-core" }
+tmo-core = { path = "crates/tmo-core", default-features = false }
 tmo-text = { path = "crates/tmo-text" }
 tmo-layout = { path = "crates/tmo-layout" }
 tmo-convert = { path = "crates/tmo-convert" }
 tmo-render = { path = "crates/tmo-render" }
+
+# Small WebAssembly for the web viewer: `cargo build --profile wasm`.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1

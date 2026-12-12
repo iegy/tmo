@@ -1,3 +1,7 @@
 /target
 *.tmo
 !examples/*.tmo
+
+# Viewer build output
+/viewer/pkg/
+/viewer/report-ar.tmo

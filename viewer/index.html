@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عارض TMO</title>
+<meta name="description" content="اعرض ملفات ‎.tmo‎ في المتصفح: نص حقيقي قابل للتحديد والبحث، وتحقق من سلامة الملف، بدون رفع أي شيء.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231D3557%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-family=%22Georgia,serif%22 font-size=%2214%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3ET%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand" aria-label="عارض TMO">
+    <span class="mark">TMO</span>
+    <span class="name" id="docTitle">عارض</span>
+  </div>
+
+  <div class="tools" id="tools" hidden>
+    <button class="icon" id="toggleSide" aria-label="الفهرس والمعلومات" aria-controls="side" aria-expanded="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </button>
+    <div class="group pager" role="group" aria-label="الصفحات">
+      <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" value="1">
+      <span class="of">من <span id="pageTotal">١</span></span>
+    </div>
+    <div class="group zoom-group" role="group" aria-label="التكبير">
+      <button class="icon" id="zoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+      <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض">١٠٠٪</button>
+      <button class="icon" id="zoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+    </div>
+    <form class="search" id="searchForm" role="search">
+      <input id="searchInput" type="search" placeholder="ابحث في المستند" aria-label="ابحث في المستند" autocomplete="off">
+      <span class="hits" id="searchHits" aria-live="polite"></span>
+      <button type="button" class="icon small" id="prevHit" aria-label="النتيجة السابقة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></button>
+      <button type="button" class="icon small" id="nextHit" aria-label="النتيجة التالية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+    </form>
+    <button class="text" id="copyAll">نسخ النص كله</button>
+    <button class="text" id="openOther">فتح ملف آخر</button>
+  </div>
+
+  <button class="seal" id="seal" hidden aria-controls="side">
+    <svg viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="17" class="ring"/>
+      <circle cx="20" cy="20" r="13" class="ring thin"/>
+      <path d="M13.5 20.5l4.5 4.5 8.5-9" class="tick"/>
+    </svg>
+    <span class="seal-text"><strong>ملف سليم</strong><small id="sealDetail"></small></span>
+  </button>
+</header>
+
+<main class="room">
+  <aside class="side" id="side" hidden>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tabOutline" aria-selected="true" aria-controls="outline">الفهرس</button>
+      <button role="tab" id="tabInfo" aria-selected="false" aria-controls="info">عن الملف</button>
+    </nav>
+    <div class="panel" id="outline" role="tabpanel" aria-labelledby="tabOutline"></div>
+    <div class="panel" id="info" role="tabpanel" aria-labelledby="tabInfo" hidden></div>
+  </aside>
+
+  <section class="desk" id="desk" tabindex="-1" aria-label="صفحات المستند">
+    <div class="welcome" id="welcome">
+      <svg class="sheet" viewBox="0 0 120 150" aria-hidden="true">
+        <path d="M10 6h72l28 28v110H10z" class="paper"/>
+        <path d="M82 6v28h28" class="fold"/>
+        <path d="M28 58h64M28 72h64M40 86h52M28 100h64M52 114h40" class="lines"/>
+      </svg>
+      <h1>اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
+      <p>اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
+      <div class="actions">
+        <label class="primary" for="fileInput">اختر ملفًا</label>
+        <button class="secondary" id="openSample">افتح ملف المثال</button>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+    </div>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<input type="file" id="fileInput" accept=".tmo,application/octet-stream" hidden>
+<div class="drop" id="drop" hidden><p>أفلت الملف لفتحه</p></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

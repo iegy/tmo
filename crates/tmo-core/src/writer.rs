@@ -10,6 +10,19 @@ use crate::reader::{ReadOptions, TmoFile};
 /// zstd level used for compressed chunks: a good size/speed balance.
 pub const ZSTD_LEVEL: i32 = 9;
 
+/// Compresses with the reference zstd library.
+#[cfg(feature = "native-zstd")]
+fn compress(data: &[u8]) -> Result<Vec<u8>> {
+    Ok(zstd::bulk::compress(data, ZSTD_LEVEL)?)
+}
+
+/// Compresses with the pure-Rust encoder (no C toolchain needed).
+#[cfg(not(feature = "native-zstd"))]
+fn compress(data: &[u8]) -> Result<Vec<u8>> {
+    use ruzstd::encoding::{compress_to_vec, CompressionLevel};
+    Ok(compress_to_vec(data, CompressionLevel::Fastest))
+}
+
 /// Builds a new TMO file, or a new revision appended to an existing one.
 ///
 /// ```
@@ -90,7 +103,7 @@ impl Writer {
         }
         let stored: std::borrow::Cow<[u8]> = match encoding {
             Encoding::Stored => data.into(),
-            Encoding::Zstd => zstd::bulk::compress(data, ZSTD_LEVEL)?.into(),
+            Encoding::Zstd => compress(data)?.into(),
         };
         let entry = ChunkEntry {
             ty,
@@ -111,7 +124,7 @@ impl Writer {
     /// Adds a chunk, compressing it with zstd only if that makes it smaller.
     pub fn add_chunk_auto(&mut self, ty: ChunkType, id: u32, data: &[u8]) -> Result<()> {
         let encoding = if data.len() >= 64 {
-            let compressed = zstd::bulk::compress(data, ZSTD_LEVEL)?;
+            let compressed = compress(data)?;
             if compressed.len() < data.len() {
                 Encoding::Zstd
             } else {

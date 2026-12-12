@@ -25,7 +25,7 @@
 - [x] **المرحلة 0:** مسودة المواصفات v0.1 ([`spec/tmo-spec-v0.1.md`](spec/tmo-spec-v0.1.md))، ومكتبة `tmo-core` لقراءة وكتابة الملفات والتحقق منها، وأداة `tmo`
 - [x] **المرحلة 1:** محرك النصوص `tmo-text`: تشكيل الحروف العربية، العربي والإنجليزي والأرقام في نفس السطر، تقسيم السطور، وربط كل حرف مرسوم بمكانه في النص
 - [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
-- [ ] **المرحلة 3:** عارض للمتصفح، والتحويل لـ PDF
+- [ ] **المرحلة 3:** عارض للمتصفح ✅ (في [`viewer/`](viewer/))، والتحويل لـ PDF (جاري)
 
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
@@ -39,6 +39,12 @@
 <p align="center">
   <img src="docs/images/text-engine-arabic.svg" alt="فقرة عربية فيها English وأرقام، مرسومة بمحرك TMO" width="400">
   <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="400">
+</p>
+
+**العارض في المتصفح:** بيفتح ملف .tmo جوه المتصفح بالكامل (WebAssembly)، من غير ما يرفعه لأي مكان. بيتأكد من سلامة كل جزء في الملف قبل ما يعرضه، والنص قابل للتحديد والنسخ والبحث بالعربي صح، حتى لو الكلمة فيها تشكيل:
+
+<p align="center">
+  <img src="docs/images/viewer.png" alt="عارض TMO في المتصفح: صفحة عربية، ونتائج بحث متعلّمة على الكلمات، ولوحة بتقول إن الملف سليم" width="820">
 </p>
 
 الخطة الكاملة في [`ROADMAP.md`](ROADMAP.md).
@@ -60,6 +66,9 @@ cargo build --release
 ./target/release/tmo render report.tmo -o report.html          # all pages
 ./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
 
+# The web viewer (needs the wasm32 target and wasm-bindgen-cli, see viewer/build.sh)
+./viewer/build.sh && python3 -m http.server -d viewer 8000   # open http://localhost:8000
+
 # Shape a paragraph with the text engine and write an SVG preview
 ./target/release/tmo shape --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf \
     --size 20 --width 260 --svg preview.svg "مرحبا بالعالم، Hello 2026"
@@ -73,14 +82,16 @@ spec/              The TMO format specification (CC BY 4.0)
 crates/tmo-core/   Container read/write/verify, document model (Apache-2.0)
 crates/tmo-text/   Text engine: shaping, bidi, line breaking, fallback
 crates/tmo-layout/ Pagination into fixed pages, font subsetting
-crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML)
+crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML), text layer, outline
 crates/tmo-convert/ Markdown to TMO
 crates/tmo-cli/    The `tmo` command-line tool
+crates/tmo-wasm/   WebAssembly bindings used by the web viewer
+viewer/            The web viewer (static HTML/CSS/JS, no build step besides the wasm)
 examples/          Sample documents
 ```
 
-Planned crates: `tmo-sign` (signatures, encryption), PDF export in
-`tmo-convert`, `tmo-viewer` (web via WASM, and desktop).
+Planned: PDF export in `tmo-convert`, `tmo-sign` (signatures, encryption), a
+desktop viewer.
 
 ## Author
 

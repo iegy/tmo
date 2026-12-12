@@ -1,0 +1,216 @@
+//! # tmo-wasm
+//!
+//! The TMO reader and page renderer compiled to WebAssembly, for the web
+//! viewer in `viewer/`. Opening a file checks every chunk's checksum and
+//! validates the document before anything is shown. The API passes plain
+//! strings and numbers; structured results are JSON.
+
+use serde::Serialize;
+use tmo_core::model::{Direction, Profile};
+use tmo_core::{Document, TmoFile};
+use tmo_render::TextLine;
+use wasm_bindgen::prelude::*;
+
+/// An opened, verified TMO document.
+#[wasm_bindgen]
+pub struct TmoDocument {
+    doc: Document,
+    layers: Vec<Vec<TextLine>>,
+    info: String,
+}
+
+#[derive(Serialize)]
+struct ChunkInfo {
+    #[serde(rename = "type")]
+    ty: String,
+    id: u32,
+    encoding: &'static str,
+    stored: u64,
+    raw: u64,
+    critical: bool,
+}
+
+#[derive(Serialize)]
+struct Info<'a> {
+    title: Option<&'a str>,
+    authors: &'a [String],
+    subject: Option<&'a str>,
+    created: Option<&'a str>,
+    modified: Option<&'a str>,
+    keywords: &'a [String],
+    lang: &'a str,
+    rtl: bool,
+    fixed: bool,
+    generator: Option<&'a str>,
+    format_version: String,
+    file_size: usize,
+    revisions: usize,
+    pages: usize,
+    fonts: usize,
+    chunks: Vec<ChunkInfo>,
+    /// Every chunk's CRC-32 matched and the document passed validation.
+    verified: bool,
+}
+
+#[wasm_bindgen]
+impl TmoDocument {
+    /// Parses, verifies and validates a `.tmo` file.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>) -> Result<TmoDocument, JsError> {
+        let file_size = bytes.len();
+        let file = TmoFile::parse(bytes)?;
+        file.verify_all()?;
+        let doc = Document::from_file(&file)?;
+        doc.validate()?;
+        let layers = if doc.layout.is_some() {
+            tmo_render::text_layers(&doc)?
+        } else {
+            Vec::new()
+        };
+        let (major, minor) = file.version();
+        let meta = doc.meta.as_ref();
+        let info = Info {
+            title: meta.and_then(|m| m.title.as_deref()),
+            authors: meta.map_or(&[], |m| m.authors.as_slice()),
+            subject: meta.and_then(|m| m.subject.as_deref()),
+            created: meta.and_then(|m| m.created.as_deref()),
+            modified: meta.and_then(|m| m.modified.as_deref()),
+            keywords: meta.map_or(&[], |m| m.keywords.as_slice()),
+            lang: &doc.manifest.lang,
+            rtl: doc.manifest.dir == Direction::Rtl,
+            fixed: doc.manifest.profile == Profile::Fixed,
+            generator: doc.manifest.generator.as_deref(),
+            format_version: format!("{major}.{minor}"),
+            file_size,
+            revisions: file.revisions()?.len(),
+            pages: tmo_render::page_count(&doc),
+            fonts: doc.fonts.len(),
+            chunks: file
+                .entries()
+                .iter()
+                .map(|e| ChunkInfo {
+                    ty: e.ty.as_str().to_owned(),
+                    id: e.id,
+                    encoding: e.encoding.name(),
+                    stored: e.stored_len,
+                    raw: e.raw_len,
+                    critical: e.ty.is_critical(),
+                })
+                .collect(),
+            verified: true,
+        };
+        let info = serde_json::to_string(&info)?;
+        Ok(TmoDocument { doc, layers, info })
+    }
+
+    /// Number of fixed pages (0 for a reflow-only document).
+    #[wasm_bindgen(js_name = pageCount)]
+    pub fn page_count(&self) -> usize {
+        tmo_render::page_count(&self.doc)
+    }
+
+    /// `[width, height]` of a page in points.
+    #[wasm_bindgen(js_name = pageSize)]
+    pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
+        let page = self
+            .doc
+            .layout
+            .as_ref()
+            .and_then(|l| l.pages.get(index))
+            .ok_or_else(|| JsError::new(&format!("page {} does not exist", index + 1)))?;
+        Ok(vec![page.width as f64 / 100.0, page.height as f64 / 100.0])
+    }
+
+    /// The page drawn as SVG, from the embedded fonts only.
+    #[wasm_bindgen(js_name = pageSvg)]
+    pub fn page_svg(&self, index: usize) -> Result<String, JsError> {
+        Ok(tmo_render::page_to_svg(&self.doc, index)?)
+    }
+
+    /// The page's text lines as JSON (lengths in points).
+    #[wasm_bindgen(js_name = textLayer)]
+    pub fn text_layer(&self, index: usize) -> Result<String, JsError> {
+        #[derive(Serialize)]
+        struct Line<'a> {
+            block: &'a str,
+            text: &'a str,
+            start: u32,
+            x: f64,
+            top: f64,
+            width: f64,
+            height: f64,
+            size: f64,
+            rtl: bool,
+            /// Per character `[x0, x1]` in points; equal values mean no glyph.
+            boxes: Vec<[f64; 2]>,
+        }
+        let lines = self
+            .layers
+            .get(index)
+            .ok_or_else(|| JsError::new(&format!("page {} does not exist", index + 1)))?;
+        let pt = |v: i32| v as f64 / 100.0;
+        let out: Vec<Line> = lines
+            .iter()
+            .map(|l| Line {
+                block: &l.block,
+                text: &l.text,
+                start: l.start,
+                x: pt(l.x),
+                top: pt(l.top),
+                width: pt(l.width),
+                height: pt(l.height),
+                size: pt(l.size),
+                rtl: l.rtl,
+                boxes: l.boxes.iter().map(|&[a, b]| [pt(a), pt(b)]).collect(),
+            })
+            .collect();
+        Ok(serde_json::to_string(&out)?)
+    }
+
+    /// Headings as JSON: `[{block, level, text, page, top}]`, top in points.
+    pub fn outline(&self) -> Result<String, JsError> {
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            block: &'a str,
+            level: u8,
+            text: &'a str,
+            page: usize,
+            top: f64,
+        }
+        let entries = tmo_render::outline(&self.doc)?;
+        let out: Vec<Entry> = entries
+            .iter()
+            .map(|e| Entry {
+                block: &e.block,
+                level: e.level,
+                text: &e.text,
+                page: e.page,
+                top: e.top as f64 / 100.0,
+            })
+            .collect();
+        Ok(serde_json::to_string(&out)?)
+    }
+
+    /// The whole document as plain text, in logical order.
+    #[wasm_bindgen(js_name = plainText)]
+    pub fn plain_text(&self) -> String {
+        self.doc.content.plain_text()
+    }
+
+    /// The semantic content tree as JSON (the `CONT` chunk).
+    #[wasm_bindgen(js_name = contentJson)]
+    pub fn content_json(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.doc.content)?)
+    }
+
+    /// Metadata, integrity and structure as JSON.
+    pub fn info(&self) -> String {
+        self.info.clone()
+    }
+}
+
+/// The library version.
+#[wasm_bindgen]
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}

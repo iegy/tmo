@@ -229,7 +229,10 @@ fn decompress_bounded(stored: &[u8], e: &ChunkEntry) -> Result<Vec<u8>> {
         id: e.id,
         msg,
     };
-    let decoder = zstd::stream::read::Decoder::new(stored).map_err(|x| err(x.to_string()))?;
+    // Pure-Rust decoder: untrusted input never reaches C code. It also caps
+    // the window size a frame may ask for.
+    let decoder =
+        ruzstd::decoding::StreamingDecoder::new(stored).map_err(|x| err(x.to_string()))?;
     let mut out = Vec::with_capacity(e.raw_len.min(1 << 20) as usize);
     // Read one byte more than declared to detect oversized output.
     decoder

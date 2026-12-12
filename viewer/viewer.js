@@ -1,0 +1,650 @@
+// TMO web viewer. All parsing, checking and drawing happens in WebAssembly
+// (crates/tmo-wasm); this file only builds the page and handles input.
+// Nothing is sent over the network except fetching the viewer itself and,
+// on request, the bundled sample.
+
+import init, { TmoDocument } from "./pkg/tmo_wasm.js";
+
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat("ar-EG");
+const n = (v) => nf.format(v);
+const PT_TO_PX = 96 / 72;
+const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+const state = {
+  doc: null,
+  info: null,
+  pages: [],      // { el, w, h, layer, lines, spans, drawn }
+  zoom: 1,
+  fit: true,
+  hits: [],
+  hit: -1,
+  observer: null,
+};
+
+const ready = init();
+
+// ---------------------------------------------------------------- opening
+
+async function openBytes(bytes, name) {
+  await ready;
+  let doc;
+  try {
+    doc = new TmoDocument(bytes);
+  } catch (e) {
+    showError(`تعذّر فتح «${name}»: ${messageOf(e)}`);
+    return;
+  }
+  if (state.doc) state.doc.free();
+  state.doc = doc;
+  state.info = JSON.parse(doc.info());
+  $("error").hidden = true;
+  buildDocument(name);
+}
+
+function messageOf(e) {
+  const m = String(e && e.message ? e.message : e);
+  if (/magic|not a TMO/i.test(m)) return "هذا ليس ملف TMO.";
+  if (/crc|checksum/i.test(m)) return "الملف تالف أو تم تعديله: أحد الأجزاء لا يطابق رمز التحقق الخاص به.";
+  return `الملف غير صالح (${m}).`;
+}
+
+function showError(text) {
+  const el = $("error");
+  el.textContent = text;
+  el.hidden = false;
+  $("welcome").hidden = false;
+}
+
+async function openFile(file) {
+  if (!file) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  openBytes(buf, file.name);
+}
+
+async function openUrl(url, name) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    openBytes(new Uint8Array(await res.arrayBuffer()), name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openSample() {
+  for (const url of ["report-ar.tmo", "../examples/report-ar.tmo"]) {
+    if (await openUrl(url, "report-ar.tmo")) return;
+  }
+  showError("ملف المثال غير موجود بجانب العارض.");
+}
+
+// ------------------------------------------------------------- building
+
+function buildDocument(name) {
+  const { doc, info } = state;
+  const count = doc.pageCount();
+  document.title = `${info.title || name} — عارض TMO`;
+  document.documentElement.lang = info.lang || "ar";
+  $("docTitle").textContent = info.title || name;
+  $("welcome").hidden = true;
+  $("tools").hidden = false;
+  $("side").hidden = window.innerWidth <= 760;
+  $("toggleSide").setAttribute("aria-expanded", String(!$("side").hidden));
+  $("pageTotal").textContent = n(count);
+
+  const seal = $("seal");
+  seal.hidden = false;
+  $("sealDetail").textContent = `${n(info.chunks.length)} أجزاء متحقق منها`;
+  seal.classList.remove("stamp");
+  void seal.offsetWidth;
+  seal.classList.add("stamp");
+
+  const pagesEl = $("pages");
+  pagesEl.textContent = "";
+  if (state.observer) state.observer.disconnect();
+  state.pages = [];
+  state.hits = [];
+  state.hit = -1;
+  $("searchHits").textContent = "";
+
+  if (count === 0) {
+    const p = document.createElement("p");
+    p.className = "empty-note";
+    p.textContent = "هذا المستند بلا صفحات ثابتة (ملف «reflow»). عرضه المرن قادم في إصدار لاحق؛ يمكنك نسخ نصه الآن.";
+    pagesEl.append(p);
+  }
+
+  for (let i = 0; i < count; i++) {
+    const [w, h] = doc.pageSize(i);
+    const el = document.createElement("div");
+    el.className = "page";
+    el.dataset.index = i;
+    el.setAttribute("aria-label", `صفحة ${n(i + 1)}`);
+    const layer = document.createElement("div");
+    layer.className = "layer";
+    layer.style.width = `${w}px`;
+    layer.style.height = `${h}px`;
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = `${n(i + 1)} / ${n(count)}`;
+    el.append(layer, label);
+    pagesEl.append(el);
+    const lines = JSON.parse(doc.textLayer(i));
+    state.pages.push({ el, w, h, layer, lines, spans: [], drawn: false });
+  }
+
+  layoutPages();
+  state.pages.forEach(buildTextLayer);
+
+  state.observer = new IntersectionObserver(onVisible, {
+    root: $("desk"),
+    rootMargin: "800px 0px",
+  });
+  state.pages.forEach((p) => state.observer.observe(p.el));
+
+  buildOutline();
+  buildInfo();
+  $("desk").scrollTop = 0;
+  $("desk").focus({ preventScroll: true });
+}
+
+function onVisible(entries) {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    const p = state.pages[+e.target.dataset.index];
+    if (p.drawn) continue;
+    p.drawn = true;
+    const holder = document.createElement("div");
+    // The SVG comes from our own renderer: paths, rects and validated colours.
+    holder.innerHTML = state.doc.pageSvg(+e.target.dataset.index);
+    const svg = holder.firstElementChild;
+    svg.classList.add("drawing");
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    svg.setAttribute("aria-hidden", "true");
+    p.el.prepend(svg);
+  }
+}
+
+// The text layer is built in page units (1 unit = 1 pt) and scaled as a
+// whole, so zooming never has to re-measure.
+const measure = document.createElement("canvas").getContext("2d");
+
+function buildTextLayer(p) {
+  const frag = document.createDocumentFragment();
+  for (const line of p.lines) {
+    const span = document.createElement("span");
+    const text = line.text.replace(/\n$/, "");
+    span.textContent = line.text;
+    span.dir = line.rtl ? "rtl" : "ltr";
+    const size = line.size;
+    span.style.fontSize = `${size}px`;
+    span.style.left = `${line.x}px`;
+    span.style.top = `${line.top + (line.height - size) / 2}px`;
+    measure.font = `${size}px sans-serif`;
+    const natural = measure.measureText(text).width;
+    if (natural > 0) span.style.transform = `scale(${line.width / natural}, ${line.height / size})`;
+    span.style.transformOrigin = "0 0";
+    frag.append(span);
+    p.spans.push(span);
+  }
+  p.layer.append(frag);
+}
+
+function layoutPages() {
+  if (!state.pages.length) return;
+  if (state.fit) {
+    const avail = $("desk").clientWidth - (window.innerWidth <= 760 ? 16 : 48);
+    const widest = Math.max(...state.pages.map((p) => p.w));
+    state.zoom = Math.max(0.25, Math.min(2, avail / (widest * PT_TO_PX)));
+  }
+  const s = state.zoom * PT_TO_PX;
+  for (const p of state.pages) {
+    p.el.style.width = `${p.w * s}px`;
+    p.el.style.height = `${p.h * s}px`;
+    p.layer.style.transform = `scale(${s})`;
+  }
+  $("zoomLabel").textContent = `${n(Math.round(state.zoom * 100))}٪`;
+  $("zoomLabel").setAttribute("aria-label", state.fit ? "التكبير: ملاءمة العرض" : "ملاءمة العرض");
+  redrawHits();
+}
+
+function setZoom(z) {
+  const desk = $("desk");
+  const ratio = desk.scrollTop / Math.max(1, desk.scrollHeight);
+  state.fit = false;
+  state.zoom = z;
+  layoutPages();
+  desk.scrollTop = ratio * desk.scrollHeight;
+}
+
+function stepZoom(dir) {
+  const z = state.zoom;
+  const next = dir > 0 ? ZOOMS.find((v) => v > z + 0.01) : [...ZOOMS].reverse().find((v) => v < z - 0.01);
+  if (next) setZoom(next);
+}
+
+// ------------------------------------------------------------ navigation
+
+function currentPage() {
+  const desk = $("desk");
+  const mid = desk.scrollTop + desk.clientHeight / 3;
+  let idx = 0;
+  for (const p of state.pages) {
+    if (p.el.offsetTop <= mid) idx = +p.el.dataset.index;
+  }
+  return idx;
+}
+
+function goTo(index, topPt = 0) {
+  const p = state.pages[Math.max(0, Math.min(state.pages.length - 1, index))];
+  if (!p) return;
+  const s = state.zoom * PT_TO_PX;
+  $("desk").scrollTo({ top: p.el.offsetTop + topPt * s - 20 });
+}
+
+$("desk").addEventListener("scroll", () => {
+  if (document.activeElement !== $("pageInput")) $("pageInput").value = n(currentPage() + 1);
+}, { passive: true });
+
+function parseNumber(s) {
+  const western = s.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  return parseInt(western, 10);
+}
+
+$("pageInput").addEventListener("change", (e) => {
+  const v = parseNumber(e.target.value);
+  if (v >= 1) goTo(v - 1);
+  e.target.value = n(currentPage() + 1);
+});
+$("pageInput").addEventListener("focus", (e) => e.target.select());
+
+// --------------------------------------------------------------- outline
+
+function buildOutline() {
+  const box = $("outline");
+  box.textContent = "";
+  const items = JSON.parse(state.doc.outline());
+  if (!items.length) {
+    const p = document.createElement("p");
+    p.className = "empty-note";
+    p.textContent = "لا توجد عناوين في هذا المستند.";
+    box.append(p);
+    return;
+  }
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.className = "outline-item";
+    b.dataset.level = it.level;
+    const pg = document.createElement("span");
+    pg.className = "pg";
+    pg.textContent = n(it.page + 1);
+    b.append(pg, document.createTextNode(it.text));
+    b.addEventListener("click", () => {
+      goTo(it.page, it.top);
+      if (window.innerWidth <= 760) toggleSide(false);
+    });
+    box.append(b);
+  }
+}
+
+// ------------------------------------------------------------------ info
+
+function sizeText(bytes) {
+  if (bytes < 1024) return `${n(bytes)} بايت`;
+  if (bytes < 1024 * 1024) return `${n(Math.round(bytes / 102.4) / 10)} ك.ب`;
+  return `${n(Math.round(bytes / 104857.6) / 10)} م.ب`;
+}
+
+const CHUNK_NAMES = {
+  MANI: "البيان",
+  CONT: "المحتوى",
+  LAYT: "تخطيط الصفحات",
+  FONT: "خط مضمّن",
+  IMAG: "صورة",
+  meta: "البيانات الوصفية",
+  anno: "تعليقات",
+  form: "نموذج",
+  sign: "توقيع",
+};
+
+function buildInfo() {
+  const { info } = state;
+  const box = $("info");
+  box.textContent = "";
+
+  const verdict = document.createElement("div");
+  verdict.className = "verdict";
+  verdict.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  const vt = document.createElement("div");
+  const strong = document.createElement("strong");
+  strong.textContent = "الملف سليم";
+  const span = document.createElement("span");
+  span.textContent = `تحقّقنا من ${n(info.chunks.length)} أجزاء برمز CRC-32، وكلها مطابقة. المستند اجتاز فحص البنية أيضًا.`;
+  vt.append(strong, span);
+  verdict.append(vt);
+  box.append(verdict);
+
+  const facts = document.createElement("dl");
+  facts.className = "facts";
+  const add = (k, v) => {
+    if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return;
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = Array.isArray(v) ? v.join("، ") : v;
+    facts.append(dt, dd);
+  };
+  add("العنوان", info.title);
+  add("المؤلف", info.authors);
+  add("الموضوع", info.subject);
+  add("الكلمات", info.keywords);
+  add("الإنشاء", info.created);
+  add("اللغة", info.lang);
+  add("الاتجاه", info.rtl ? "من اليمين لليسار" : "من اليسار لليمين");
+  add("الصفحات", info.fixed ? n(info.pages) : "مرنة (reflow)");
+  add("الخطوط", `${n(info.fonts)} مضمّنة`);
+  add("المراجعات", n(info.revisions));
+  add("الحجم", sizeText(info.file_size));
+  add("الإصدار", `TMO ${info.format_version}`);
+  add("أنشأه", info.generator);
+  box.append(facts);
+
+  const h1 = document.createElement("h2");
+  h1.className = "info-h";
+  h1.textContent = "ما يضمنه هذا الملف";
+  const promises = document.createElement("ul");
+  promises.className = "promises";
+  for (const t of [
+    "لا يحتوي على أي كود قابل للتنفيذ؛ صيغة TMO لا تدعم السكربتات أصلًا.",
+    "يُعرض بالخطوط المضمّنة فيه فقط، فيبدو متطابقًا على كل الأجهزة.",
+    "النص محفوظ بترتيبه المنطقي، فالنسخ والبحث يعطيان النص الصحيح.",
+    "فُتح بالكامل داخل متصفحك، ولم يُرسل إلى أي خادم.",
+  ]) {
+    const li = document.createElement("li");
+    li.textContent = t;
+    promises.append(li);
+  }
+  box.append(h1, promises);
+
+  const h2 = document.createElement("h2");
+  h2.className = "info-h";
+  h2.textContent = "أجزاء الملف";
+  const table = document.createElement("table");
+  table.className = "chunks";
+  table.innerHTML = "<thead><tr><th>الجزء</th><th></th><th class=n>الحجم</th></tr></thead>";
+  const tb = document.createElement("tbody");
+  for (const c of info.chunks) {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td");
+    a.innerHTML = "<code></code>";
+    a.firstChild.textContent = c.id ? `${c.type} ${c.id}` : c.type;
+    const b = document.createElement("td");
+    b.textContent = CHUNK_NAMES[c.type] || "";
+    b.dir = "rtl";
+    const d = document.createElement("td");
+    d.className = "n";
+    d.textContent = fmtBytes(c.raw);
+    d.title = c.encoding === "zstd" ? `مضغوط (zstd): ${fmtBytes(c.stored)}` : "غير مضغوط";
+    tr.append(a, b, d);
+    tb.append(tr);
+  }
+  table.append(tb);
+  box.append(h2, table);
+}
+
+function fmtBytes(v) {
+  return v < 1024 ? `${v} B` : `${(v / 1024).toFixed(1)} KB`;
+}
+
+// ---------------------------------------------------------------- search
+
+// Arabic search ignores diacritics and tatweel, and treats the alef and
+// yaa/alef-maqsura variants alike.
+function fold(s) {
+  const out = [];
+  const map = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s[i];
+    if (/[ً-ٰٟـ]/.test(c)) continue;
+    if (/[آأإٱ]/.test(c)) c = "ا";
+    else if (c === "ى") c = "ي";
+    else if (c === "ة") c = "ه";
+    out.push(c.toLowerCase());
+    map.push(i);
+  }
+  return { text: out.join(""), map };
+}
+
+function search(query) {
+  clearHits();
+  const q = fold(query.trim()).text;
+  if (!q) {
+    $("searchHits").textContent = "";
+    return;
+  }
+  for (const p of state.pages) {
+    p.lines.forEach((line, li) => {
+      const f = fold(line.text);
+      let at = f.text.indexOf(q);
+      while (at !== -1) {
+        const start = f.map[at];
+        const end = f.map[at + q.length - 1] + 1;
+        const hit = { page: p, line: li, start, end, els: [] };
+        drawHit(hit);
+        state.hits.push(hit);
+        at = f.text.indexOf(q, at + q.length);
+      }
+    });
+  }
+  if (!state.hits.length) {
+    $("searchHits").textContent = "لا نتائج";
+    return;
+  }
+  selectHit(0);
+}
+
+function clearHits() {
+  for (const h of state.hits) h.els.forEach((e) => e.remove());
+  state.hits = [];
+  state.hit = -1;
+}
+
+// Hits are drawn from the character boxes the file itself provides, inside
+// the scaled text layer, so they sit exactly on the glyphs at any zoom.
+function drawHit(h) {
+  const line = h.page.lines[h.line];
+  // UTF-16 offsets → character (code point) indices.
+  const cps = Array.from(line.text);
+  const cpIndex = [];
+  let u = 0;
+  cps.forEach((c, i) => {
+    for (let k = 0; k < c.length; k++) cpIndex[u + k] = i;
+    u += c.length;
+  });
+  const a = cpIndex[h.start];
+  const b = cpIndex[h.end - 1];
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  for (let i = a; i <= b; i++) {
+    const [l, r] = line.boxes[i] || [0, 0];
+    if (r > l) {
+      x0 = Math.min(x0, l);
+      x1 = Math.max(x1, r);
+    }
+  }
+  if (!(x1 > x0)) return;
+  const d = document.createElement("div");
+  d.className = "hl";
+  d.style.left = `${x0}px`;
+  d.style.top = `${line.top}px`;
+  d.style.width = `${x1 - x0}px`;
+  d.style.height = `${line.height}px`;
+  h.page.layer.prepend(d);
+  h.els.push(d);
+}
+
+function redrawHits() {
+  if (state.hit >= 0) markCurrent();
+}
+
+function markCurrent() {
+  state.hits.forEach((h, i) => h.els.forEach((e) => e.classList.toggle("current", i === state.hit)));
+}
+
+function selectHit(i) {
+  if (!state.hits.length) return;
+  state.hit = (i + state.hits.length) % state.hits.length;
+  markCurrent();
+  const h = state.hits[state.hit];
+  $("searchHits").textContent = `${n(state.hit + 1)} من ${n(state.hits.length)}`;
+  const line = h.page.lines[h.line];
+  const desk = $("desk");
+  const s = state.zoom * PT_TO_PX;
+  desk.scrollTo({ top: h.page.el.offsetTop + line.top * s - desk.clientHeight / 3 });
+}
+
+let lastQuery = "";
+$("searchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("searchInput").value;
+  if (q === lastQuery && state.hits.length) selectHit(state.hit + 1);
+  else {
+    lastQuery = q;
+    search(q);
+  }
+});
+$("searchInput").addEventListener("input", (e) => {
+  if (!e.target.value) {
+    lastQuery = "";
+    clearHits();
+    $("searchHits").textContent = "";
+  }
+});
+$("nextHit").addEventListener("click", () => selectHit(state.hit + 1));
+$("prevHit").addEventListener("click", () => selectHit(state.hit - 1));
+
+// ------------------------------------------------------------ side panel
+
+function toggleSide(show) {
+  const side = $("side");
+  const want = show ?? side.hidden;
+  side.hidden = !want;
+  $("toggleSide").setAttribute("aria-expanded", String(want));
+  if (state.fit) layoutPages();
+}
+
+function showTab(which) {
+  const info = which === "info";
+  $("tabInfo").setAttribute("aria-selected", String(info));
+  $("tabOutline").setAttribute("aria-selected", String(!info));
+  $("info").hidden = !info;
+  $("outline").hidden = info;
+}
+
+$("toggleSide").addEventListener("click", () => toggleSide());
+$("tabOutline").addEventListener("click", () => showTab("outline"));
+$("tabInfo").addEventListener("click", () => showTab("info"));
+$("seal").addEventListener("click", () => {
+  toggleSide(true);
+  showTab("info");
+});
+
+// ------------------------------------------------------------- the rest
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), 2200);
+}
+
+$("copyAll").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(state.doc.plainText());
+    toast("نُسخ نص المستند كله");
+  } catch {
+    toast("لم يسمح المتصفح بالنسخ");
+  }
+});
+
+$("zoomIn").addEventListener("click", () => stepZoom(1));
+$("zoomOut").addEventListener("click", () => stepZoom(-1));
+$("zoomLabel").addEventListener("click", () => {
+  state.fit = true;
+  layoutPages();
+});
+
+$("fileInput").addEventListener("change", (e) => {
+  openFile(e.target.files[0]);
+  e.target.value = "";
+});
+$("openOther").addEventListener("click", () => $("fileInput").click());
+$("openSample").addEventListener("click", openSample);
+
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => {
+  if (![...e.dataTransfer.types].includes("Files")) return;
+  dragDepth++;
+  $("drop").hidden = false;
+});
+window.addEventListener("dragleave", () => {
+  if (--dragDepth <= 0) {
+    dragDepth = 0;
+    $("drop").hidden = true;
+  }
+});
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop").hidden = true;
+  openFile(e.dataTransfer.files[0]);
+});
+
+window.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === "f" && state.doc) {
+    e.preventDefault();
+    $("searchInput").focus();
+    $("searchInput").select();
+  } else if (mod && e.key === "o") {
+    e.preventDefault();
+    $("fileInput").click();
+  } else if (mod && (e.key === "=" || e.key === "+") && state.doc) {
+    e.preventDefault();
+    stepZoom(1);
+  } else if (mod && e.key === "-" && state.doc) {
+    e.preventDefault();
+    stepZoom(-1);
+  } else if (mod && e.key === "0" && state.doc) {
+    e.preventDefault();
+    state.fit = true;
+    layoutPages();
+  } else if (e.key === "Escape" && document.activeElement === $("searchInput")) {
+    $("searchInput").value = "";
+    lastQuery = "";
+    clearHits();
+    $("searchHits").textContent = "";
+  }
+});
+
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => state.fit && layoutPages(), 120);
+});
+
+// ?file=URL opens a document on load (same origin or CORS-enabled).
+const fileParam = new URLSearchParams(location.search).get("file");
+if (fileParam) {
+  openUrl(fileParam, fileParam.split("/").pop()).then((ok) => {
+    if (!ok) showError(`تعذّر تحميل «${fileParam}».`);
+  });
+}
+
+// Exposed for automated tests.
+window.tmoViewer = { state, openBytes, search };
