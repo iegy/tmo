@@ -11,5 +11,5 @@ wasm-bindgen --target web --no-typescript \
   --remove-name-section --remove-producers-section \
   --out-dir viewer/pkg \
   target/wasm32-unknown-unknown/wasm/tmo_wasm.wasm
-cp examples/report-ar.tmo viewer/report-ar.tmo
+cp examples/report-ar.tmo examples/report-ar-signed.tmo examples/report-ar-locked.tmo viewer/
 echo "Built viewer/pkg. Serve it with: python3 -m http.server -d viewer"

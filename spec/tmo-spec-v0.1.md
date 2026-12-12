@@ -143,6 +143,7 @@ letter** carries meaning:
 | `anno` | ancillary | 0 or 1 | Annotations and comments (reserved, 0.2) |
 | `form` | ancillary | 0 or 1 | Form fields (reserved, 0.2) |
 | `sign` | ancillary | 0..n | Digital signatures (§7.1) |
+| `LOCK` | critical | 0 or 1 | Encryption key slots (§7.2) |
 
 A document without `LAYT` is **reflow-only**: readers lay it out themselves,
 like an e-book. A document with `LAYT` is **fixed**: readers MUST draw the
@@ -332,38 +333,110 @@ Writers MAY instead rewrite the whole file as a single revision
 
 ## 7. Trust
 
-### 7.1 Signatures (`sign`), draft
+TMO uses only standard, widely reviewed primitives: SHA-256, Ed25519
+(RFC 8032), AES-256-GCM and Argon2id (RFC 9106). Integers below are
+little-endian, as everywhere in this format; `||` is concatenation.
 
-A signature covers one revision. The signed message is the **revision
-digest**:
+### 7.1 Signatures (`sign`)
+
+A signature covers one revision. Signing appends a new revision that adds a
+`sign` chunk (§6), so the bytes being signed never change and several
+people can sign one after another.
+
+**Revision digest.** For a revision `r`, let `E` be its table entries
+except `sign` chunks, sorted by `(type, id)`. For each entry, `P(e)` is the
+decoded payload, or, if the entry is encrypted (flags bit 0), its stored
+bytes. Then:
 
 ```
-SHA-256 over, for each entry of that revision's table, sorted by (type, id):
-    type (4 bytes) || id (u32) || SHA-256(decoded chunk payload) (32 bytes)
-excluding all `sign` chunks.
+D(r) = SHA-256( "TMO digest v1" 0x00 || u32 count(E) ||
+                for each e in E: type (4) || id (u32) || flags (u16) || SHA-256(P(e)) )
 ```
 
-The `sign` payload is JSON:
+Because signatures are left out, adding one does not change the digest, and
+because encrypted chunks are hashed as stored, signatures of an encrypted
+document can be checked without the password.
+
+**Signed message.** With `time` and `signer` as UTF-8 (empty when absent,
+at most 1024 bytes each):
+
+```
+M = "TMO signature v1" 0x00 || u32 revision || D(revision) (32) ||
+    u16 len(time) || time || u16 len(signer) || signer
+```
+
+The signature is Ed25519 over `M`. The `sign` payload is JSON:
 
 ```json
 {
   "alg": "ed25519",
   "revision": 1,
-  "public_key": "<base64>",
-  "signature": "<base64>",
+  "digest": "<base64 D(revision), informative>",
+  "public_key": "<base64, 32 bytes>",
+  "signature": "<base64, 64 bytes>",
   "signer": "optional display name",
   "time": "2026-12-12T19:00:00Z"
 }
 ```
 
-Certificate chains and trusted timestamps are planned for 0.2.
+**Verifying.** A reader collects every distinct `sign` chunk from all
+revisions (a signature removed in a later revision is still reported, as
+removed), recomputes `D` for the revision it names, and checks the Ed25519
+signature over `M`; `digest` is never trusted. It then reports one of:
 
-### 7.2 Encryption, reserved
+- **valid**: the signature verifies and `D(latest) = D(signed revision)`,
+  i.e. nothing but signatures was added since;
+- **valid, but changed after signing**: the signature verifies, but later
+  revisions added, changed or removed chunks. Readers SHOULD list them;
+- **invalid**: the signature does not verify or is malformed.
 
-Bit 0 of an entry's `flags` marks the stored bytes as encrypted with
-AES-256-GCM. Key derivation (password and public-key recipients) will be
-specified in 0.2. A 0.1 reader MUST refuse to decode encrypted chunks it
-cannot decrypt, and SHOULD report the document as encrypted.
+`signer` and `time` are the signer's own claims. Trust comes from the
+public key: readers SHOULD show its **fingerprint**, the first 10 bytes of
+SHA-256(public key) as upper-case hex in groups of four, so people can
+compare it with one they received another way. Certificate chains and
+trusted timestamps are planned for 0.2.
+
+### 7.2 Encryption (`LOCK`)
+
+An encrypted document has a `LOCK` chunk (id 0, stored as plain JSON) and
+every other chunk, except `sign`, encrypted. `LOCK` is critical, so a
+reader that does not support encryption refuses the file instead of
+misreading it.
+
+```json
+{
+  "alg": "aes-256-gcm",
+  "recipients": [{
+    "type": "password",
+    "kdf": "argon2id",
+    "salt": "<base64, 16 bytes>",
+    "m_kib": 65536, "t": 3, "p": 1,
+    "wrapped_key": "<base64: nonce (12) || ciphertext and tag>"
+  }]
+}
+```
+
+- A random 256-bit **content key** encrypts the chunks. Each recipient
+  wraps it: for a password, `KEK = Argon2id(password, salt, m_kib, t, p)`
+  (version 0x13, 32-byte output), and `wrapped_key` is AES-256-GCM of the
+  content key under `KEK` with associated data
+  `"TMO key v1" 0x00 || SHA-256(u32 n || for each encrypted entry, sorted:
+  type || id (u32) || encoding (u16) || raw_len (u64))`. This binds the key to
+  the exact set of encrypted chunks: none can be added or removed.
+- Each chunk's stored bytes are `nonce (12) || AES-256-GCM(content key,
+  encoded bytes)`, with a fresh random nonce and associated data
+  `"TMO chunk v1" 0x00 || type || id (u32) || encoding (u16) || raw_len (u64)`.
+  The entry keeps its `encoding` and `raw_len`, sets flags bit 0, and its
+  `crc` covers the encrypted bytes. Chunks therefore cannot be swapped.
+- A reader MUST refuse an encrypted document that also holds an
+  unencrypted chunk other than `LOCK` and `sign`, MUST reject Argon2
+  parameters above `m_kib` 524288, `t` 16 or `p` 8 (§5), and SHOULD not
+  tell a wrong password apart from a modified file.
+- Encrypting or decrypting writes a new file with one revision; earlier
+  revisions and signatures are not kept. Sign after encrypting to have a
+  signature that anyone can check without the password.
+
+Public-key recipients are planned for 0.2.
 
 ## 8. Conformance
 

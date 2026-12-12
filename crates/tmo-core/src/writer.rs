@@ -124,6 +124,43 @@ impl Writer {
         Ok(())
     }
 
+    /// Adds a chunk whose stored bytes are already prepared: encoded with
+    /// `encoding` and, if `flags` says so, encrypted. `raw_len` is the
+    /// length after decoding. Used to copy chunks between files and by
+    /// encryption, which works on stored bytes.
+    pub fn add_stored_chunk(
+        &mut self,
+        ty: ChunkType,
+        id: u32,
+        stored: &[u8],
+        encoding: Encoding,
+        flags: u16,
+        raw_len: u64,
+    ) -> Result<()> {
+        if flags & !KNOWN_FLAGS != 0 {
+            return Err(Error::BadTable(format!(
+                "chunk `{ty}` uses reserved flag bits {flags:#06x}"
+            )));
+        }
+        if !self.added.insert((ty, id)) {
+            return Err(Error::DuplicateChunk { ty, id });
+        }
+        let entry = ChunkEntry {
+            ty,
+            id,
+            encoding,
+            flags,
+            crc: crc32fast::hash(stored),
+            offset: self.buf.len() as u64,
+            stored_len: stored.len() as u64,
+            raw_len,
+        };
+        self.buf.extend_from_slice(stored);
+        self.entries.retain(|e| (e.ty, e.id) != (ty, id));
+        self.entries.push(entry);
+        Ok(())
+    }
+
     /// Adds a chunk, compressing it with zstd only if that makes it smaller.
     pub fn add_chunk_auto(&mut self, ty: ChunkType, id: u32, data: &[u8]) -> Result<()> {
         let encoding = if data.len() >= 64 {

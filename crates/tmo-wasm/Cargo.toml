@@ -20,6 +20,10 @@ crate-type = ["cdylib", "rlib"]
 tmo-core.workspace = true
 tmo-render.workspace = true
 tmo-pdf.workspace = true
+tmo-sign.workspace = true
 wasm-bindgen = "0.2.117"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+tmo-sign = { workspace = true, features = ["write"] }

@@ -6,7 +6,7 @@
 // Nothing is sent over the network except fetching the viewer itself and,
 // on request, the bundled sample.
 
-import init, { TmoDocument } from "./pkg/tmo_wasm.js";
+import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -31,6 +31,10 @@ const ready = init();
 
 async function openBytes(bytes, name) {
   await ready;
+  if (isEncrypted(bytes)) {
+    showUnlock(bytes, name);
+    return;
+  }
   let doc;
   try {
     doc = new TmoDocument(bytes);
@@ -38,11 +42,16 @@ async function openBytes(bytes, name) {
     showError(`تعذّر فتح «${name}»: ${messageOf(e)}`);
     return;
   }
+  adopt(doc, name);
+}
+
+function adopt(doc, name) {
   if (state.doc) state.doc.free();
   state.doc = doc;
   state.info = JSON.parse(doc.info());
   state.name = name;
   $("error").hidden = true;
+  hideUnlock();
   buildDocument(name);
 }
 
@@ -50,15 +59,117 @@ function messageOf(e) {
   const m = String(e && e.message ? e.message : e);
   if (/magic|not a TMO/i.test(m)) return "هذا ليس ملف TMO.";
   if (/crc|checksum/i.test(m)) return "الملف تالف أو تم تعديله: أحد الأجزاء لا يطابق رمز التحقق الخاص به.";
+  if (/wrong password/i.test(m)) return "كلمة السر غير صحيحة، أو تم تعديل الملف المشفّر.";
   return `الملف غير صالح (${m}).`;
 }
 
 function showError(text) {
+  hideUnlock();
+  if (state.doc) {
+    // Keep the open document on screen.
+    restoreDocument();
+    toast(text, 6000);
+    return;
+  }
   const el = $("error");
   el.textContent = text;
   el.hidden = false;
   $("welcome").hidden = false;
 }
+
+// Shows the welcome area alone, hiding any open document's chrome.
+function showWelcome() {
+  $("welcome").hidden = false;
+  for (const id of ["pages", "tools", "seal", "side"]) $(id).hidden = true;
+}
+
+function restoreDocument() {
+  $("welcome").hidden = true;
+  for (const id of ["pages", "tools", "seal"]) $(id).hidden = false;
+  toggleSide(window.innerWidth > 760);
+}
+
+// ------------------------------------------------------------ password
+
+let locked = null; // { bytes, name } waiting for a password
+
+function showUnlock(bytes, name) {
+  locked = { bytes, name };
+  $("error").hidden = true;
+  $("intro").hidden = true;
+  $("unlock").hidden = false;
+  $("unlockName").textContent = `«${name}»`;
+  setUnlockStatus("");
+  showWelcome();
+  $("password").value = "";
+  $("password").focus();
+}
+
+function hideUnlock() {
+  locked = null;
+  $("unlock").hidden = true;
+  $("intro").hidden = false;
+  $("password").value = "";
+}
+
+function setUnlockStatus(text, bad = false) {
+  const el = $("unlockStatus");
+  el.textContent = text;
+  el.classList.toggle("bad", bad);
+}
+
+$("unlock").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!locked) return;
+  const password = $("password").value;
+  if (!password) return;
+  $("unlockBtn").disabled = true;
+  setUnlockStatus("جارٍ فك التشفير…");
+  // Let the status paint: deriving the key takes about a second.
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const doc = TmoDocument.withPassword(locked.bytes, password);
+    adopt(doc, locked.name);
+  } catch (err) {
+    setUnlockStatus(messageOf(err), true);
+    $("password").select();
+  } finally {
+    $("unlockBtn").disabled = false;
+  }
+});
+
+$("unlockCancel").addEventListener("click", () => {
+  hideUnlock();
+  if (state.doc) restoreDocument();
+});
+
+// ----------------------------------------------------------- signatures
+
+const SIG_STATES = {
+  valid: "توقيع صالح",
+  modified_after_signing: "صالح، لكن الملف عُدّل بعد التوقيع",
+  invalid: "توقيع غير صالح",
+};
+const CHANGE_NAMES = { added: "أُضيف", changed: "تغيّر", removed: "حُذف" };
+
+// The overall trust level: "bad" > "warn" > "signed" > "plain".
+function trustLevel(sigs) {
+  if (sigs.some((s) => !s.removed && s.status.kind === "invalid")) return "bad";
+  if (sigs.some((s) => s.removed || s.status.kind !== "valid")) return "warn";
+  return sigs.length ? "signed" : "plain";
+}
+
+function sigClass(s) {
+  if (s.status.kind === "invalid") return "bad";
+  if (s.removed || s.status.kind !== "valid") return "warn";
+  return "";
+}
+
+const SEAL_ICONS = {
+  ok: "M13.5 20.5l4.5 4.5 8.5-9",
+  warn: "M20 12v10M20 27.5v.5",
+  bad: "M14.5 14.5l11 11M25.5 14.5l-11 11",
+};
 
 async function openFile(file) {
   if (!file) return;
@@ -77,9 +188,9 @@ async function openUrl(url, name) {
   }
 }
 
-async function openSample() {
-  for (const url of ["report-ar.tmo", "../examples/report-ar.tmo"]) {
-    if (await openUrl(url, "report-ar.tmo")) return;
+async function openSample(file = "report-ar.tmo") {
+  for (const url of [file, `../examples/${file}`]) {
+    if (await openUrl(url, file)) return;
   }
   showError("ملف المثال غير موجود بجانب العارض.");
 }
@@ -93,6 +204,7 @@ function buildDocument(name) {
   document.documentElement.lang = info.lang || "ar";
   $("docTitle").textContent = info.title || name;
   $("welcome").hidden = true;
+  $("pages").hidden = false;
   $("tools").hidden = false;
   $("side").hidden = window.innerWidth <= 760;
   $("toggleSide").setAttribute("aria-expanded", String(!$("side").hidden));
@@ -100,7 +212,21 @@ function buildDocument(name) {
 
   const seal = $("seal");
   seal.hidden = false;
-  $("sealDetail").textContent = `${n(info.chunks.length)} أجزاء متحقق منها`;
+  const level = trustLevel(info.signatures);
+  const valid = info.signatures.filter((s) => s.status.kind === "valid" && !s.removed);
+  const names = [...new Set(valid.map((s) => s.signer).filter(Boolean))];
+  const [title, detail] = {
+    plain: ["ملف سليم", `${n(info.chunks.length)} أجزاء متحقق منها`],
+    signed: ["موقّع وسليم", names.length ? names.join("، ") : `${n(valid.length)} توقيع`],
+    warn: ["عُدّل بعد التوقيع", "التوقيع يخص نسخة سابقة"],
+    bad: ["توقيع غير صالح", "لا تثق في محتوى هذا الملف"],
+  }[level];
+  seal.querySelector("strong").textContent = title;
+  $("sealDetail").textContent = (info.encrypted ? "مشفّر · " : "") + detail;
+  seal.classList.toggle("warn", level === "warn");
+  seal.classList.toggle("bad", level === "bad");
+  seal.querySelector(".tick").setAttribute("d", SEAL_ICONS[level === "warn" ? "warn" : level === "bad" ? "bad" : "ok"]);
+  seal.setAttribute("aria-label", `${title}: ${$("sealDetail").textContent}`);
   seal.classList.remove("stamp");
   void seal.offsetWidth;
   seal.classList.add("stamp");
@@ -312,6 +438,7 @@ const CHUNK_NAMES = {
   anno: "تعليقات",
   form: "نموذج",
   sign: "توقيع",
+  LOCK: "قفل التشفير",
 };
 
 function buildInfo() {
@@ -319,14 +446,21 @@ function buildInfo() {
   const box = $("info");
   box.textContent = "";
 
+  const level = trustLevel(info.signatures);
   const verdict = document.createElement("div");
-  verdict.className = "verdict";
-  verdict.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  verdict.className = `verdict ${level === "warn" || level === "bad" ? level : ""}`;
+  const icon = { warn: "M12 6v8M12 18v.5", bad: "M7 7l10 10M17 7L7 17" }[level] || "M5 12.5l4.5 4.5L19 7.5";
+  verdict.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg>`;
   const vt = document.createElement("div");
   const strong = document.createElement("strong");
-  strong.textContent = "الملف سليم";
   const span = document.createElement("span");
-  span.textContent = `تحقّقنا من ${n(info.chunks.length)} أجزاء برمز CRC-32، وكلها مطابقة. المستند اجتاز فحص البنية أيضًا.`;
+  const crc = `تحقّقنا من ${n(info.chunks.length)} أجزاء برمز CRC-32، وكلها مطابقة.`;
+  [strong.textContent, span.textContent] = {
+    plain: ["الملف سليم", `${crc} المستند اجتاز فحص البنية أيضًا.`],
+    signed: ["موقّع وسليم", `كل توقيع يغطي المستند كما هو الآن، بلا أي تعديل بعده. ${crc}`],
+    warn: ["عُدّل بعد التوقيع", "التوقيع نفسه صحيح، لكنه يخص نسخة سابقة من الملف، وأُضيف أو تغيّر شيء بعده. التفاصيل في قائمة التوقيعات."],
+    bad: ["توقيع غير صالح", "يوجد توقيع لا يطابق محتوى الملف: إما زُوّر أو عُدّل الملف بطريقة تخفي التعديل. لا تثق في هذا المحتوى."],
+  }[level];
   vt.append(strong, span);
   verdict.append(vt);
   box.append(verdict);
@@ -354,7 +488,21 @@ function buildInfo() {
   add("الحجم", sizeText(info.file_size));
   add("الإصدار", `TMO ${info.format_version}`);
   add("أنشأه", info.generator);
+  if (info.encrypted) add("التشفير", "AES-256-GCM بكلمة سر، وفُك داخل المتصفح");
   box.append(facts);
+
+  if (info.signatures.length) {
+    const hs = document.createElement("h2");
+    hs.className = "info-h";
+    hs.textContent = "التوقيعات";
+    const list = document.createElement("ul");
+    list.className = "sigs";
+    for (const s of info.signatures) list.append(signatureItem(s));
+    const note = document.createElement("p");
+    note.className = "empty-note";
+    note.textContent = "اسم الموقّع يكتبه الموقّع نفسه. الثقة تأتي من البصمة: قارنها بالبصمة التي يعطيك إياها صاحب التوقيع.";
+    box.append(hs, list, note);
+  }
 
   const h1 = document.createElement("h2");
   h1.className = "info-h";
@@ -366,6 +514,7 @@ function buildInfo() {
     "يُعرض بالخطوط المضمّنة فيه فقط، فيبدو متطابقًا على كل الأجهزة.",
     "النص محفوظ بترتيبه المنطقي، فالنسخ والبحث يعطيان النص الصحيح.",
     "فُتح بالكامل داخل متصفحك، ولم يُرسل إلى أي خادم.",
+    ...(info.encrypted ? ["كلمة السر استُخدمت داخل جهازك فقط، ولم تُحفظ."] : []),
   ]) {
     const li = document.createElement("li");
     li.textContent = t;
@@ -397,6 +546,50 @@ function buildInfo() {
   }
   table.append(tb);
   box.append(h2, table);
+}
+
+function reasonText(r) {
+  if (/does not match/.test(r)) return "التوقيع لا يطابق محتوى الملف ولا اسم الموقّع ووقته.";
+  if (/malformed|unreadable/.test(r)) return "بيانات التوقيع تالفة.";
+  if (/unknown algorithm/.test(r)) return "خوارزمية توقيع غير معروفة.";
+  if (/revision/.test(r)) return "يشير إلى مراجعة غير موجودة في الملف.";
+  if (/key/.test(r)) return "المفتاح العام غير صالح.";
+  return r;
+}
+
+function signatureItem(s) {
+  const li = document.createElement("li");
+  li.className = `sig ${sigClass(s)}`;
+  const line = (cls, text) => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    li.append(el);
+    li.append(document.createElement("br"));
+    return el;
+  };
+  line("state", s.removed && s.status.kind === "valid" ? "توقيع صالح، لكنه أُزيل" : SIG_STATES[s.status.kind]);
+  line("who", s.signer || "(بدون اسم)");
+  if (s.fingerprint) {
+    const fp = line("fp", s.fingerprint);
+    fp.dir = "ltr";
+    fp.title = "بصمة المفتاح العام";
+  }
+  if (s.time) line("muted", `الوقت حسب الموقّع: ${s.time.replace("T", " ").replace("Z", " UTC")}`);
+  line("muted", `يغطي المراجعة ${n(s.revision)} من ${n(state.info.revisions)}`);
+  if (s.removed) line("muted", "أُزيل هذا التوقيع في مراجعة لاحقة.");
+  if (s.status.kind === "invalid" && s.status.reason) line("muted", reasonText(s.status.reason));
+  if (s.changes.length) {
+    const ul = document.createElement("ul");
+    for (const c of s.changes) {
+      const item = document.createElement("li");
+      item.textContent = `${CHANGE_NAMES[c.kind] || c.kind}: ${CHUNK_NAMES[c.chunk] || c.chunk}`;
+      ul.append(item);
+    }
+    li.append(ul);
+  }
+  li.lastChild.tagName === "BR" && li.lastChild.remove();
+  return li;
 }
 
 function fmtBytes(v) {
@@ -558,12 +751,12 @@ $("seal").addEventListener("click", () => {
 
 // ------------------------------------------------------------- the rest
 
-function toast(text) {
+function toast(text, ms = 2200) {
   const t = $("toast");
   t.textContent = text;
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 2200);
+  toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
 $("savePdf").addEventListener("click", () => {
@@ -605,7 +798,9 @@ $("fileInput").addEventListener("change", (e) => {
   e.target.value = "";
 });
 $("openOther").addEventListener("click", () => $("fileInput").click());
-$("openSample").addEventListener("click", openSample);
+$("openSample").addEventListener("click", () => openSample());
+document.querySelectorAll("[data-sample]").forEach((b) =>
+  b.addEventListener("click", () => openSample(b.dataset.sample)));
 
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => {

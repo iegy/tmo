@@ -76,6 +76,54 @@ enum Command {
         #[arg(long)]
         actual_text: bool,
     },
+    /// Create a signing key: a secret key file (keep it private) and a
+    /// `.pub` file with the public key to share.
+    Keygen {
+        /// Secret key file to create.
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Sign the latest revision. The signature is added as a new revision,
+    /// so the signed bytes never change.
+    Sign {
+        file: PathBuf,
+        /// Secret key file from `tmo keygen`.
+        #[arg(long)]
+        key: PathBuf,
+        /// Signer name to record (anyone can write any name: readers trust
+        /// the key's fingerprint, not the name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Output file; defaults to signing the file in place.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Check every signature. Exit code 1 unless all are valid and cover the
+    /// document as it is now (and, with --key, were made by that key).
+    Verify {
+        file: PathBuf,
+        /// Public key (a `.pub` file or the base64 text) you expect.
+        #[arg(long)]
+        key: Option<String>,
+    },
+    /// Encrypt with a password (AES-256-GCM, key from Argon2id).
+    Encrypt {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Read the password from the first line of standard input.
+        #[arg(long)]
+        password_stdin: bool,
+    },
+    /// Decrypt a password-encrypted file.
+    Decrypt {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Read the password from the first line of standard input.
+        #[arg(long)]
+        password_stdin: bool,
+    },
     /// Show the header, revisions and chunks of a file.
     Inspect { file: PathBuf },
     /// Verify every checksum and the document rules. Exit code 1 on failure.
@@ -131,6 +179,24 @@ fn main() -> ExitCode {
             no_attach,
             actual_text,
         } => convert(file, out, no_attach, actual_text),
+        Command::Keygen { out } => keygen(out),
+        Command::Sign {
+            file,
+            key,
+            name,
+            out,
+        } => sign(file, key, name, out),
+        Command::Verify { file, key } => verify(file, key),
+        Command::Encrypt {
+            file,
+            out,
+            password_stdin,
+        } => encrypt(file, out, password_stdin),
+        Command::Decrypt {
+            file,
+            out,
+            password_stdin,
+        } => decrypt(file, out, password_stdin),
         Command::Shape {
             text,
             fonts,
@@ -198,7 +264,7 @@ fn inspect(path: PathBuf) -> Res {
 }
 
 fn validate(path: PathBuf) -> Res {
-    let file = TmoFile::open(&path)?;
+    let file = open_plain(&path)?;
     file.verify_all()?;
     let doc = Document::from_file(&file)?;
     println!(
@@ -213,8 +279,21 @@ fn validate(path: PathBuf) -> Res {
     Ok(())
 }
 
+/// Opens a file, with a clear message for an encrypted one.
+fn open_plain(path: &PathBuf) -> Result<TmoFile, Box<dyn std::error::Error>> {
+    let file = TmoFile::open(path)?;
+    if tmo_sign::is_encrypted(&file) {
+        return Err(format!(
+            "{} is encrypted: run `tmo decrypt` first (signatures can be checked with `tmo verify` without the password)",
+            path.display()
+        )
+        .into());
+    }
+    Ok(file)
+}
+
 fn text(path: PathBuf) -> Res {
-    let file = TmoFile::open(&path)?;
+    let file = open_plain(&path)?;
     let doc = Document::from_file(&file)?;
     print!("{}", doc.content.plain_text());
     Ok(())
@@ -436,7 +515,7 @@ fn convert(file: PathBuf, out: PathBuf, no_attach: bool, actual_text: bool) -> R
     {
         return Err("the output file must end in .pdf".into());
     }
-    let tmo = TmoFile::open(&file)?;
+    let tmo = open_plain(&file)?;
     tmo.verify_all()?;
     let doc = Document::from_file(&tmo)?;
     doc.validate()?;
@@ -459,8 +538,162 @@ fn convert(file: PathBuf, out: PathBuf, no_attach: bool, actual_text: bool) -> R
     Ok(())
 }
 
-fn render(file: PathBuf, out: PathBuf, page: usize) -> Res {
+fn keygen(out: PathBuf) -> Res {
+    let pub_path = PathBuf::from(format!("{}.pub", out.display()));
+    if out.exists() || pub_path.exists() {
+        return Err(format!("{} or its .pub file already exists", out.display()).into());
+    }
+    let key = tmo_sign::SecretKey::generate()?;
+    write_private(&out, key.to_text().as_bytes())?;
+    let public = key.public();
+    std::fs::write(&pub_path, format!("{}\n", public.to_base64()))?;
+    println!("secret key : {} (keep it private)", out.display());
+    println!("public key : {}", pub_path.display());
+    println!("fingerprint: {}", public.fingerprint());
+    Ok(())
+}
+
+/// Creates a file only its owner can read.
+fn write_private(path: &PathBuf, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(path)?.write_all(data)
+}
+
+fn sign(file: PathBuf, key: PathBuf, name: Option<String>, out: Option<PathBuf>) -> Res {
+    let key = tmo_sign::SecretKey::from_text(&std::fs::read_to_string(&key)?)?;
+    let time = tmo_sign::now_rfc3339();
+    let signed = tmo_sign::sign(std::fs::read(&file)?, &key, name.as_deref(), Some(&time))?;
+    let out = out.unwrap_or(file);
+    std::fs::write(&out, signed)?;
+    println!(
+        "signed {} (fingerprint {})",
+        out.display(),
+        key.public().fingerprint()
+    );
+    Ok(())
+}
+
+fn verify(file: PathBuf, key: Option<String>) -> Res {
+    let expected = match key {
+        Some(k) => {
+            let text = if std::path::Path::new(&k).is_file() {
+                std::fs::read_to_string(&k)?
+            } else {
+                k
+            };
+            Some(tmo_sign::PublicKey::from_base64(&text)?)
+        }
+        None => None,
+    };
     let tmo = TmoFile::open(&file)?;
+    tmo.verify_all()?;
+    let reports = tmo_sign::verify(&tmo)?;
+    if reports.is_empty() {
+        return Err("the document is not signed".into());
+    }
+    let mut ok = true;
+    let mut key_seen = false;
+    for r in &reports {
+        let who = r.signer.as_deref().unwrap_or("(no name)");
+        let fp = r.fingerprint.as_deref().unwrap_or("?");
+        let state = match &r.status {
+            tmo_sign::Status::Valid => "VALID".to_string(),
+            tmo_sign::Status::ModifiedAfterSigning => "VALID, BUT CHANGED AFTER SIGNING".into(),
+            tmo_sign::Status::Invalid(why) => format!("INVALID: {why}"),
+        };
+        println!("{state}");
+        println!("  signer     : {who}");
+        println!("  fingerprint: {fp}");
+        if let Some(t) = &r.time {
+            println!("  time       : {t} (claimed by the signer)");
+        }
+        println!("  revision   : {}", r.revision);
+        if r.removed {
+            println!("  note       : this signature was removed in a later revision");
+        }
+        for c in &r.changes {
+            println!("  {:<7} {} #{}", c.kind, c.chunk, c.id);
+        }
+        if r.status != tmo_sign::Status::Valid || r.removed {
+            ok = false;
+        }
+        if let Some(k) = &expected {
+            if r.public_key.as_deref() == Some(k.to_base64().as_str())
+                && r.status == tmo_sign::Status::Valid
+            {
+                key_seen = true;
+            }
+        }
+    }
+    if let Some(k) = &expected {
+        if key_seen {
+            println!("signed by the expected key ({})", k.fingerprint());
+        } else {
+            println!("NOT signed by the expected key ({})", k.fingerprint());
+            ok = false;
+        }
+    }
+    if ok {
+        Ok(())
+    } else {
+        Err("verification failed".into())
+    }
+}
+
+fn read_password(
+    from_stdin: bool,
+    confirm: bool,
+) -> Result<zeroize::Zeroizing<String>, Box<dyn std::error::Error>> {
+    let pw = if from_stdin {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        let pw = line.trim_end_matches(['\r', '\n']).to_string();
+        zeroize::Zeroize::zeroize(&mut line);
+        zeroize::Zeroizing::new(pw)
+    } else {
+        let pw = zeroize::Zeroizing::new(rpassword::prompt_password("password: ")?);
+        if confirm {
+            let again = zeroize::Zeroizing::new(rpassword::prompt_password("again: ")?);
+            if *again != *pw {
+                return Err("the passwords do not match".into());
+            }
+        }
+        pw
+    };
+    if pw.is_empty() {
+        return Err("empty password".into());
+    }
+    Ok(pw)
+}
+
+fn encrypt(file: PathBuf, out: PathBuf, password_stdin: bool) -> Res {
+    let tmo = TmoFile::open(&file)?;
+    let had_signatures = !tmo_sign::verify(&tmo)?.is_empty();
+    let pw = read_password(password_stdin, true)?;
+    let enc = tmo_sign::encrypt(&tmo, &pw, tmo_sign::KdfParams::default())?;
+    std::fs::write(&out, enc)?;
+    println!("encrypted {}", out.display());
+    if had_signatures {
+        println!("note: signatures were dropped; sign the encrypted file again");
+    }
+    Ok(())
+}
+
+fn decrypt(file: PathBuf, out: PathBuf, password_stdin: bool) -> Res {
+    let tmo = TmoFile::open(&file)?;
+    let pw = read_password(password_stdin, false)?;
+    let plain = tmo_sign::decrypt(&tmo, &pw)?;
+    std::fs::write(&out, plain)?;
+    println!("decrypted {}", out.display());
+    Ok(())
+}
+
+fn render(file: PathBuf, out: PathBuf, page: usize) -> Res {
+    let tmo = open_plain(&file)?;
     tmo.verify_all()?;
     let doc = Document::from_file(&tmo)?;
     let is_svg = out

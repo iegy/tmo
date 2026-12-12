@@ -183,6 +183,36 @@ impl TmoFile {
     }
 
     /// Verifies and decodes the chunk an entry points to.
+    /// The stored bytes of a chunk (encoded, maybe encrypted), after
+    /// checking their CRC.
+    pub fn stored(&self, e: &ChunkEntry) -> Result<&[u8]> {
+        // Bounds were checked in `parse_table`.
+        let start = e.offset as usize;
+        let stored = &self.data[start..start + e.stored_len as usize];
+        if crc32fast::hash(stored) != e.crc {
+            return Err(Error::CrcMismatch(format!("chunk `{}` #{}", e.ty, e.id)));
+        }
+        Ok(stored)
+    }
+
+    /// Decodes stored bytes that are not encrypted (or were decrypted),
+    /// bounded by the entry's `raw_len`.
+    pub fn decode_stored(stored: &[u8], e: &ChunkEntry) -> Result<Vec<u8>> {
+        let raw = match e.encoding {
+            Encoding::Stored => stored.to_vec(),
+            Encoding::Zstd => decompress_bounded(stored, e)?,
+        };
+        if raw.len() as u64 != e.raw_len {
+            return Err(Error::LengthMismatch {
+                ty: e.ty,
+                id: e.id,
+                expected: e.raw_len,
+                actual: raw.len() as u64,
+            });
+        }
+        Ok(raw)
+    }
+
     pub fn decode(&self, e: &ChunkEntry) -> Result<Vec<u8>> {
         // Bounds were checked in `parse_table`.
         let start = e.offset as usize;

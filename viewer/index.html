@@ -70,12 +70,28 @@
         <path d="M82 6v28h28" class="fold"/>
         <path d="M28 58h64M28 72h64M40 86h52M28 100h64M52 114h40" class="lines"/>
       </svg>
-      <h1>اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
-      <p>اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
-      <div class="actions">
-        <label class="primary" for="fileInput">اختر ملفًا</label>
-        <button class="secondary" id="openSample">افتح ملف المثال</button>
+      <div id="intro">
+        <h1>اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
+        <p>اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
+        <div class="actions">
+          <label class="primary" for="fileInput">اختر ملفًا</label>
+          <button class="secondary" id="openSample">افتح ملف المثال</button>
+        </div>
+        <p class="more-samples">أمثلة أخرى:
+          <button class="linkish" data-sample="report-ar-signed.tmo">ملف موقّع</button> ·
+          <button class="linkish" data-sample="report-ar-locked.tmo">ملف مشفّر</button>
+          (كلمة السر <bdi dir="ltr"><code>tmo-2026</code></bdi>)</p>
       </div>
+      <form class="unlock" id="unlock" hidden>
+        <h1>الملف محمي بكلمة سر</h1>
+        <p><bdi id="unlockName"></bdi> مشفّر. اكتب كلمة السر لفتحه؛ فك التشفير يتم داخل متصفحك، وكلمة السر لا تغادر جهازك.</p>
+        <div class="unlock-row">
+          <input type="password" id="password" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="current-password" required>
+          <button class="primary" type="submit" id="unlockBtn">فتح</button>
+        </div>
+        <p class="unlock-status" id="unlockStatus" role="status" aria-live="polite"></p>
+        <button class="linkish" type="button" id="unlockCancel">إلغاء</button>
+      </form>
       <p class="error" id="error" role="alert" hidden></p>
     </div>
     <div class="pages" id="pages"></div>

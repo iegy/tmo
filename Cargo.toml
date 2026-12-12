@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "2"
-members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf"]
+members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf", "crates/tmo-sign"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ tmo-layout = { path = "crates/tmo-layout" }
 tmo-convert = { path = "crates/tmo-convert" }
 tmo-render = { path = "crates/tmo-render" }
 tmo-pdf = { path = "crates/tmo-pdf" }
+tmo-sign = { path = "crates/tmo-sign", default-features = false }
 
 # Small WebAssembly for the web viewer: `cargo build --profile wasm`.
 [profile.wasm]

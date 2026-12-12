@@ -5,7 +5,8 @@
 //!
 //! The TMO reader and page renderer compiled to WebAssembly, for the web
 //! viewer in `viewer/`. Opening a file checks every chunk's checksum and
-//! validates the document before anything is shown. The API passes plain
+//! validates the document before anything is shown, verifies its
+//! signatures, and decrypts it when given the password. The API passes plain
 //! strings and numbers; structured results are JSON.
 
 use serde::Serialize;
@@ -55,6 +56,17 @@ struct Info<'a> {
     chunks: Vec<ChunkInfo>,
     /// Every chunk's CRC-32 matched and the document passed validation.
     verified: bool,
+    /// The file is password-encrypted (and was opened with the password).
+    encrypted: bool,
+    /// Every signature the file has held, checked against its bytes.
+    signatures: Vec<tmo_sign::SignatureReport>,
+}
+
+/// Whether the file is password-encrypted, so the viewer can ask for the
+/// password before opening it. False for anything that does not parse.
+#[wasm_bindgen(js_name = isEncrypted)]
+pub fn is_encrypted(bytes: &[u8]) -> bool {
+    TmoFile::parse(bytes.to_vec()).is_ok_and(|f| tmo_sign::is_encrypted(&f))
 }
 
 #[wasm_bindgen]
@@ -62,10 +74,29 @@ impl TmoDocument {
     /// Parses, verifies and validates a `.tmo` file.
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: Vec<u8>) -> Result<TmoDocument, JsError> {
+        Self::open(bytes, None)
+    }
+
+    /// Opens a password-encrypted `.tmo` file.
+    #[wasm_bindgen(js_name = withPassword)]
+    pub fn with_password(bytes: Vec<u8>, password: &str) -> Result<TmoDocument, JsError> {
+        Self::open(bytes, Some(password))
+    }
+
+    fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<TmoDocument, JsError> {
         let file_size = bytes.len();
         let file = TmoFile::parse(bytes)?;
         file.verify_all()?;
-        let doc = Document::from_file(&file)?;
+        // Signatures are checked on the file as received, before decryption.
+        let signatures = tmo_sign::verify(&file)?;
+        let encrypted = tmo_sign::is_encrypted(&file);
+        let doc = if encrypted {
+            let password = password.ok_or_else(|| JsError::new("the document is encrypted"))?;
+            let plain = TmoFile::parse(tmo_sign::decrypt(&file, password)?)?;
+            Document::from_file(&plain)?
+        } else {
+            Document::from_file(&file)?
+        };
         doc.validate()?;
         let layers = if doc.layout.is_some() {
             tmo_render::text_layers(&doc)?
@@ -103,6 +134,8 @@ impl TmoDocument {
                 })
                 .collect(),
             verified: true,
+            encrypted,
+            signatures,
         };
         let info = serde_json::to_string(&info)?;
         let bytes = file.into_bytes();

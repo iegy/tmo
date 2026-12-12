@@ -23,4 +23,7 @@ tmo-render.workspace = true
 tmo-pdf.workspace = true
 tmo-convert.workspace = true
 tmo-layout.workspace = true
+tmo-sign = { workspace = true, features = ["write"] }
+rpassword = "7"
+zeroize = "1"
 clap = { version = "4", features = ["derive"] }

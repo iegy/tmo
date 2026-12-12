@@ -26,7 +26,7 @@
 - [x] **المرحلة 1:** محرك النصوص `tmo-text`: تشكيل الحروف العربية، العربي والإنجليزي والأرقام في نفس السطر، تقسيم السطور، وربط كل حرف مرسوم بمكانه في النص
 - [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
-- [ ] **المرحلة 4:** التوقيع الرقمي والتشفير
+- [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
 
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
@@ -53,6 +53,12 @@
 - فيه فهرس جانبي (bookmarks) من العناوين.
 - **شايل ملف الـ .tmo الأصلي جواه كمرفق**، فتقدر ترجع له في أي وقت.
 
+**التوقيع والتشفير:**
+- **التوقيع (Ed25519):** التوقيع بيتضاف كمراجعة جديدة في آخر الملف، فالبايتات اللي اتوقّعت مبتتغيرش، وأكتر من حد يقدر يوقّع ورا بعض. والعارض بيفرّق بين 3 حالات PDF بيخلطهم كتير: **موقّع وسليم**، و**التوقيع صحيح بس الملف اتعدّل بعده** (وبيقولك إيه اللي اتغير)، و**توقيع غير صالح**. وبيعرض بصمة المفتاح، لأن اسم الموقّع أي حد يقدر يكتبه.
+- **التشفير بكلمة سر:** AES-256-GCM، والمفتاح بيتولّد من كلمة السر بـ Argon2id. كل جزء مربوط بنوعه ورقمه وحجمه، فمحدش يقدر يبدّل الأجزاء أو يضيف أو يشيل جزء من غير كلمة السر. والعارض بيفك التشفير جوه المتصفح، وكلمة السر مبتخرجش من الجهاز.
+- التوقيع على ملف مشفّر يتحقق منه أي حد من غير كلمة السر.
+- جرّبهم: [`examples/report-ar-signed.tmo`](examples/report-ar-signed.tmo) (موقّع) و[`examples/report-ar-locked.tmo`](examples/report-ar-locked.tmo) (مشفّر وموقّع، كلمة السر `tmo-2026`). التوقيع على الملفين ده مثال للتجربة، ومفتاحه اتمسح.
+
 الخطة الكاملة في [`ROADMAP.md`](ROADMAP.md).
 
 </div>
@@ -72,6 +78,13 @@ cargo build --release
 ./target/release/tmo render report.tmo -o report.html          # all pages
 ./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
 ./target/release/tmo convert report.tmo -o report.pdf          # tagged PDF, same look, real text
+
+# Sign and verify (Ed25519); encrypt with a password (AES-256-GCM + Argon2id)
+./target/release/tmo keygen -o me.key                  # me.key (private) + me.key.pub
+./target/release/tmo sign report.tmo --key me.key --name "Mohammed Hussein"
+./target/release/tmo verify report.tmo --key me.key.pub
+./target/release/tmo encrypt report.tmo -o locked.tmo  # asks for a password
+./target/release/tmo decrypt locked.tmo -o open.tmo
 
 # The web viewer (needs the wasm32 target and wasm-bindgen-cli, see viewer/build.sh)
 ./viewer/build.sh && python3 -m http.server -d viewer 8000   # open http://localhost:8000
@@ -93,13 +106,13 @@ crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML), text layer,
 crates/tmo-convert/ Markdown to TMO
 crates/tmo-cli/    The `tmo` command-line tool
 crates/tmo-pdf/    PDF export: same look, real text, tagged, original attached
+crates/tmo-sign/   Signatures (Ed25519) and password encryption (AES-256-GCM, Argon2id)
 crates/tmo-wasm/   WebAssembly bindings used by the web viewer
 viewer/            The web viewer (static HTML/CSS/JS, no build step besides the wasm)
 examples/          Sample documents
 ```
 
-Planned: `tmo-sign` (signatures, encryption), import from PDF and DOCX, a
-desktop viewer.
+Planned: import from PDF and DOCX, public-key encryption, a desktop viewer.
 
 ## Author
 

@@ -40,3 +40,29 @@ fn opens_the_example_and_exposes_pages_text_and_info() {
     };
     assert!(pdf.starts_with(b"%PDF-"));
 }
+
+#[test]
+fn opens_a_signed_encrypted_file_with_its_password() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/report-ar.tmo"
+    ))
+    .unwrap();
+    let key = tmo_sign::SecretKey::generate().unwrap();
+    let params = tmo_sign::KdfParams {
+        m_kib: 256,
+        t: 1,
+        p: 1,
+    };
+    let enc = tmo_sign::encrypt(&tmo_core::TmoFile::parse(bytes).unwrap(), "pw", params).unwrap();
+    let signed = tmo_sign::sign(enc, &key, Some("محمد"), None).unwrap();
+    assert!(tmo_wasm::is_encrypted(&signed));
+    let Ok(doc) = TmoDocument::with_password(signed, "pw") else {
+        panic!("the encrypted file does not open")
+    };
+    assert_eq!(doc.page_count(), 2);
+    let info: serde_json::Value = serde_json::from_str(&doc.info()).unwrap();
+    assert_eq!(info["encrypted"], true);
+    assert_eq!(info["signatures"][0]["status"]["kind"], "valid");
+    assert_eq!(info["signatures"][0]["signer"], "محمد");
+}
