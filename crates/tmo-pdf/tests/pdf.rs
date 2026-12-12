@@ -1,0 +1,204 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
+use tmo_core::model::*;
+use tmo_core::Document;
+use tmo_pdf::{to_pdf, PdfError, PdfOptions};
+
+const FONT: &[u8] = include_bytes!("../../tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf");
+
+fn fixed() -> Document {
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let mut doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            blocks: vec![
+                Block::Heading {
+                    id: "h".into(),
+                    level: 1,
+                    content: vec![Span::plain("تقرير مشروع TMO")],
+                },
+                Block::Paragraph {
+                    id: "p".into(),
+                    content: vec![Span::plain(
+                        "نص عربي ثابت مع English وأرقام 2026، يتكرر حتى ينقسم. ".repeat(6),
+                    )],
+                },
+                Block::List {
+                    id: "l".into(),
+                    ordered: false,
+                    items: vec![vec![Block::Paragraph {
+                        id: "li".into(),
+                        content: vec![Span::plain("عنصر")],
+                    }]],
+                },
+            ],
+        },
+    );
+    doc.meta = Some(Metadata {
+        title: Some("عنوان المستند".into()),
+        authors: vec!["محمد حسين".into()],
+        ..Default::default()
+    });
+    tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap()
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn hex16(s: &str) -> String {
+    s.encode_utf16().map(|u| format!("{u:04X}")).collect()
+}
+
+/// Every stream, inflated when compressed.
+fn streams(pdf: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = find(&pdf[at..], b"stream\n") {
+        let start = at + i + 7;
+        let end = start + find(&pdf[start..], b"\nendstream").unwrap();
+        let dict_start = pdf[..start].windows(2).rposition(|w| w == b"<<").unwrap();
+        let raw = &pdf[start..end];
+        if find(&pdf[dict_start..start], b"FlateDecode").is_some() {
+            out.push(miniz_oxide::inflate::decompress_to_vec_zlib(raw).unwrap());
+        } else {
+            out.push(raw.to_vec());
+        }
+        at = end + 10;
+    }
+    out
+}
+
+#[test]
+fn writes_a_well_formed_pdf() {
+    let pdf = to_pdf(&fixed(), &PdfOptions::default()).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.7\n"));
+    assert!(pdf.ends_with(b"%%EOF\n"));
+
+    // The cross-reference table points at every object.
+    let sx = find(&pdf, b"startxref\n").unwrap() + 10;
+    let xref: usize = std::str::from_utf8(&pdf[sx..])
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(pdf[xref..].starts_with(b"xref\n0 "));
+    let table = std::str::from_utf8(&pdf[xref..]).unwrap();
+    let mut lines = table.lines().skip(1);
+    let count: usize = lines
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    lines.next(); // object 0
+    for n in 1..count {
+        let off: usize = lines.next().unwrap()[..10].parse().unwrap();
+        let head = format!("{n} 0 obj\n");
+        assert!(pdf[off..].starts_with(head.as_bytes()), "object {n}");
+    }
+}
+
+#[test]
+fn is_tagged_with_metadata_fonts_and_bookmarks() {
+    let pdf = to_pdf(&fixed(), &PdfOptions::default()).unwrap();
+    let has = |s: &str| find(&pdf, s.as_bytes()).is_some();
+    assert!(has("/MarkInfo << /Marked true >>"));
+    assert!(has("/StructTreeRoot"));
+    for role in [
+        "/S /Document",
+        "/S /H1",
+        "/S /P",
+        "/S /L",
+        "/S /LI",
+        "/S /LBody",
+    ] {
+        assert!(has(role), "{role}");
+    }
+    assert!(has(&format!("/Lang <FEFF{}>", hex16("ar"))));
+    assert!(has(&format!("/Title <FEFF{}>", hex16("عنوان المستند"))));
+    assert!(has(&format!("/Author <FEFF{}>", hex16("محمد حسين"))));
+    assert!(has("/Subtype /CIDFontType2"));
+    assert!(has("+NotoNaskhArabic"));
+    assert!(has("/Type /Outlines"));
+    assert!(has(&format!("/Title <FEFF{}>", hex16("تقرير مشروع TMO"))));
+    assert!(has(&format!(
+        "/Producer <FEFF{}>",
+        hex16(tmo_pdf::PRODUCER)
+    )));
+    // Bullets are decoration.
+    let contents: Vec<String> = streams(&pdf)
+        .into_iter()
+        .map(|s| String::from_utf8_lossy(&s).into_owned())
+        .collect();
+    assert!(contents.iter().any(|c| c.contains("/Artifact BMC")));
+    assert!(contents.iter().any(|c| c.contains("/MCID 0")));
+}
+
+#[test]
+fn to_unicode_covers_every_character_of_the_text() {
+    let doc = fixed();
+    let pdf = to_pdf(&doc, &PdfOptions::default()).unwrap();
+    let cmap = streams(&pdf)
+        .into_iter()
+        .map(|s| String::from_utf8_lossy(&s).into_owned())
+        .find(|s| s.contains("beginbfchar"))
+        .unwrap();
+    let mut mapped = String::new();
+    for line in cmap
+        .lines()
+        .filter(|l| l.starts_with('<') && l.contains("> <"))
+    {
+        let dst = line.split("> <").nth(1).unwrap().trim_end_matches('>');
+        let units: Vec<u16> = (0..dst.len())
+            .step_by(4)
+            .map(|i| u16::from_str_radix(&dst[i..i + 4], 16).unwrap())
+            .collect();
+        mapped.push_str(&String::from_utf16(&units).unwrap());
+    }
+    // Bullets are decoration, drawn but never part of the text.
+    assert!(!mapped.contains('•'));
+    for c in doc.content.plain_text().chars() {
+        if !c.is_whitespace() && c != '•' {
+            assert!(mapped.contains(c), "{c:?} has no ToUnicode entry");
+        }
+    }
+}
+
+#[test]
+fn carries_the_original_tmo_and_optional_actual_text() {
+    let doc = fixed();
+    let original = doc.to_bytes().unwrap();
+    let opts = PdfOptions {
+        attach: Some(("تقرير.tmo", &original)),
+        actual_text: true,
+    };
+    let pdf = to_pdf(&doc, &opts).unwrap();
+    assert!(find(&pdf, b"/EmbeddedFiles").is_some());
+    assert!(find(&pdf, b"/AFRelationship /Source").is_some());
+    assert!(find(&pdf, &original).is_some(), "attached byte for byte");
+    let contents: String = streams(&pdf)
+        .into_iter()
+        .map(|s| String::from_utf8_lossy(&s).into_owned())
+        .collect();
+    assert!(contents.contains(&format!("/ActualText <FEFF{}>", hex16("تقرير مشروع TMO"))));
+
+    let plain = to_pdf(&doc, &PdfOptions::default()).unwrap();
+    assert!(find(&plain, b"/EmbeddedFiles").is_none());
+}
+
+#[test]
+fn reflow_documents_are_refused() {
+    let doc = Document::new(Manifest::new("en", Direction::Ltr), Content::default());
+    assert!(matches!(
+        to_pdf(&doc, &PdfOptions::default()),
+        Err(PdfError::NotFixed)
+    ));
+}

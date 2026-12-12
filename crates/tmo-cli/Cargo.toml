@@ -20,6 +20,7 @@ path = "src/main.rs"
 tmo-core = { workspace = true, features = ["native-zstd"] }
 tmo-text.workspace = true
 tmo-render.workspace = true
+tmo-pdf.workspace = true
 tmo-convert.workspace = true
 tmo-layout.workspace = true
 clap = { version = "4", features = ["derive"] }

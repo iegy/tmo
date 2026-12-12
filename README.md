@@ -25,7 +25,8 @@
 - [x] **المرحلة 0:** مسودة المواصفات v0.1 ([`spec/tmo-spec-v0.1.md`](spec/tmo-spec-v0.1.md))، ومكتبة `tmo-core` لقراءة وكتابة الملفات والتحقق منها، وأداة `tmo`
 - [x] **المرحلة 1:** محرك النصوص `tmo-text`: تشكيل الحروف العربية، العربي والإنجليزي والأرقام في نفس السطر، تقسيم السطور، وربط كل حرف مرسوم بمكانه في النص
 - [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
-- [ ] **المرحلة 3:** عارض للمتصفح ✅ (في [`viewer/`](viewer/))، والتحويل لـ PDF (جاري)
+- [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
+- [ ] **المرحلة 4:** التوقيع الرقمي والتشفير
 
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
@@ -47,6 +48,11 @@
   <img src="docs/images/viewer.png" alt="عارض TMO في المتصفح: صفحة عربية، ونتائج بحث متعلّمة على الكلمات، ولوحة بتقول إن الملف سليم" width="820">
 </p>
 
+**التحويل لـ PDF:** أي ملف .tmo بيتحول لـ PDF بنفس الشكل بالظبط ([`examples/report-ar.pdf`](examples/report-ar.pdf))، من سطر الأوامر أو من زرار "تنزيل PDF" في العارض. والفرق عن أي PDF عربي عادي إن النص بيتنسخ صح: جربناه بمحرك Chrome (PDFium) وبـ poppler، والنص العربي بيطلع بترتيبه الصحيح ومعاه الإنجليزي والأرقام. وكمان الـ PDF:
+- **Tagged**: فيه العناوين والفقرات والقوائم والجداول، عشان قارئات الشاشة.
+- فيه فهرس جانبي (bookmarks) من العناوين.
+- **شايل ملف الـ .tmo الأصلي جواه كمرفق**، فتقدر ترجع له في أي وقت.
+
 الخطة الكاملة في [`ROADMAP.md`](ROADMAP.md).
 
 </div>
@@ -65,6 +71,7 @@ cargo build --release
     --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf -o report.tmo
 ./target/release/tmo render report.tmo -o report.html          # all pages
 ./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
+./target/release/tmo convert report.tmo -o report.pdf          # tagged PDF, same look, real text
 
 # The web viewer (needs the wasm32 target and wasm-bindgen-cli, see viewer/build.sh)
 ./viewer/build.sh && python3 -m http.server -d viewer 8000   # open http://localhost:8000
@@ -85,12 +92,13 @@ crates/tmo-layout/ Pagination into fixed pages, font subsetting
 crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML), text layer, outline
 crates/tmo-convert/ Markdown to TMO
 crates/tmo-cli/    The `tmo` command-line tool
+crates/tmo-pdf/    PDF export: same look, real text, tagged, original attached
 crates/tmo-wasm/   WebAssembly bindings used by the web viewer
 viewer/            The web viewer (static HTML/CSS/JS, no build step besides the wasm)
 examples/          Sample documents
 ```
 
-Planned: PDF export in `tmo-convert`, `tmo-sign` (signatures, encryption), a
+Planned: `tmo-sign` (signatures, encryption), import from PDF and DOCX, a
 desktop viewer.
 
 ## Author

@@ -62,6 +62,20 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         page: usize,
     },
+    /// Convert a fixed .tmo file to PDF with the same look and the real text.
+    Convert {
+        file: PathBuf,
+        /// Output .pdf file.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Do not attach the original .tmo file inside the PDF.
+        #[arg(long)]
+        no_attach: bool,
+        /// Also mark each line with /ActualText (exact copy in Acrobat; some
+        /// other readers then reverse Arabic).
+        #[arg(long)]
+        actual_text: bool,
+    },
     /// Show the header, revisions and chunks of a file.
     Inspect { file: PathBuf },
     /// Verify every checksum and the document rules. Exit code 1 on failure.
@@ -111,6 +125,12 @@ fn main() -> ExitCode {
             reflow,
         } => build(input, out, fonts, paper, dir, lang, title, reflow),
         Command::Render { file, out, page } => render(file, out, page),
+        Command::Convert {
+            file,
+            out,
+            no_attach,
+            actual_text,
+        } => convert(file, out, no_attach, actual_text),
         Command::Shape {
             text,
             fonts,
@@ -405,6 +425,36 @@ fn build(
         tmo_render::page_count(&doc),
         doc.fonts.len(),
         font_bytes
+    );
+    Ok(())
+}
+
+fn convert(file: PathBuf, out: PathBuf, no_attach: bool, actual_text: bool) -> Res {
+    if !out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("the output file must end in .pdf".into());
+    }
+    let tmo = TmoFile::open(&file)?;
+    tmo.verify_all()?;
+    let doc = Document::from_file(&tmo)?;
+    doc.validate()?;
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "document.tmo".into());
+    let opts = tmo_pdf::PdfOptions {
+        attach: (!no_attach).then_some((name.as_str(), tmo.bytes())),
+        actual_text,
+    };
+    let pdf = tmo_pdf::to_pdf(&doc, &opts)?;
+    std::fs::write(&out, &pdf)?;
+    println!(
+        "wrote {} ({} pages, {} KB)",
+        out.display(),
+        tmo_render::page_count(&doc),
+        pdf.len().div_ceil(1024)
     );
     Ok(())
 }

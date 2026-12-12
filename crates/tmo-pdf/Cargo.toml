@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "tmo-pdf"
+description = "Exports fixed TMO documents to tagged PDF with the same look and correct text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tmo-core.workspace = true
+tmo-render.workspace = true
+ttf-parser = "0.25"
+miniz_oxide = "0.8"
+thiserror = "2"
+
+[dev-dependencies]
+tmo-text.workspace = true
+tmo-layout.workspace = true
+miniz_oxide = "0.8"

@@ -41,6 +41,7 @@ async function openBytes(bytes, name) {
   if (state.doc) state.doc.free();
   state.doc = doc;
   state.info = JSON.parse(doc.info());
+  state.name = name;
   $("error").hidden = true;
   buildDocument(name);
 }
@@ -564,6 +565,24 @@ function toast(text) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => (t.hidden = true), 2200);
 }
+
+$("savePdf").addEventListener("click", () => {
+  try {
+    const name = state.name || "document.tmo";
+    const pdf = state.doc.toPdf(name);
+    const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name.replace(/\.tmo$/i, "") + ".pdf";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله");
+  } catch (e) {
+    toast(`تعذّر إنشاء PDF: ${e.message || e}`);
+  }
+});
 
 $("copyAll").addEventListener("click", async () => {
   try {

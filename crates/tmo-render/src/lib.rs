@@ -276,6 +276,9 @@ pub struct TextLine {
     pub height: i32,
     /// Font size in tu.
     pub size: i32,
+    /// Baseline of the line's glyph runs, in tu. Together with `block` it
+    /// identifies the `LAYT` glyph items the line is made of.
+    pub baseline: i32,
     pub rtl: bool,
     /// For each character of `text`, `[x0, x1]` of the glyphs drawn for its
     /// cluster, in tu; `[0, 0]` for characters with no glyph (a trailing
@@ -304,6 +307,7 @@ struct LineGeom {
     top: i32,
     bottom: i32,
     size: i32,
+    baseline: i32,
     code: bool,
     /// Cluster start character → horizontal extent of its glyphs.
     clusters: BTreeMap<u32, (i32, i32)>,
@@ -369,6 +373,7 @@ pub fn text_layers(doc: &Document) -> Result<Vec<Vec<TextLine>>> {
                         block: block.to_owned(),
                         code: *code,
                         size: g.size,
+                        baseline: g.y,
                         ..geom
                     });
                 }
@@ -419,6 +424,7 @@ pub fn text_layers(doc: &Document) -> Result<Vec<Vec<TextLine>>> {
             width: l.x1 - l.x0,
             height: l.bottom - l.top,
             size: l.size,
+            baseline: l.baseline,
             rtl,
             boxes,
         });
@@ -462,6 +468,7 @@ fn run_geometry(g: &GlyphItem, face: &Face<'_>) -> Option<LineGeom> {
         top: g.y - ascent,
         bottom: g.y - descent,
         size: g.size,
+        baseline: g.y,
         code: false,
         clusters,
     })

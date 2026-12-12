@@ -34,4 +34,9 @@ fn opens_the_example_and_exposes_pages_text_and_info() {
     assert_eq!(info["pages"], 2);
     assert!(info["rtl"].as_bool().unwrap());
     assert!(doc.plain_text().contains("صيغة"));
+
+    let Ok(pdf) = doc.to_pdf("report-ar.tmo") else {
+        panic!("PDF export failed")
+    };
+    assert!(pdf.starts_with(b"%PDF-"));
 }

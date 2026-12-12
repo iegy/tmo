@@ -1,0 +1,1200 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
+//! # tmo-pdf
+//!
+//! Exports a fixed TMO document to PDF without changing how it looks: every
+//! glyph is placed exactly where the `LAYT` chunk puts it, with the fonts
+//! embedded in the `.tmo` file.
+//!
+//! PDF usually loses the text of Arabic documents: readers rebuild it from
+//! glyphs in visual order, so copied text comes out reversed or broken. This
+//! exporter keeps the real text:
+//!
+//! - every line is a marked-content sequence whose `/ActualText` is the
+//!   line's logical text from `CONT`, so copy and search give the right
+//!   characters in the right order;
+//! - the PDF is tagged: headings, paragraphs, lists, tables, quotes and code
+//!   form a structure tree, and decoration (bullets, page numbers, shading)
+//!   is marked as artifacts;
+//! - headings become bookmarks, the document language and reading
+//!   direction are set, and the original `.tmo` can travel inside the PDF
+//!   as an attachment, so nothing is lost on the way.
+//!
+//! The PDF writer is written here from scratch; only DEFLATE comes from a
+//! library.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
+
+use tmo_core::model::{Block, GlyphItem, Item};
+use tmo_core::Document;
+use tmo_render::{OutlineEntry, RenderError, TextLine};
+use ttf_parser::{name_id, Face, GlyphId};
+
+#[derive(Debug, thiserror::Error)]
+pub enum PdfError {
+    #[error("the document has no fixed layout (profile \"reflow\")")]
+    NotFixed,
+    #[error("embedded font {0} cannot be parsed")]
+    BadFont(u32),
+    #[error(transparent)]
+    Render(#[from] RenderError),
+}
+
+type Result<T> = std::result::Result<T, PdfError>;
+
+/// Export options.
+#[derive(Clone, Debug, Default)]
+pub struct PdfOptions<'a> {
+    /// Attach the original `.tmo` file (name, bytes) to the PDF.
+    pub attach: Option<(&'a str, &'a [u8])>,
+    /// Also give each line an `/ActualText` with its logical text.
+    pub actual_text: bool,
+}
+
+/// Name and version written into the PDF's `/Producer`.
+pub const PRODUCER: &str = concat!(
+    "tmo-pdf ",
+    env!("CARGO_PKG_VERSION"),
+    " (TMO by Mohammed Hussein, https://iegy.net)"
+);
+
+// ---------------------------------------------------------------------------
+// Low-level PDF writing
+// ---------------------------------------------------------------------------
+
+struct Writer {
+    buf: Vec<u8>,
+    offsets: Vec<Option<usize>>,
+}
+
+impl Writer {
+    fn new() -> Self {
+        let mut buf = Vec::with_capacity(256 * 1024);
+        buf.extend_from_slice(b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n");
+        Writer {
+            buf,
+            offsets: Vec::new(),
+        }
+    }
+
+    /// Reserves an object number.
+    fn alloc(&mut self) -> u32 {
+        self.offsets.push(None);
+        self.offsets.len() as u32
+    }
+
+    fn obj(&mut self, id: u32, body: &str) {
+        self.offsets[id as usize - 1] = Some(self.buf.len());
+        let _ = write!(Wr(&mut self.buf), "{id} 0 obj\n{body}\nendobj\n");
+    }
+
+    /// Writes a stream; `dict` is the inside of the dictionary without
+    /// `/Length` and `/Filter`.
+    fn stream(&mut self, id: u32, dict: &str, data: &[u8], compress: bool) {
+        let packed;
+        let (data, filter) = if compress {
+            packed = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+            (packed.as_slice(), " /Filter /FlateDecode")
+        } else {
+            (data, "")
+        };
+        self.offsets[id as usize - 1] = Some(self.buf.len());
+        let _ = write!(
+            Wr(&mut self.buf),
+            "{id} 0 obj\n<< {dict} /Length {}{filter} >>\nstream\n",
+            data.len()
+        );
+        self.buf.extend_from_slice(data);
+        self.buf.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+
+    fn finish(mut self, root: u32, info: u32) -> Vec<u8> {
+        let xref = self.buf.len();
+        let n = self.offsets.len() + 1;
+        let mut x = format!("xref\n0 {n}\n0000000000 65535 f \n");
+        for off in &self.offsets {
+            // Every reserved object is written; a gap would be a bug.
+            let off = off.expect("all reserved PDF objects are written");
+            let _ = writeln!(x, "{off:010} 00000 n ");
+        }
+        let id = fingerprint(&self.buf);
+        let _ = write!(
+            x,
+            "trailer\n<< /Size {n} /Root {root} 0 R /Info {info} 0 R /ID [<{id}> <{id}>] >>\nstartxref\n{xref}\n%%EOF\n"
+        );
+        self.buf.extend_from_slice(x.as_bytes());
+        self.buf
+    }
+}
+
+/// `fmt::Write` over a byte buffer.
+struct Wr<'a>(&'a mut Vec<u8>);
+
+impl std::fmt::Write for Wr<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
+/// 128-bit FNV-1a, as hex: a stable file identifier.
+fn fingerprint(data: &[u8]) -> String {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for &b in data {
+        h ^= b as u128;
+        h = h.wrapping_mul(0x0000000001000000000000000000013B);
+    }
+    format!("{h:032X}")
+}
+
+/// A PDF text string: UTF-16BE with a byte-order mark, as hex.
+fn text(s: &str) -> String {
+    let mut out = String::with_capacity(6 + s.len() * 4);
+    out.push_str("<FEFF");
+    for u in s.encode_utf16() {
+        let _ = write!(out, "{u:04X}");
+    }
+    out.push('>');
+    out
+}
+
+/// A number with at most three decimals.
+fn num(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" || s.is_empty() {
+        "0".into()
+    } else {
+        s.into()
+    }
+}
+
+fn pt(tu: i32) -> f64 {
+    tu as f64 / 100.0
+}
+
+/// `#RRGGBB[AA]` → (r, g, b, alpha), each 0..1.
+fn rgba(c: &str) -> (f64, f64, f64, f64) {
+    let ch = |i: usize| {
+        c.get(i..i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0) as f64
+            / 255.0
+    };
+    let a = if c.len() == 9 { ch(7) } else { 1.0 };
+    (ch(1), ch(3), ch(5), a)
+}
+
+/// Letters and digits only, for PDF names.
+fn safe_name(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Structure tree
+// ---------------------------------------------------------------------------
+
+enum Kid {
+    Elem(usize),
+    Mcr { page: usize, mcid: u32 },
+}
+
+struct Elem {
+    role: String,
+    parent: Option<usize>,
+    kids: Vec<Kid>,
+    alt: Option<String>,
+    obj: u32,
+}
+
+struct Tree {
+    elems: Vec<Elem>,
+    /// Block id → element that receives the block's marked content.
+    by_block: HashMap<String, usize>,
+}
+
+impl Tree {
+    fn add(&mut self, role: &str, parent: Option<usize>, w: &mut Writer) -> usize {
+        let i = self.elems.len();
+        self.elems.push(Elem {
+            role: role.into(),
+            parent,
+            kids: Vec::new(),
+            alt: None,
+            obj: w.alloc(),
+        });
+        if let Some(p) = parent {
+            self.elems[p].kids.push(Kid::Elem(i));
+        }
+        i
+    }
+
+    fn blocks(&mut self, blocks: &[Block], parent: usize, w: &mut Writer) {
+        for b in blocks {
+            self.block(b, parent, w);
+        }
+    }
+
+    fn block(&mut self, b: &Block, parent: usize, w: &mut Writer) {
+        match b {
+            Block::Heading { id, level, .. } => {
+                let e = self.add(&format!("H{}", level.clamp(&1, &6)), Some(parent), w);
+                self.by_block.insert(id.clone(), e);
+            }
+            Block::Paragraph { id, .. } => {
+                let e = self.add("P", Some(parent), w);
+                self.by_block.insert(id.clone(), e);
+            }
+            Block::Code { id, .. } => {
+                let e = self.add("Code", Some(parent), w);
+                self.by_block.insert(id.clone(), e);
+            }
+            Block::List { items, .. } => {
+                let l = self.add("L", Some(parent), w);
+                for item in items {
+                    let li = self.add("LI", Some(l), w);
+                    let body = self.add("LBody", Some(li), w);
+                    self.blocks(item, body, w);
+                }
+            }
+            Block::Table { rows, .. } => {
+                let t = self.add("Table", Some(parent), w);
+                for row in rows {
+                    let tr = self.add("TR", Some(t), w);
+                    for cell in row {
+                        let td = self.add("TD", Some(tr), w);
+                        self.blocks(cell, td, w);
+                    }
+                }
+            }
+            Block::Quote { blocks, .. } => {
+                let q = self.add("BlockQuote", Some(parent), w);
+                self.blocks(blocks, q, w);
+            }
+            Block::Image { id, alt, .. } => {
+                let f = self.add("Figure", Some(parent), w);
+                self.elems[f].alt = Some(alt.clone());
+                self.by_block.insert(id.clone(), f);
+            }
+            Block::PageBreak { .. } => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fonts
+// ---------------------------------------------------------------------------
+
+struct FontObjs {
+    type0: u32,
+    cid: u32,
+    descriptor: u32,
+    file: u32,
+    to_unicode: u32,
+    cid_to_gid: u32,
+}
+
+/// Six capital letters derived from the font data, for the subset tag.
+fn subset_tag(data: &[u8]) -> String {
+    let h = fingerprint(data);
+    h.bytes()
+        .take(6)
+        .map(|b| (b'A' + (b % 26)) as char)
+        .collect()
+}
+
+fn write_font(
+    w: &mut Writer,
+    objs: &FontObjs,
+    id: u32,
+    data: &[u8],
+    face: &Face<'_>,
+    codes: &Codes,
+) {
+    let upem = face.units_per_em() as f64;
+    let s = |v: f64| (v * 1000.0 / upem).round();
+    let ps_name = face
+        .names()
+        .into_iter()
+        .find(|n| n.name_id == name_id::POST_SCRIPT_NAME)
+        .and_then(|n| n.to_string())
+        .map(|n| safe_name(&n))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("TMOFont{id}"));
+    let base = format!("{}+{}", subset_tag(data), ps_name);
+
+    let mut widths = String::from("[0 [");
+    let mut cid_to_gid = Vec::with_capacity(codes.entries.len() * 2);
+    for (gid, _) in &codes.entries {
+        let adv = face.glyph_hor_advance(GlyphId(*gid)).unwrap_or(0) as f64;
+        let _ = write!(widths, "{} ", s(adv));
+        cid_to_gid.extend_from_slice(&gid.to_be_bytes());
+    }
+    widths.push_str("]]");
+
+    w.obj(
+        objs.type0,
+        &format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{base} /Encoding /Identity-H \
+             /DescendantFonts [{} 0 R] /ToUnicode {} 0 R >>",
+            objs.cid, objs.to_unicode
+        ),
+    );
+    w.obj(
+        objs.cid,
+        &format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{base} \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+             /FontDescriptor {} 0 R /DW 0 /W {widths} /CIDToGIDMap {} 0 R >>",
+            objs.descriptor, objs.cid_to_gid
+        ),
+    );
+    w.stream(objs.cid_to_gid, "", &cid_to_gid, true);
+    let bbox = face.global_bounding_box();
+    let ascent = s(face.ascender() as f64);
+    let descent = s(face.descender() as f64);
+    let cap = s(face.capital_height().unwrap_or(face.ascender()) as f64);
+    w.obj(
+        objs.descriptor,
+        &format!(
+            "<< /Type /FontDescriptor /FontName /{base} /Flags 4 \
+             /FontBBox [{} {} {} {}] /ItalicAngle 0 /Ascent {ascent} /Descent {descent} \
+             /CapHeight {cap} /StemV 80 /FontFile2 {} 0 R >>",
+            s(bbox.x_min as f64),
+            s(bbox.y_min as f64),
+            s(bbox.x_max as f64),
+            s(bbox.y_max as f64),
+            objs.file
+        ),
+    );
+    w.stream(objs.file, &format!("/Length1 {}", data.len()), data, true);
+    w.stream(objs.to_unicode, "", to_unicode_cmap(codes).as_bytes(), true);
+}
+
+fn to_unicode_cmap(codes: &Codes) -> String {
+    let mut out = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    let entries: Vec<(usize, &String)> = codes
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(|(c, (_, t))| t.as_ref().map(|t| (c, t)))
+        .collect();
+    for chunk in entries.chunks(100) {
+        let _ = writeln!(out, "{} beginbfchar", chunk.len());
+        for (code, s) in chunk {
+            let _ = write!(out, "<{code:04X}> <");
+            for u in s.encode_utf16() {
+                let _ = write!(out, "{u:04X}");
+            }
+            out.push_str(">\n");
+        }
+        out.push_str("endbfchar\n");
+    }
+    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    out
+}
+
+/// Character codes of one font. A font can draw different characters with
+/// the same glyph (in Arabic, ب ت ث ن ي share one body and the dots are
+/// separate glyphs), so a code is given to each *(glyph, text)* pair: the
+/// glyph that carries a cluster gets a code whose `ToUnicode` entry is the
+/// cluster's text, the other glyphs of the cluster get codes without text.
+/// Text extraction then gets every character right, even from readers that
+/// ignore `/ActualText`.
+#[derive(Default)]
+struct Codes {
+    by_key: HashMap<(u16, Option<String>), u16>,
+    /// Code → (glyph, text); code 0 is `.notdef`.
+    entries: Vec<(u16, Option<String>)>,
+}
+
+impl Codes {
+    fn code(&mut self, gid: u16, text: Option<String>) -> u16 {
+        if self.entries.is_empty() {
+            self.entries.push((0, None));
+        }
+        let key = (gid, text);
+        if let Some(&c) = self.by_key.get(&key) {
+            return c;
+        }
+        // Out of codes (over 65k distinct pairs): fall back to the glyph id.
+        if self.entries.len() >= u16::MAX as usize {
+            return key.0;
+        }
+        let c = self.entries.len() as u16;
+        self.entries.push(key.clone());
+        self.by_key.insert(key, c);
+        c
+    }
+}
+
+/// Text of each glyph of a run: the cluster's text goes to the glyph with
+/// the largest advance in the cluster (its base), the rest get none.
+fn run_texts(
+    g: &GlyphItem,
+    chars: &[char],
+    starts: &BTreeSet<u32>,
+    face: &Face<'_>,
+) -> Vec<Option<String>> {
+    let mut out = vec![None; g.glyphs.len()];
+    let listed: HashMap<u32, u32> = g.clusters.iter().copied().collect();
+    // Cluster start → glyph indices, following unlisted glyphs.
+    let mut members: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    let mut current = None;
+    for i in 0..g.glyphs.len() {
+        current = listed.get(&(i as u32)).copied().or(current);
+        if let Some(c) = current {
+            members.entry(c).or_default().push(i);
+        }
+    }
+    for (c, idx) in members {
+        let end = starts
+            .range(c + 1..)
+            .next()
+            .copied()
+            .unwrap_or(chars.len() as u32)
+            .min(chars.len() as u32);
+        let text: String = chars
+            .get(c as usize..end as usize)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|c| **c != '\n')
+            .collect();
+        // A break at the end of a line leaves its space without a glyph;
+        // keep it out of the last letter's text.
+        let text = match text.trim_end() {
+            "" => text,
+            t => t.to_owned(),
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let base = idx
+            .iter()
+            .copied()
+            .max_by_key(|&i| face.glyph_hor_advance(GlyphId(g.glyphs[i].0)).unwrap_or(0))
+            .unwrap_or(idx[0]);
+        out[base] = Some(text);
+    }
+    out
+}
+
+/// Block text and cluster starts, shared by all pages.
+struct Texts<'a> {
+    chars: HashMap<&'a str, Vec<char>>,
+    starts: HashMap<&'a str, BTreeSet<u32>>,
+}
+
+fn texts(doc: &Document) -> Texts<'_> {
+    let mut chars = HashMap::new();
+    doc.content.for_each_block(|b| {
+        if let Some(t) = b.own_text() {
+            chars.insert(b.id(), t.chars().collect());
+        }
+    });
+    let mut starts: HashMap<&str, BTreeSet<u32>> = HashMap::new();
+    for page in doc.layout.iter().flat_map(|l| &l.pages) {
+        for item in &page.items {
+            if let Item::Glyphs(g) = item {
+                if let Some(b) = g.block.as_deref() {
+                    starts
+                        .entry(b)
+                        .or_default()
+                        .extend(g.clusters.iter().map(|&(_, c)| c));
+                }
+            }
+        }
+    }
+    Texts { chars, starts }
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+struct PageOut {
+    content: String,
+    xobjects: BTreeSet<(u32, u16)>,
+    /// Element index for each MCID on the page.
+    parents: Vec<usize>,
+    alphas: BTreeSet<u8>,
+    fonts: BTreeSet<u32>,
+}
+
+fn alpha_key(a: f64) -> u8 {
+    (a * 255.0).round() as u8
+}
+
+fn fill(out: &mut String, color: &str, page: &mut PageOut) {
+    let (r, g, b, a) = rgba(color);
+    let _ = writeln!(out, "{} {} {} rg", num(r), num(g), num(b));
+    if a < 1.0 {
+        let k = alpha_key(a);
+        page.alphas.insert(k);
+        let _ = writeln!(out, "/GA{k} gs");
+    }
+}
+
+struct Ctx<'a, 'f> {
+    faces: &'a BTreeMap<u32, Face<'f>>,
+    texts: &'a Texts<'a>,
+    codes: &'a mut BTreeMap<u32, Codes>,
+    /// Glyphs drawn as shapes: (font, glyph) → form XObject number.
+    shapes: &'a mut BTreeMap<(u32, u16), u32>,
+    w: &'a mut Writer,
+    actual_text: bool,
+}
+
+/// Draws glyph runs that share a baseline as one text object, left to
+/// right, the way PDF readers expect a line: each run starts with one
+/// `Tm`, and inside a run the pen follows the font's advances with small
+/// `TJ` corrections (and `Ts` for marks raised or lowered), so readers see
+/// continuous text and can find words and lines.
+fn text_object(
+    out: &mut String,
+    runs: &[&GlyphItem],
+    height: i32,
+    page: &mut PageOut,
+    cx: &mut Ctx,
+) {
+    let mut runs = runs.to_vec();
+    runs.sort_by_key(|g| g.x + g.glyphs.first().map_or(0, |&(_, gx, _)| gx));
+    out.push_str("q\nBT\n");
+    let mut color = String::new();
+    // Shapes to draw after the text object: (color, drawing operators).
+    let mut after: Vec<(String, String)> = Vec::new();
+    for g in runs {
+        let mut shapes = String::new();
+        let Some(face) = cx.faces.get(&g.font) else {
+            continue;
+        };
+        let labels = match g.block.as_deref() {
+            Some(b) => match (cx.texts.chars.get(b), cx.texts.starts.get(b)) {
+                (Some(chars), Some(starts)) => run_texts(g, chars, starts, face),
+                _ => vec![None; g.glyphs.len()],
+            },
+            None => vec![None; g.glyphs.len()],
+        };
+        let codes = cx.codes.entry(g.font).or_default();
+        page.fonts.insert(g.font);
+        if color != g.color {
+            let (_, _, _, a) = rgba(&g.color);
+            fill(out, &g.color, page);
+            if a >= 1.0 && rgba(&color).3 < 1.0 && !color.is_empty() {
+                page.alphas.insert(255);
+                out.push_str("/GA255 gs\n");
+            }
+            color = g.color.clone();
+        }
+        let size = pt(g.size);
+        let upem = face.units_per_em() as f64;
+        let x0 = pt(g.x + g.glyphs.first().map_or(0, |&(_, gx, _)| gx));
+        let _ = writeln!(
+            out,
+            "/F{} {} Tf\n0 Ts\n1 0 0 1 {} {} Tm",
+            g.font,
+            num(size),
+            num(x0),
+            num(pt(height - g.y))
+        );
+        let mut pen = x0;
+        let mut rise = 0;
+        let mut tj = String::from("[");
+        for (&(gid, gx, gy), label) in g.glyphs.iter().zip(labels) {
+            // Glyphs without text of their own (Arabic dots and marks,
+            // bullets, page numbers) are drawn as shapes after the text,
+            // so they never show up in copied text.
+            let Some(label) = label else {
+                let k = size / upem;
+                if !cx.shapes.contains_key(&(g.font, gid)) {
+                    let id = cx.w.alloc();
+                    cx.shapes.insert((g.font, gid), id);
+                }
+                page.xobjects.insert((g.font, gid));
+                let _ = write!(
+                    shapes,
+                    "q\n{} 0 0 {} {} {} cm\n/G{}_{gid} Do\nQ\n",
+                    num6(k),
+                    num6(k),
+                    num(pt(g.x + gx)),
+                    num(pt(height - g.y - gy)),
+                    g.font
+                );
+                continue;
+            };
+            let label = Some(label);
+            if -gy != rise {
+                if tj.len() > 1 {
+                    tj.push_str("] TJ\n");
+                    out.push_str(&tj);
+                    tj = String::from("[");
+                }
+                rise = -gy;
+                let _ = writeln!(out, "{} Ts", num(pt(rise)));
+            }
+            let target = pt(g.x + gx);
+            let shift = target - pen;
+            if shift.abs() > 0.0005 {
+                let _ = write!(tj, "{} ", num(-shift * 1000.0 / size));
+            }
+            let code = codes.code(gid, label);
+            let _ = write!(tj, "<{code:04X}>");
+            let adv = face.glyph_hor_advance(GlyphId(gid)).unwrap_or(0) as f64;
+            // The pen moves by the width written in /W, rounded the same way.
+            pen = target + (adv * 1000.0 / upem).round() * size / 1000.0;
+        }
+        if tj.len() > 1 {
+            tj.push_str("] TJ\n");
+            out.push_str(&tj);
+        }
+        if !shapes.is_empty() {
+            after.push((g.color.clone(), shapes));
+        }
+    }
+    out.push_str("ET\nQ\n");
+    for (color, shapes) in after {
+        out.push_str("q\n");
+        fill(out, &color, page);
+        out.push_str(&shapes);
+        out.push_str("Q\n");
+    }
+}
+
+fn num6(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// A glyph outline as PDF path operators, in font units.
+struct PathSink {
+    out: String,
+    cur: (f32, f32),
+}
+
+impl ttf_parser::OutlineBuilder for PathSink {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let _ = writeln!(self.out, "{} {} m", num(x as f64), num(y as f64));
+        self.cur = (x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let _ = writeln!(self.out, "{} {} l", num(x as f64), num(y as f64));
+        self.cur = (x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let (x0, y0) = self.cur;
+        let c1 = (x0 + 2.0 / 3.0 * (x1 - x0), y0 + 2.0 / 3.0 * (y1 - y0));
+        let c2 = (x + 2.0 / 3.0 * (x1 - x), y + 2.0 / 3.0 * (y1 - y));
+        self.curve_to(c1.0, c1.1, c2.0, c2.1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let _ = writeln!(
+            self.out,
+            "{} {} {} {} {} {} c",
+            num(x1 as f64),
+            num(y1 as f64),
+            num(x2 as f64),
+            num(y2 as f64),
+            num(x as f64),
+            num(y as f64)
+        );
+        self.cur = (x, y);
+    }
+    fn close(&mut self) {
+        self.out.push_str("h\n");
+    }
+}
+
+fn write_shape(w: &mut Writer, obj: u32, face: &Face<'_>, gid: u16) {
+    let mut sink = PathSink {
+        out: String::new(),
+        cur: (0.0, 0.0),
+    };
+    let bbox = face.outline_glyph(GlyphId(gid), &mut sink);
+    if !sink.out.is_empty() {
+        sink.out.push_str("f\n");
+    }
+    let b = bbox.unwrap_or(ttf_parser::Rect {
+        x_min: 0,
+        y_min: 0,
+        x_max: 0,
+        y_max: 0,
+    });
+    w.stream(
+        obj,
+        &format!(
+            "/Type /XObject /Subtype /Form /BBox [{} {} {} {}] /Resources << >>",
+            b.x_min, b.y_min, b.x_max, b.y_max
+        ),
+        sink.out.as_bytes(),
+        true,
+    );
+}
+
+fn page_content(
+    items: &[Item],
+    height: i32,
+    lines: &[TextLine],
+    tree: &mut Tree,
+    page_index: usize,
+    cx: &mut Ctx,
+) -> PageOut {
+    let mut page = PageOut {
+        content: String::with_capacity(64 * 1024),
+        xobjects: BTreeSet::new(),
+        parents: Vec::new(),
+        alphas: BTreeSet::new(),
+        fonts: BTreeSet::new(),
+    };
+    // Runs of the same line are drawn together inside one marked-content
+    // sequence.
+    let mut line_runs: Vec<((&str, i32), Vec<&GlyphItem>)> = Vec::new();
+    let mut line_at: HashMap<(&str, i32), usize> = HashMap::new();
+    let mut order: Vec<Option<usize>> = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            Item::Glyphs(g) if g.block.is_some() => {
+                let key = (g.block.as_deref().unwrap_or_default(), g.y);
+                match line_at.get(&key) {
+                    Some(&i) => {
+                        line_runs[i].1.push(g);
+                        order.push(None);
+                    }
+                    None => {
+                        line_at.insert(key, line_runs.len());
+                        order.push(Some(line_runs.len()));
+                        line_runs.push((key, vec![g]));
+                    }
+                }
+            }
+            _ => order.push(None),
+        }
+    }
+
+    let mut out = String::new();
+    for (item, slot) in items.iter().zip(&order) {
+        match item {
+            Item::Rect(r) => {
+                out.push_str("/Artifact BMC\nq\n");
+                fill(&mut out, &r.fill, &mut page);
+                let _ = writeln!(
+                    out,
+                    "{} {} {} {} re f\nQ\nEMC",
+                    num(pt(r.x)),
+                    num(pt(height - r.y - r.h)),
+                    num(pt(r.w)),
+                    num(pt(r.h))
+                );
+            }
+            Item::Glyphs(g) if g.block.is_none() => {
+                out.push_str("/Artifact BMC\n");
+                text_object(&mut out, &[g], height, &mut page, cx);
+                out.push_str("EMC\n");
+            }
+            Item::Glyphs(_) => {
+                let Some(i) = slot else { continue };
+                let ((block, baseline), runs) = &line_runs[*i];
+                let actual = lines
+                    .iter()
+                    .find(|l| l.block == *block && l.baseline == *baseline)
+                    .map(|l| l.text.trim_end_matches('\n').to_owned());
+                match tree.by_block.get(*block) {
+                    Some(&elem) => {
+                        let mcid = page.parents.len() as u32;
+                        page.parents.push(elem);
+                        tree.elems[elem].kids.push(Kid::Mcr {
+                            page: page_index,
+                            mcid,
+                        });
+                        let _ = write!(out, "/Span << /MCID {mcid}");
+                        if let Some(a) = actual.as_ref().filter(|_| cx.actual_text) {
+                            let _ = write!(out, " /ActualText {}", text(a));
+                        }
+                        out.push_str(" >> BDC\n");
+                    }
+                    None => out.push_str("/Artifact BMC\n"),
+                }
+                text_object(&mut out, runs, height, &mut page, cx);
+                out.push_str("EMC\n");
+            }
+            // Images are not part of 0.1 layouts yet.
+            Item::Image(_) => {}
+        }
+    }
+    page.content = out;
+    page
+}
+
+// ---------------------------------------------------------------------------
+// Outline (bookmarks)
+// ---------------------------------------------------------------------------
+
+struct OutlineNode {
+    entry: usize,
+    obj: u32,
+    children: Vec<usize>,
+    parent: Option<usize>,
+}
+
+fn write_outline(
+    w: &mut Writer,
+    root: u32,
+    entries: &[OutlineEntry],
+    page_objs: &[u32],
+    heights: &[i32],
+) {
+    let mut nodes: Vec<OutlineNode> = Vec::new();
+    let mut top: Vec<usize> = Vec::new();
+    let mut stack: Vec<(u8, usize)> = Vec::new();
+    for (i, e) in entries.iter().enumerate() {
+        while stack.last().is_some_and(|&(l, _)| l >= e.level) {
+            stack.pop();
+        }
+        let parent = stack.last().map(|&(_, n)| n);
+        let n = nodes.len();
+        nodes.push(OutlineNode {
+            entry: i,
+            obj: w.alloc(),
+            children: Vec::new(),
+            parent,
+        });
+        match parent {
+            Some(p) => nodes[p].children.push(n),
+            None => top.push(n),
+        }
+        stack.push((e.level, n));
+    }
+    fn count(nodes: &[OutlineNode], n: usize) -> usize {
+        nodes[n].children.iter().map(|&c| 1 + count(nodes, c)).sum()
+    }
+    let siblings = |n: usize| -> &Vec<usize> {
+        match nodes[n].parent {
+            Some(p) => &nodes[p].children,
+            None => &top,
+        }
+    };
+    for n in 0..nodes.len() {
+        let e = &entries[nodes[n].entry];
+        let sib = siblings(n);
+        let pos = sib.iter().position(|&s| s == n).unwrap_or(0);
+        let parent = nodes[n].parent.map_or(root, |p| nodes[p].obj);
+        let mut d = format!(
+            "<< /Title {} /Parent {parent} 0 R /Dest [{} 0 R /XYZ 0 {} null]",
+            text(&e.text),
+            page_objs[e.page],
+            num(pt(heights[e.page] - e.top) + 6.0)
+        );
+        if pos > 0 {
+            let _ = write!(d, " /Prev {} 0 R", nodes[sib[pos - 1]].obj);
+        }
+        if let Some(&next) = sib.get(pos + 1) {
+            let _ = write!(d, " /Next {} 0 R", nodes[next].obj);
+        }
+        if let (Some(&f), Some(&l)) = (nodes[n].children.first(), nodes[n].children.last()) {
+            let _ = write!(
+                d,
+                " /First {} 0 R /Last {} 0 R /Count {}",
+                nodes[f].obj,
+                nodes[l].obj,
+                count(&nodes, n)
+            );
+        }
+        d.push_str(" >>");
+        let obj = nodes[n].obj;
+        w.obj(obj, &d);
+    }
+    let total = top.len() + top.iter().map(|&t| count(&nodes, t)).sum::<usize>();
+    let first = top.first().map_or(0, |&t| nodes[t].obj);
+    let last = top.last().map_or(0, |&t| nodes[t].obj);
+    w.obj(
+        root,
+        &format!("<< /Type /Outlines /First {first} 0 R /Last {last} 0 R /Count {total} >>"),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The document
+// ---------------------------------------------------------------------------
+
+/// `2026-12-12` or `2026-12-12T10:30:00Z` → `D:20261212103000Z`.
+fn pdf_date(s: &str) -> Option<String> {
+    let digits: String = s.chars().filter(char::is_ascii_digit).take(14).collect();
+    (digits.len() >= 8).then(|| format!("D:{digits}"))
+}
+
+/// Exports a fixed document to PDF.
+pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
+    let layout = doc.layout.as_ref().ok_or(PdfError::NotFixed)?;
+    let layers = tmo_render::text_layers(doc)?;
+    let outline = tmo_render::outline(doc)?;
+    let mut faces = BTreeMap::new();
+    for (&id, data) in &doc.fonts {
+        faces.insert(id, Face::parse(data, 0).map_err(|_| PdfError::BadFont(id))?);
+    }
+
+    let mut w = Writer::new();
+    let catalog = w.alloc();
+    let pages_root = w.alloc();
+    let info = w.alloc();
+    let struct_root = w.alloc();
+    let parent_tree = w.alloc();
+
+    let fonts: BTreeMap<u32, FontObjs> = doc
+        .fonts
+        .keys()
+        .map(|&id| {
+            (
+                id,
+                FontObjs {
+                    type0: w.alloc(),
+                    cid: w.alloc(),
+                    descriptor: w.alloc(),
+                    file: w.alloc(),
+                    to_unicode: w.alloc(),
+                    cid_to_gid: w.alloc(),
+                },
+            )
+        })
+        .collect();
+    let page_objs: Vec<(u32, u32)> = layout
+        .pages
+        .iter()
+        .map(|_| (w.alloc(), w.alloc()))
+        .collect();
+
+    let mut tree = Tree {
+        elems: Vec::new(),
+        by_block: HashMap::new(),
+    };
+    let root_elem = tree.add("Document", None, &mut w);
+    tree.blocks(&doc.content.blocks, root_elem, &mut w);
+
+    // Pages.
+    let texts = texts(doc);
+    let mut codes: BTreeMap<u32, Codes> = BTreeMap::new();
+    let mut shapes: BTreeMap<(u32, u16), u32> = BTreeMap::new();
+    let mut parent_nums = String::new();
+    for (i, page) in layout.pages.iter().enumerate() {
+        let mut cx = Ctx {
+            faces: &faces,
+            texts: &texts,
+            codes: &mut codes,
+            shapes: &mut shapes,
+            w: &mut w,
+            actual_text: opts.actual_text,
+        };
+        let out = page_content(&page.items, page.height, &layers[i], &mut tree, i, &mut cx);
+        let (page_obj, content_obj) = page_objs[i];
+        let mut res = String::from("<< /Font <<");
+        for f in &out.fonts {
+            if let Some(objs) = fonts.get(f) {
+                let _ = write!(res, " /F{f} {} 0 R", objs.type0);
+            }
+        }
+        res.push_str(" >>");
+        if !out.xobjects.is_empty() {
+            res.push_str(" /XObject <<");
+            for (f, g) in &out.xobjects {
+                let _ = write!(res, " /G{f}_{g} {} 0 R", shapes[&(*f, *g)]);
+            }
+            res.push_str(" >>");
+        }
+        if !out.alphas.is_empty() {
+            res.push_str(" /ExtGState <<");
+            for a in &out.alphas {
+                let v = num(*a as f64 / 255.0);
+                let _ = write!(res, " /GA{a} << /ca {v} /CA {v} >>");
+            }
+            res.push_str(" >>");
+        }
+        res.push_str(" >>");
+        w.obj(
+            page_obj,
+            &format!(
+                "<< /Type /Page /Parent {pages_root} 0 R /MediaBox [0 0 {} {}] \
+                 /Resources {res} /Contents {content_obj} 0 R /StructParents {i} /Tabs /S >>",
+                num(pt(page.width)),
+                num(pt(page.height))
+            ),
+        );
+        w.stream(content_obj, "", out.content.as_bytes(), true);
+        let _ = write!(parent_nums, "{i} [");
+        for &e in &out.parents {
+            let _ = write!(parent_nums, "{} 0 R ", tree.elems[e].obj);
+        }
+        parent_nums.push_str("] ");
+    }
+    let kids: Vec<String> = page_objs.iter().map(|(p, _)| format!("{p} 0 R")).collect();
+    w.obj(
+        pages_root,
+        &format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            kids.len()
+        ),
+    );
+
+    for (&(font, gid), &obj) in &shapes {
+        write_shape(&mut w, obj, &faces[&font], gid);
+    }
+
+    // Fonts.
+    let empty = Codes::default();
+    for (&id, objs) in &fonts {
+        write_font(
+            &mut w,
+            objs,
+            id,
+            &doc.fonts[&id],
+            &faces[&id],
+            codes.get(&id).unwrap_or(&empty),
+        );
+    }
+
+    // Structure tree.
+    for e in &tree.elems {
+        let mut d = format!("<< /Type /StructElem /S /{}", e.role);
+        let _ = write!(
+            d,
+            " /P {} 0 R",
+            e.parent.map_or(struct_root, |p| tree.elems[p].obj)
+        );
+        if let Some(alt) = &e.alt {
+            let _ = write!(d, " /Alt {}", text(alt));
+        }
+        d.push_str(" /K [");
+        for k in &e.kids {
+            match k {
+                Kid::Elem(c) => {
+                    let _ = write!(d, "{} 0 R ", tree.elems[*c].obj);
+                }
+                Kid::Mcr { page, mcid } => {
+                    let _ = write!(
+                        d,
+                        "<< /Type /MCR /Pg {} 0 R /MCID {mcid} >> ",
+                        page_objs[*page].0
+                    );
+                }
+            }
+        }
+        d.push_str("] >>");
+        w.obj(e.obj, &d);
+    }
+    w.obj(parent_tree, &format!("<< /Nums [{parent_nums}] >>"));
+    w.obj(
+        struct_root,
+        &format!(
+            "<< /Type /StructTreeRoot /K [{} 0 R] /ParentTree {parent_tree} 0 R /ParentTreeNextKey {} >>",
+            tree.elems[root_elem].obj,
+            layout.pages.len()
+        ),
+    );
+
+    // Bookmarks.
+    let outline_root = if outline.is_empty() {
+        None
+    } else {
+        let root = w.alloc();
+        let objs: Vec<u32> = page_objs.iter().map(|(p, _)| *p).collect();
+        let heights: Vec<i32> = layout.pages.iter().map(|p| p.height).collect();
+        write_outline(&mut w, root, &outline, &objs, &heights);
+        Some(root)
+    };
+
+    // The original .tmo, attached.
+    let attachment = opts.attach.map(|(name, bytes)| {
+        let file = w.alloc();
+        let spec = w.alloc();
+        w.stream(
+            file,
+            &format!(
+                "/Type /EmbeddedFile /Subtype /application#2Fx-tmo /Params << /Size {} >>",
+                bytes.len()
+            ),
+            bytes,
+            false,
+        );
+        let ascii: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+            .collect();
+        let ascii = if ascii.is_empty() {
+            "document.tmo".into()
+        } else {
+            ascii
+        };
+        w.obj(
+            spec,
+            &format!(
+                "<< /Type /Filespec /F ({ascii}) /UF {} /EF << /F {file} 0 R >> \
+                 /Desc {} /AFRelationship /Source >>",
+                text(name),
+                text("The original TMO document")
+            ),
+        );
+        (spec, name.to_owned())
+    });
+
+    // Document information.
+    let meta = doc.meta.clone().unwrap_or_default();
+    let mut d = String::from("<<");
+    if let Some(t) = &meta.title {
+        let _ = write!(d, " /Title {}", text(t));
+    }
+    if !meta.authors.is_empty() {
+        let _ = write!(d, " /Author {}", text(&meta.authors.join(", ")));
+    }
+    if let Some(s) = &meta.subject {
+        let _ = write!(d, " /Subject {}", text(s));
+    }
+    if !meta.keywords.is_empty() {
+        let _ = write!(d, " /Keywords {}", text(&meta.keywords.join(", ")));
+    }
+    let creator = doc.manifest.generator.as_deref().unwrap_or("TMO");
+    let _ = write!(
+        d,
+        " /Creator {} /Producer {}",
+        text(creator),
+        text(PRODUCER)
+    );
+    if let Some(date) = meta.created.as_deref().and_then(pdf_date) {
+        let _ = write!(d, " /CreationDate ({date})");
+    }
+    if let Some(date) = meta.modified.as_deref().and_then(pdf_date) {
+        let _ = write!(d, " /ModDate ({date})");
+    }
+    d.push_str(" >>");
+    w.obj(info, &d);
+
+    // Catalog.
+    // `/ViewerPreferences /Direction /R2L` is left out on purpose: PDFium
+    // (Chrome) then reads every line right to left and reverses the words
+    // of English lines in copied text.
+    let mut c = format!(
+        "<< /Type /Catalog /Pages {pages_root} 0 R /Lang {} /MarkInfo << /Marked true >> \
+         /StructTreeRoot {struct_root} 0 R /ViewerPreferences << /DisplayDocTitle true >>",
+        text(&doc.manifest.lang)
+    );
+    if let Some(root) = outline_root {
+        let _ = write!(c, " /Outlines {root} 0 R /PageMode /UseOutlines");
+    }
+    if let Some((spec, name)) = &attachment {
+        let _ = write!(
+            c,
+            " /Names << /EmbeddedFiles << /Names [{} {spec} 0 R] >> >> /AF [{spec} 0 R]",
+            text(name)
+        );
+    }
+    c.push_str(" >>");
+    w.obj(catalog, &c);
+
+    Ok(w.finish(catalog, info))
+}

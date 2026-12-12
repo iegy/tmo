@@ -254,6 +254,7 @@ button, input { color: inherit; }
 /* ---------- Small screens ---------- */
 @media (max-width: 900px) {
   .copy-wide, #copyAll, #openOther { display: none; }
+  #savePdf { padding: 0 6px; }
   .search input { width: 110px; }
   .seal-text { display: none; }
   .name { display: none; }

@@ -20,6 +20,8 @@ pub struct TmoDocument {
     doc: Document,
     layers: Vec<Vec<TextLine>>,
     info: String,
+    /// The file as opened, attached to exported PDFs.
+    bytes: Vec<u8>,
 }
 
 #[derive(Serialize)]
@@ -103,7 +105,13 @@ impl TmoDocument {
             verified: true,
         };
         let info = serde_json::to_string(&info)?;
-        Ok(TmoDocument { doc, layers, info })
+        let bytes = file.into_bytes();
+        Ok(TmoDocument {
+            doc,
+            layers,
+            info,
+            bytes,
+        })
     }
 
     /// Number of fixed pages (0 for a reflow-only document).
@@ -204,6 +212,17 @@ impl TmoDocument {
     #[wasm_bindgen(js_name = contentJson)]
     pub fn content_json(&self) -> Result<String, JsError> {
         Ok(serde_json::to_string(&self.doc.content)?)
+    }
+
+    /// The document as a tagged PDF with the same look, the real text, and
+    /// the original `.tmo` attached under `name`.
+    #[wasm_bindgen(js_name = toPdf)]
+    pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, JsError> {
+        let opts = tmo_pdf::PdfOptions {
+            attach: Some((name, &self.bytes)),
+            actual_text: false,
+        };
+        Ok(tmo_pdf::to_pdf(&self.doc, &opts)?)
     }
 
     /// Metadata, integrity and structure as JSON.
