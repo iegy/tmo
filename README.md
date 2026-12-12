@@ -41,7 +41,7 @@
   <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="400">
 </p>
 
-**العارض في المتصفح:** بيفتح ملف .tmo جوه المتصفح بالكامل (WebAssembly)، من غير ما يرفعه لأي مكان. بيتأكد من سلامة كل جزء في الملف قبل ما يعرضه، والنص قابل للتحديد والنسخ والبحث بالعربي صح، حتى لو الكلمة فيها تشكيل:
+**العارض في المتصفح ([iegy.net/Mega](https://iegy.net/Mega/)):** بيفتح ملف .tmo جوه المتصفح بالكامل (WebAssembly)، من غير ما يرفعه لأي مكان. بيتأكد من سلامة كل جزء في الملف قبل ما يعرضه، والنص قابل للتحديد والنسخ والبحث بالعربي صح، حتى لو الكلمة فيها تشكيل:
 
 <p align="center">
   <img src="docs/images/viewer.png" alt="عارض TMO في المتصفح: صفحة عربية، ونتائج بحث متعلّمة على الكلمات، ولوحة بتقول إن الملف سليم" width="820">
