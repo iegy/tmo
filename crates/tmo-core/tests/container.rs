@@ -1,0 +1,271 @@
+use tmo_core::format::{HEADER_CRC_AT, HEADER_LEN, TRAILER_LEN};
+use tmo_core::model::*;
+use tmo_core::*;
+
+fn sample_doc() -> Document {
+    Document {
+        manifest: Manifest::new("ar", Direction::Rtl),
+        content: Content {
+            blocks: vec![
+                Block::Heading {
+                    id: "b1".into(),
+                    level: 1,
+                    content: vec![Span::plain("تقرير الربع الأول")],
+                },
+                Block::Paragraph {
+                    id: "b2".into(),
+                    content: vec![
+                        Span::plain("الإيرادات زادت بنسبة "),
+                        Span::with("12%", Mark::Simple(SimpleMark::Bold)),
+                        Span::plain(" مقارنة بـ Q4."),
+                    ],
+                },
+            ],
+        },
+        meta: Some(Metadata {
+            title: Some("تقرير".into()),
+            ..Default::default()
+        }),
+    }
+}
+
+#[test]
+fn document_roundtrip_keeps_arabic_text_in_logical_order() {
+    let doc = sample_doc();
+    let file = TmoFile::parse(doc.to_bytes().unwrap()).unwrap();
+    let back = Document::from_file(&file).unwrap();
+    assert_eq!(back, doc);
+    assert_eq!(
+        back.content.plain_text(),
+        "تقرير الربع الأول\nالإيرادات زادت بنسبة 12% مقارنة بـ Q4.\n"
+    );
+    file.verify_all().unwrap();
+}
+
+#[test]
+fn output_is_deterministic() {
+    let doc = sample_doc();
+    assert_eq!(doc.to_bytes().unwrap(), doc.to_bytes().unwrap());
+}
+
+#[test]
+fn compressed_and_stored_chunks_roundtrip() {
+    let big = "نص طويل ".repeat(1000).into_bytes();
+    let mut w = Writer::new();
+    w.add_chunk(ChunkType::META, 0, &big, Encoding::Zstd)
+        .unwrap();
+    w.add_chunk(ChunkType::IMAG, 3, b"not really a png", Encoding::Stored)
+        .unwrap();
+    let bytes = w.finish().unwrap();
+    assert!(
+        bytes.len() < big.len() / 4,
+        "zstd should shrink repetitive text"
+    );
+
+    let f = TmoFile::parse(bytes).unwrap();
+    assert_eq!(f.read_chunk(ChunkType::META, 0).unwrap(), big);
+    assert_eq!(
+        f.read_chunk(ChunkType::IMAG, 3).unwrap(),
+        b"not really a png"
+    );
+    assert!(matches!(
+        f.read_chunk(ChunkType::IMAG, 4),
+        Err(Error::MissingChunk { .. })
+    ));
+}
+
+#[test]
+fn every_flipped_byte_is_detected() {
+    let bytes = sample_doc().to_bytes().unwrap();
+    for i in 0..bytes.len() {
+        let mut bad = bytes.clone();
+        bad[i] ^= 0x01;
+        let result = TmoFile::parse(bad).and_then(|f| f.verify_all().map(|_| f));
+        assert!(result.is_err(), "corruption at byte {i} went unnoticed");
+    }
+}
+
+#[test]
+fn truncation_is_detected() {
+    let bytes = sample_doc().to_bytes().unwrap();
+    for len in [
+        0,
+        7,
+        8,
+        HEADER_LEN,
+        bytes.len() - 1,
+        bytes.len() - TRAILER_LEN,
+    ] {
+        assert!(TmoFile::parse(bytes[..len].to_vec()).is_err(), "len {len}");
+    }
+}
+
+#[test]
+fn rejects_wrong_magic_and_version() {
+    let mut bytes = sample_doc().to_bytes().unwrap();
+    bytes[1] = b'X';
+    assert!(matches!(
+        TmoFile::parse(bytes.clone()),
+        Err(Error::BadMagic)
+    ));
+    bytes[1] = b'T';
+    bytes[8] = 9;
+    // A changed header without a matching CRC is corruption...
+    assert!(matches!(
+        TmoFile::parse(bytes.clone()),
+        Err(Error::CrcMismatch(_))
+    ));
+    // ...with a valid CRC it is a future major version.
+    let crc = crc32fast::hash(&bytes[..HEADER_CRC_AT]);
+    bytes[HEADER_CRC_AT..HEADER_LEN].copy_from_slice(&crc.to_le_bytes());
+    assert!(matches!(
+        TmoFile::parse(bytes),
+        Err(Error::UnsupportedVersion { major: 9, .. })
+    ));
+}
+
+#[test]
+fn unknown_critical_chunk_is_refused_but_ancillary_is_ignored() {
+    let mut w = Writer::new();
+    w.add_chunk("ZZZZ".parse().unwrap(), 0, b"?", Encoding::Stored)
+        .unwrap();
+    let bytes = w.finish().unwrap();
+    assert!(matches!(
+        TmoFile::parse(bytes.clone()),
+        Err(Error::UnknownCritical(_))
+    ));
+    let lenient = ReadOptions {
+        allow_unknown_critical: true,
+        ..Default::default()
+    };
+    assert!(TmoFile::parse_with(bytes, lenient).is_ok());
+
+    let mut w = Writer::new();
+    w.add_chunk("zzzz".parse().unwrap(), 0, b"?", Encoding::Stored)
+        .unwrap();
+    assert!(TmoFile::parse(w.finish().unwrap()).is_ok());
+}
+
+#[test]
+fn duplicate_chunks_are_rejected_by_writer() {
+    let mut w = Writer::new();
+    w.add_chunk(ChunkType::META, 0, b"a", Encoding::Stored)
+        .unwrap();
+    assert!(matches!(
+        w.add_chunk(ChunkType::META, 0, b"b", Encoding::Stored),
+        Err(Error::DuplicateChunk { .. })
+    ));
+}
+
+#[test]
+fn oversized_chunks_are_refused_before_allocation() {
+    let mut w = Writer::new();
+    w.add_chunk(ChunkType::META, 0, &[0u8; 5000], Encoding::Zstd)
+        .unwrap();
+    let opts = ReadOptions {
+        max_chunk_len: 1000,
+        ..Default::default()
+    };
+    assert!(matches!(
+        TmoFile::parse_with(w.finish().unwrap(), opts),
+        Err(Error::TooLarge { .. })
+    ));
+}
+
+#[test]
+fn incremental_update_keeps_old_bytes_and_history() {
+    let original = sample_doc().to_bytes().unwrap();
+
+    let mut w = Writer::update(original.clone()).unwrap();
+    w.add_chunk_auto(ChunkType::META, 0, br#"{"title":"v2"}"#)
+        .unwrap();
+    let updated = w.finish().unwrap();
+
+    // Old bytes are untouched: signatures over revision 1 stay valid.
+    assert_eq!(&updated[..original.len()], &original[..]);
+
+    let f = TmoFile::parse(updated).unwrap();
+    assert_eq!(f.latest().number, 2);
+    assert_eq!(
+        f.read_chunk(ChunkType::META, 0).unwrap(),
+        br#"{"title":"v2"}"#
+    );
+    // Unchanged chunks are still there, at their old offsets.
+    assert!(f.has(ChunkType::CONT, 0));
+    let revs = f.revisions().unwrap();
+    assert_eq!(
+        revs.iter().map(|r| r.number).collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+    f.verify_all().unwrap();
+    Document::from_file(&f).unwrap();
+}
+
+#[test]
+fn update_can_remove_chunks() {
+    let mut w = Writer::update(sample_doc().to_bytes().unwrap()).unwrap();
+    assert!(w.remove_chunk(ChunkType::META, 0));
+    let f = TmoFile::parse(w.finish().unwrap()).unwrap();
+    assert!(!f.has(ChunkType::META, 0));
+    assert!(Document::from_file(&f).unwrap().meta.is_none());
+}
+
+#[test]
+fn document_validation() {
+    let mut doc = sample_doc();
+    doc.content.blocks.push(Block::Image {
+        id: "b3".into(),
+        image: 1,
+        alt: "  ".into(),
+    });
+    assert!(doc.to_bytes().is_err(), "images need alt text");
+
+    let mut doc = sample_doc();
+    doc.content
+        .blocks
+        .push(Block::PageBreak { id: "b1".into() });
+    assert!(doc.to_bytes().is_err(), "ids must be unique");
+
+    // A container without CONT is not a document.
+    let mut w = Writer::new();
+    w.add_chunk_auto(
+        ChunkType::MANI,
+        0,
+        &serde_json::to_vec(&Manifest::new("en", Direction::Ltr)).unwrap(),
+    )
+    .unwrap();
+    let f = TmoFile::parse(w.finish().unwrap()).unwrap();
+    assert!(Document::from_file(&f).is_err());
+}
+
+#[test]
+fn content_json_matches_spec_example() {
+    let json = r#"{
+      "blocks": [
+        { "id": "b1", "type": "heading", "level": 1,
+          "content": [ { "text": "تقرير الربع الأول" } ] },
+        { "id": "b2", "type": "paragraph",
+          "content": [
+            { "text": "الإيرادات زادت بنسبة " },
+            { "text": "12%", "marks": ["bold"] },
+            { "text": "موقعنا", "marks": [{ "link": "https://example.com" }] }
+          ] },
+        { "id": "b3", "type": "image", "image": 1, "alt": "رسم بياني للإيرادات" }
+      ]
+    }"#;
+    let c: Content = serde_json::from_str(json).unwrap();
+    c.validate().unwrap();
+    assert_eq!(c.blocks.len(), 3);
+    match &c.blocks[1] {
+        Block::Paragraph { content, .. } => {
+            assert_eq!(content[1].marks, vec![Mark::Simple(SimpleMark::Bold)]);
+            assert_eq!(
+                content[2].marks,
+                vec![Mark::Link {
+                    link: "https://example.com".into()
+                }]
+            );
+        }
+        other => panic!("unexpected block {other:?}"),
+    }
+}

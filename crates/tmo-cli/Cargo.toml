@@ -1,0 +1,18 @@
+[package]
+name = "tmo-cli"
+description = "Command-line tool for TMO (.tmo) documents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tmo"
+path = "src/main.rs"
+
+[dependencies]
+tmo-core.workspace = true
+clap = { version = "4", features = ["derive"] }

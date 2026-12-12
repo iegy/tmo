@@ -1,0 +1,3 @@
+/target
+*.tmo
+!tests/fixtures/*.tmo
