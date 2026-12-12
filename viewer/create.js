@@ -6,7 +6,7 @@
 // (crates/tmo-wasm, feature `create`). Nothing leaves the browser; the
 // draft is kept in this browser's local storage.
 
-import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
+import init, { TmoBuilder, TmoDocument, encryptTmo, importWord } from "./pkg-create/tmo_wasm.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -297,6 +297,80 @@ $("fontReset").addEventListener("click", () => {
   rebuild();
 });
 
+// ----------------------------------------------------------------- Word
+
+const WORD_ERRORS = {
+  legacy: "ده ملف ‎.doc‎ قديم أو ملف Word عليه كلمة سر. افتحه في Word واحفظه بصيغة ‎.docx‎ من غير كلمة سر، وبعدين جرّب تاني.",
+  notzip: "الملف ده مش ملف Word بصيغة ‎.docx‎.",
+  invalid: "ملف Word ده ناقص أو تالف، ومقدرناش نقراه.",
+};
+
+async function loadWord(file) {
+  if (!state.builder) {
+    toast("استنى لحد ما المحرك يحمّل، وبعدين جرّب تاني");
+    return;
+  }
+  const data = new Uint8Array(await file.arrayBuffer());
+  let doc;
+  try {
+    doc = JSON.parse(importWord(data));
+  } catch (e) {
+    toast(WORD_ERRORS[e.message] || `تعذّر فتح ملف Word: ${e.message || e}`, 6000);
+    return;
+  }
+  const current = $("src").value.trim();
+  if (current && current !== STARTER.trim()
+      && !confirm("النص اللي في المحرر هيتبدّل بمحتوى ملف Word. نكمّل؟")) return;
+  $("src").value = doc.markdown;
+  // The title field stays empty when the first heading already says it.
+  $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
+  if (doc.author) $("author").value = doc.author;
+  $("dir").value = doc.dir;
+  $("src").scrollTop = 0;
+  saveDraft();
+  rebuild();
+  toast(doc.images
+    ? `اتنقل محتوى «${file.name}». الصور (${n(doc.images)}) لسه مش بتتنقل، فمكانها هيظهر وصفها.`
+    : `اتنقل محتوى «${file.name}». راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.`, 5000);
+}
+
+$("wordBtn").addEventListener("click", () => $("wordFile").click());
+$("wordFile").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file) loadWord(file);
+});
+
+// Dropping a Word or Markdown file on the editor opens it.
+const writeArea = document.querySelector(".write");
+writeArea.addEventListener("dragover", (e) => {
+  if (![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault();
+  writeArea.classList.add("dropping");
+});
+writeArea.addEventListener("dragleave", (e) => {
+  if (!writeArea.contains(e.relatedTarget)) writeArea.classList.remove("dropping");
+});
+writeArea.addEventListener("drop", async (e) => {
+  const file = e.dataTransfer.files[0];
+  writeArea.classList.remove("dropping");
+  if (!file) return;
+  e.preventDefault();
+  if (/\.docx$/i.test(file.name)) {
+    loadWord(file);
+  } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
+    const text = await file.text();
+    const current = $("src").value.trim();
+    if (current && current !== STARTER.trim()
+        && !confirm("النص اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟")) return;
+    $("src").value = text;
+    saveDraft();
+    rebuild();
+  } else {
+    toast("اسحب ملف Word ‎(.docx)‎ أو ملف Markdown ‎(.md)‎");
+  }
+});
+
 // ----------------------------------------------------------- formatting
 
 const src = $("src");
@@ -381,6 +455,6 @@ function toast(text, ms = 2600) {
 }
 
 // Exposed for automated tests.
-window.tmoCreate = { state, rebuild };
+window.tmoCreate = { state, rebuild, loadWord };
 
 start();

@@ -46,6 +46,19 @@ a.text { display: inline-flex; align-items: center; color: inherit; text-decorat
 .meta-row input:focus { outline: 2px solid var(--ink); outline-offset: -1px; background: var(--paper); }
 #title { flex: 2; min-width: 0; }
 #author { flex: 1; min-width: 0; }
+.meta-row .import {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  height: 38px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--chrome-line); background: var(--chrome); color: var(--ink);
+  font: inherit; font-size: 14px; white-space: nowrap;
+}
+.meta-row .import:hover { background: #E4EAF0; }
+.meta-row .import:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.meta-row .import svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.write.dropping #src { outline: 2px dashed var(--ink); outline-offset: -10px; background: var(--paper); }
 
 .fmt {
   display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
@@ -121,7 +134,8 @@ dialog.lock::backdrop { background: rgba(29, 53, 87, .35); }
   .studio { grid-template-columns: minmax(0, 1fr); }
   .write, .preview { min-width: 0; }
   .studio[data-mode="write"] .preview, .studio[data-mode="preview"] .write { display: none; }
-  .meta-row { padding: 10px 10px 0; }
+  .meta-row { padding: 10px 10px 0; flex-wrap: wrap; }
+  .meta-row .import { flex: 1 0 100%; justify-content: center; }
   .fmt { padding: 6px 6px; }
   #src { padding: 14px 14px 40px; font-size: 17px; }
   .preview { padding: 0 10px 30px; }

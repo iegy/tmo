@@ -3,7 +3,7 @@
 
 [package]
 name = "tmo-convert"
-description = "Converts other formats (Markdown, ...) to and from TMO"
+description = "Converts other formats (Markdown, Word, ...) to and from TMO"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,25 @@ homepage.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["docx"]
+# Word (.docx) import.
+docx = ["dep:zip", "dep:flate2", "dep:roxmltree"]
+
 [dependencies]
 tmo-core.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
+# Pure-Rust inflate only: no C code, builds for WebAssembly.
+zip = { version = "4", default-features = false, features = ["deflate-flate2"], optional = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
+# Read-only XML tree; refuses DTDs, so entity expansion attacks fail.
+roxmltree = { version = "0.21", optional = true }
+
+[dev-dependencies]
+zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde_json = "1"
+
+[[test]]
+name = "docx"
+required-features = ["docx"]

@@ -85,3 +85,42 @@ fn image_inside_a_paragraph_splits_it() {
 fn empty_input() {
     assert!(to_content("").blocks.is_empty());
 }
+
+/// Markdown → content → Markdown → content gives the same blocks.
+fn round_trips(md: &str) {
+    let first = to_content(md);
+    let written = tmo_convert::markdown::from_content(&first);
+    let second = to_content(&written);
+    let ids = |c: &Content| {
+        let mut v = serde_json::to_value(c).unwrap();
+        strip_ids(&mut v);
+        v
+    };
+    assert_eq!(ids(&second), ids(&first), "written as:\n{written}");
+}
+
+fn strip_ids(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(map) => {
+            map.remove("id");
+            map.values_mut().for_each(strip_ids);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(strip_ids),
+        _ => {}
+    }
+}
+
+#[test]
+fn writing_markdown_round_trips() {
+    round_trips(include_str!("../../../examples/report-ar.md"));
+    round_trips(
+        "# عنوان فيه * و _ و [أقواس]\n\n\
+         نص **عريض *ومائل* معًا** ثم ~~مشطوب~~ و `كود فيه ` + \"`\" + ` علامة` و \
+         [رابط **عريض**](https://iegy.net/a b) و &amp; و &copy; و 1 < 2 | 3.\n\n\
+         # ليس عنوانًا\\\n- ولا قائمة\\\n1. ولا هذه\n\n\
+         1. أولًا\n2. ثانيًا\n   - فرعي\n   - فرعي 2\n\n     فقرة ثانية في البند\n\n\
+         > اقتباس\n>\n> - فيه قائمة\n\n\
+         | أ | ب |\n|---|---|\n| خانة \\| فيها خط | **عريضة** |\n\n\
+         ````md\n```\nكود فيه سياج\n```\n````\n\n![وصف [الصورة]](x.png)\n",
+    );
+}

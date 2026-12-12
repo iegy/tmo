@@ -36,15 +36,17 @@
 - [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
+- [ ] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)؛ لسه: HTML، وPDF، والنماذج والتعليقات
 
 ## إزاي تعمل ملف .tmo؟
 
-**من المتصفح، من غير ما تثبّت حاجة:** افتح [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html)، واكتب مستندك. هتشوف الصفحات وهي بتتكوّن جنبك وأنت بتكتب، وبعدها تنزّله `.tmo` أو PDF، أو نسخة مقفولة بكلمة سر. كل ده بيحصل جوه المتصفح، والنص مبيترفعش لأي مكان.
+**من المتصفح، من غير ما تثبّت حاجة:** افتح [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html)، واكتب مستندك، أو دوس «استيراد من Word» وافتح ملف `.docx` عندك. هتشوف الصفحات وهي بتتكوّن جنبك وأنت بتكتب، وبعدها تنزّله `.tmo` أو PDF، أو نسخة مقفولة بكلمة سر. كل ده بيحصل جوه المتصفح، والنص مبيترفعش لأي مكان.
 
 **من سطر الأوامر:** نزّل أداة `tmo` الجاهزة لجهازك (ويندوز، ماك، لينكس) من [صفحة الإصدارات](https://github.com/iegy/Mega/releases/latest)، وبعدين:
 
 ```
 tmo build مستند.md -o مستند.tmo
+tmo build تقرير.docx -o تقرير.tmo
 ```
 
 الخط العربي مدمج في الأداة. ولو عندك Rust تقدر تثبّتها كده: `cargo install --git https://github.com/iegy/Mega tmo-cli`.
@@ -93,9 +95,10 @@ cargo build --release
 ./target/release/tmo text demo.tmo       # print the text, in logical order
 ./target/release/tmo inspect demo.tmo    # show revisions and chunks
 
-# Markdown -> fixed .tmo with an embedded font subset (Noto Naskh Arabic is
-# built in; --font adds your own fonts in front of it), then view it
+# Markdown or Word -> fixed .tmo with an embedded font subset (Noto Naskh
+# Arabic is built in; --font adds your own fonts in front of it), then view it
 ./target/release/tmo build examples/report-ar.md -o report.tmo
+./target/release/tmo build some-report.docx -o some-report.tmo
 ./target/release/tmo render report.tmo -o report.html          # all pages
 ./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
 ./target/release/tmo convert report.tmo -o report.pdf          # tagged PDF, same look, real text
@@ -124,7 +127,7 @@ crates/tmo-core/   Container read/write/verify, document model (Apache-2.0)
 crates/tmo-text/   Text engine: shaping, bidi, line breaking, fallback
 crates/tmo-layout/ Pagination into fixed pages, font subsetting
 crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML), text layer, outline
-crates/tmo-convert/ Markdown to TMO
+crates/tmo-convert/ Markdown and Word (.docx) to TMO, TMO content to Markdown
 crates/tmo-cli/    The `tmo` command-line tool
 crates/tmo-pdf/    PDF export: same look, real text, tagged, original attached
 crates/tmo-sign/   Signatures (Ed25519) and password encryption (AES-256-GCM, Argon2id)

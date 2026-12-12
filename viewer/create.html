@@ -57,6 +57,10 @@
     <div class="meta-row">
       <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" aria-label="العنوان">
       <input id="author" type="text" placeholder="الكاتب" aria-label="الكاتب">
+      <button class="import" id="wordBtn" type="button" title="افتح ملف ‎.docx‎ واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13l1.2 4 1.8-4 1.8 4L15 13"/></svg>
+        استيراد من Word
+      </button>
     </div>
     <div class="fmt" role="toolbar" aria-label="التنسيق">
       <button data-fmt="h1" title="عنوان كبير">عنوان</button>
@@ -100,6 +104,7 @@
   </form>
 </dialog>
 
+<input type="file" id="wordFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf" hidden>
 <div class="toast" id="toast" role="status" hidden></div>
 

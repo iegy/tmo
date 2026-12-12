@@ -300,7 +300,7 @@ impl TmoBuilder {
         author: &str,
     ) -> Result<Vec<u8>, JsError> {
         use tmo_core::model::Direction;
-        let opts = tmo_convert::markdown::DocOptions {
+        let opts = tmo_convert::DocOptions {
             dir: match dir {
                 "rtl" => Some(Direction::Rtl),
                 "ltr" => Some(Direction::Ltr),
@@ -322,6 +322,64 @@ impl TmoBuilder {
         let doc = tmo_layout::typeset(&doc, &self.fonts, &layout)?;
         Ok(doc.to_bytes()?)
     }
+}
+
+/// What the create page's editor needs from a Word document.
+#[cfg(feature = "create")]
+#[derive(Serialize)]
+pub struct WordImport {
+    pub markdown: String,
+    pub title: String,
+    pub author: String,
+    /// `rtl` or `ltr`.
+    pub dir: &'static str,
+    /// Images, which arrive as placeholders.
+    pub images: usize,
+}
+
+/// Reads a Word (.docx) file for the editor. On failure the error is a
+/// short code: `legacy` (an old .doc or a password-protected file),
+/// `notzip` or `invalid`.
+#[cfg(feature = "create")]
+pub fn word_import(bytes: &[u8]) -> Result<WordImport, &'static str> {
+    use tmo_convert::docx::{self, DocxError};
+    let doc = docx::to_document(bytes, &Default::default()).map_err(|e| match e {
+        DocxError::Legacy => "legacy",
+        DocxError::NotZip(_) => "notzip",
+        _ => "invalid",
+    })?;
+    fn images(blocks: &[tmo_core::model::Block]) -> usize {
+        use tmo_core::model::Block;
+        blocks
+            .iter()
+            .map(|b| match b {
+                Block::Image { .. } => 1,
+                Block::List { items, .. } => items.iter().map(|i| images(i)).sum(),
+                Block::Table { rows, .. } => rows.iter().flatten().map(|c| images(c)).sum(),
+                Block::Quote { blocks, .. } => images(blocks),
+                _ => 0,
+            })
+            .sum()
+    }
+    let meta = doc.meta.clone().unwrap_or_default();
+    Ok(WordImport {
+        markdown: tmo_convert::markdown::from_content(&doc.content),
+        title: meta.title.unwrap_or_default(),
+        author: meta.authors.join("، "),
+        dir: match doc.manifest.dir {
+            Direction::Rtl => "rtl",
+            Direction::Ltr => "ltr",
+        },
+        images: images(&doc.content.blocks),
+    })
+}
+
+/// [`word_import`] for JavaScript: a JSON [`WordImport`].
+#[cfg(feature = "create")]
+#[wasm_bindgen(js_name = importWord)]
+pub fn import_word(bytes: &[u8]) -> Result<String, JsError> {
+    let import = word_import(bytes).map_err(JsError::new)?;
+    serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Encrypts a `.tmo` file with a password (spec §7.2).

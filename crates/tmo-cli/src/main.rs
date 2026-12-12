@@ -25,10 +25,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build a .tmo document from Markdown: typeset into fixed pages with
-    /// the given fonts embedded (or, with --reflow, content only).
+    /// Build a .tmo document from Markdown or Word (.docx): typeset into
+    /// fixed pages with the given fonts embedded (or, with --reflow, content
+    /// only).
     Build {
-        /// Markdown input file.
+        /// Input file: Markdown (.md) or Word (.docx).
         input: PathBuf,
         /// Output .tmo file.
         #[arg(short, long)]
@@ -46,7 +47,7 @@ enum Command {
         /// Language tag; defaults to "ar" for RTL documents, else "en".
         #[arg(long)]
         lang: Option<String>,
-        /// Title; defaults to the first heading.
+        /// Title; defaults to the document's own title, else the first heading.
         #[arg(long)]
         title: Option<String>,
         /// Store content only, without fixed pages.
@@ -439,7 +440,7 @@ fn build(
     title: Option<String>,
     reflow: bool,
 ) -> Res {
-    let markdown = std::fs::read_to_string(&input)?;
+    let source = std::fs::read(&input)?;
     let dir = match dir.as_str() {
         "rtl" => Some(Direction::Rtl),
         "ltr" => Some(Direction::Ltr),
@@ -452,7 +453,21 @@ fn build(
         title,
         authors: Vec::new(),
     };
-    let mut doc = tmo_convert::markdown::to_document(&markdown, &opts);
+    let is_word = input
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx"))
+        || tmo_convert::docx::sniff(&source);
+    let mut doc = if is_word {
+        tmo_convert::docx::to_document(&source, &opts)?
+    } else {
+        let markdown = String::from_utf8(source).map_err(|_| {
+            format!(
+                "{} is not UTF-8 text (Markdown) or a .docx file",
+                input.display()
+            )
+        })?;
+        tmo_convert::markdown::to_document(&markdown, &opts)
+    };
 
     if !reflow {
         // The given fonts first, then the built-in Arabic/Latin font as the

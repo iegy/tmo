@@ -3,8 +3,11 @@
 
 //! # tmo-convert
 //!
-//! Conversions between TMO and other formats. For now: Markdown (CommonMark
-//! with GitHub tables and strikethrough) to TMO content.
+//! Conversions between TMO and other formats:
+//!
+//! - [`markdown`]: Markdown (CommonMark with GitHub tables and
+//!   strikethrough) to TMO, and TMO content back to Markdown.
+//! - `docx` (feature `docx`, on by default): Word documents to TMO.
 
 pub mod markdown {
     use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -271,55 +274,95 @@ pub mod markdown {
         }
     }
 
-    /// Options for [`to_document`].
-    #[derive(Clone, Debug, Default)]
-    pub struct DocOptions {
-        /// `None` picks RTL or LTR from the first strong letter.
-        pub dir: Option<tmo_core::model::Direction>,
-        /// Defaults to `ar` for RTL documents, else `en`.
-        pub lang: Option<String>,
-        /// Defaults to the first heading.
-        pub title: Option<String>,
-        pub authors: Vec<String>,
-    }
+    pub use crate::markdown_out::from_content;
+    pub use crate::DocOptions;
 
     /// Converts Markdown to a reflow-only TMO document with a manifest and
     /// metadata. Typeset it with `tmo_layout::typeset` for fixed pages.
     pub fn to_document(markdown: &str, opts: &DocOptions) -> tmo_core::Document {
-        use tmo_core::model::{Direction, Manifest, Metadata};
-        let content = to_content(markdown);
-        let dir = opts.dir.unwrap_or_else(|| {
-            let rtl = content.plain_text().chars().find_map(|c| match c {
-                'a'..='z' | 'A'..='Z' => Some(false),
-                '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}' => Some(true),
-                _ => None,
-            });
-            if rtl.unwrap_or(false) {
-                Direction::Rtl
-            } else {
-                Direction::Ltr
-            }
-        });
-        let lang = opts
-            .lang
-            .clone()
-            .unwrap_or_else(|| if dir == Direction::Rtl { "ar" } else { "en" }.to_string());
-        let title = opts
-            .title
-            .clone()
-            .filter(|t| !t.trim().is_empty())
-            .or_else(|| {
-                content.blocks.iter().find_map(|b| match b {
-                    Block::Heading { .. } => b.own_text(),
-                    _ => None,
-                })
-            });
-        let mut doc = tmo_core::Document::new(Manifest::new(lang, dir), content);
-        doc.meta = Some(Metadata {
-            title,
-            authors: opts.authors.clone(),
-            ..Default::default()
-        });
-        doc
+        crate::document(to_content(markdown), opts, crate::Defaults::default())
     }
+}
+
+#[cfg(feature = "docx")]
+pub mod docx;
+mod markdown_out;
+
+use tmo_core::model::{Block, Content, Direction, Manifest, Metadata};
+
+/// Options for the `to_document` functions. Every field left empty is
+/// taken from the source document, or guessed.
+#[derive(Clone, Debug, Default)]
+pub struct DocOptions {
+    /// `None` picks RTL or LTR from the text.
+    pub dir: Option<Direction>,
+    /// Defaults to the source's language, else `ar` for RTL documents and
+    /// `en` for LTR ones.
+    pub lang: Option<String>,
+    /// Defaults to the source's title, else the first heading.
+    pub title: Option<String>,
+    /// Defaults to the source's authors.
+    pub authors: Vec<String>,
+}
+
+/// What a source format knows about itself, used where [`DocOptions`] is
+/// silent.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Defaults {
+    pub dir: Option<Direction>,
+    pub lang_rtl: Option<String>,
+    pub lang_ltr: Option<String>,
+    pub meta: Metadata,
+}
+
+/// RTL if the first strong letter is Arabic or Hebrew.
+pub(crate) fn first_strong_direction(content: &Content) -> Direction {
+    let rtl = content.plain_text().chars().find_map(|c| match c {
+        'a'..='z' | 'A'..='Z' => Some(false),
+        '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}' => Some(true),
+        _ => None,
+    });
+    if rtl.unwrap_or(false) {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
+    }
+}
+
+/// Wraps content in a reflow document: manifest plus metadata.
+pub(crate) fn document(content: Content, opts: &DocOptions, d: Defaults) -> tmo_core::Document {
+    let dir = opts
+        .dir
+        .or(d.dir)
+        .unwrap_or_else(|| first_strong_direction(&content));
+    let source_lang = match dir {
+        Direction::Rtl => d.lang_rtl,
+        Direction::Ltr => d.lang_ltr,
+    };
+    let lang = opts
+        .lang
+        .clone()
+        .or(source_lang)
+        .unwrap_or_else(|| if dir == Direction::Rtl { "ar" } else { "en" }.to_string());
+    let nonblank = |t: &Option<String>| t.clone().filter(|t| !t.trim().is_empty());
+    let title = nonblank(&opts.title)
+        .or_else(|| nonblank(&d.meta.title))
+        .or_else(|| {
+            content.blocks.iter().find_map(|b| match b {
+                Block::Heading { .. } => b.own_text(),
+                _ => None,
+            })
+        });
+    let authors = if opts.authors.is_empty() {
+        d.meta.authors.clone()
+    } else {
+        opts.authors.clone()
+    };
+    let mut doc = tmo_core::Document::new(Manifest::new(lang, dir), content);
+    doc.meta = Some(Metadata {
+        title,
+        authors,
+        ..d.meta
+    });
+    doc
 }
