@@ -239,6 +239,8 @@ button, input { color: inherit; }
 }
 .primary { background: var(--ink); color: #fff; border: 0; }
 .primary:hover { background: #142844; }
+a.secondary, a.text { text-decoration: none; }
+a.text { display: inline-flex; align-items: center; color: inherit; }
 .secondary { background: transparent; border: 1.5px solid var(--ink); color: var(--ink); }
 .secondary:hover { background: rgba(255, 255, 255, .35); }
 .error {
@@ -286,7 +288,7 @@ button, input { color: inherit; }
 
 /* ---------- Small screens ---------- */
 @media (max-width: 900px) {
-  .copy-wide, #copyAll, #openOther { display: none; }
+  .copy-wide, #copyAll, #openOther, #toCreate { display: none; }
   #savePdf { padding: 0 6px; }
   .search input { width: 110px; }
   .seal-text { display: none; }
@@ -310,10 +312,6 @@ button, input { color: inherit; }
   .credit { height: 30px; gap: 12px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .seal.warn { color: var(--warn); }
-.seal.warn:hover { background: var(--warn-wash); }
-.seal.bad { color: var(--error); }
-.seal.bad:hover { background: var(--error-wash); }
-.seal.stamp svg { animation: none; }
+  .seal.stamp svg { animation: none; }
   * { scroll-behavior: auto !important; }
 }

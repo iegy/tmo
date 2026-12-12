@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
+<meta name="copyright" content="© 2026 Mohammed Hussein">
+<title>إنشاء مستند TMO</title>
+<meta name="description" content="اكتب مستندك بالعربي أو الإنجليزي، وشوف الصفحات وأنت بتكتب، ونزّله ملف ‎.tmo‎ أو PDF. كل ده داخل المتصفح.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231D3557%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-family=%22Georgia,serif%22 font-size=%2214%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3ET%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="viewer.css">
+<link rel="stylesheet" href="create.css">
+</head>
+<body class="create">
+<header class="bar">
+  <a class="brand" href="./" aria-label="عارض TMO">
+    <span class="mark">TMO</span>
+    <span class="name">إنشاء مستند</span>
+  </a>
+
+  <div class="tools">
+    <div class="modes" role="tablist" aria-label="العرض">
+      <button role="tab" id="modeWrite" aria-selected="true">كتابة</button>
+      <button role="tab" id="modePreview" aria-selected="false">معاينة</button>
+    </div>
+    <label class="field">الورق
+      <select id="paper">
+        <option value="a4">A4</option>
+        <option value="letter">Letter</option>
+      </select>
+    </label>
+    <label class="field">الاتجاه
+      <select id="dir">
+        <option value="auto">تلقائي</option>
+        <option value="rtl">من اليمين</option>
+        <option value="ltr">من اليسار</option>
+      </select>
+    </label>
+    <span class="field font-field">
+      <button class="text" id="fontBtn" title="اختر ملف خط ‎.ttf‎ أو ‎.otf‎ من جهازك">الخط: <span id="fontName">Noto Naskh</span></button>
+      <button class="icon small" id="fontReset" aria-label="رجوع للخط الافتراضي" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </span>
+
+    <span class="spacer"></span>
+    <a class="text" href="./" id="toViewer">العارض</a>
+    <button class="text" id="viewBtn">افتح في العارض</button>
+    <button class="text" id="pdfBtn">PDF</button>
+    <button class="text" id="lockBtn">مقفول بكلمة سر</button>
+    <button class="primary small" id="saveBtn" title="تنزيل ملف .tmo (Ctrl+S)">تنزيل الملف</button>
+  </div>
+</header>
+
+<main class="studio" id="studio" data-mode="write">
+  <section class="write" aria-label="الكتابة">
+    <div class="meta-row">
+      <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" aria-label="العنوان">
+      <input id="author" type="text" placeholder="الكاتب" aria-label="الكاتب">
+    </div>
+    <div class="fmt" role="toolbar" aria-label="التنسيق">
+      <button data-fmt="h1" title="عنوان كبير">عنوان</button>
+      <button data-fmt="h2" title="عنوان فرعي">عنوان فرعي</button>
+      <button data-fmt="bold" title="عريض (Ctrl+B)"><b>ع</b></button>
+      <button data-fmt="ul" title="قائمة">• قائمة</button>
+      <button data-fmt="ol" title="قائمة مرقمة">١. قائمة</button>
+      <button data-fmt="quote" title="اقتباس">اقتباس</button>
+      <button data-fmt="table" title="جدول">جدول</button>
+      <button data-fmt="code" title="كود">كود</button>
+      <button data-fmt="link" title="رابط">رابط</button>
+      <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
+    </div>
+    <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)"></textarea>
+  </section>
+
+  <section class="preview" aria-label="معاينة الصفحات">
+    <p class="status" id="status" role="status" aria-live="polite">جارٍ التحميل…</p>
+    <div class="sheets" id="sheets"></div>
+  </section>
+</main>
+
+<footer class="credit">
+  <p>© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
+  <p class="made">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
+  <a href="https://github.com/iegy/Mega">الكود المصدري</a>
+</footer>
+
+<dialog class="lock" id="lockDlg" aria-labelledby="lockTitle">
+  <form id="lockForm" method="dialog">
+    <h2 id="lockTitle">تنزيل نسخة مقفولة بكلمة سر</h2>
+    <p>الملف هيتشفّر بالكامل (AES-256-GCM)، ومحدش هيقدر يفتحه أو يقرأ منه حرف من غير كلمة السر. التشفير بيتم في متصفحك.</p>
+    <input type="password" id="pw1" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="new-password" required>
+    <input type="password" id="pw2" placeholder="اكتبها تاني" aria-label="تأكيد كلمة السر" autocomplete="new-password" required>
+    <p class="warn-note">لو نسيت كلمة السر، مفيش أي طريقة لاسترجاع الملف.</p>
+    <p class="lock-status" id="lockStatus" role="status" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button class="primary small" type="submit" id="lockGo">تنزيل</button>
+      <button class="text" type="button" id="lockCancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf" hidden>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="create.js"></script>
+</body>
+</html>

@@ -270,4 +270,56 @@ pub mod markdown {
             HeadingLevel::H6 => 6,
         }
     }
+
+    /// Options for [`to_document`].
+    #[derive(Clone, Debug, Default)]
+    pub struct DocOptions {
+        /// `None` picks RTL or LTR from the first strong letter.
+        pub dir: Option<tmo_core::model::Direction>,
+        /// Defaults to `ar` for RTL documents, else `en`.
+        pub lang: Option<String>,
+        /// Defaults to the first heading.
+        pub title: Option<String>,
+        pub authors: Vec<String>,
+    }
+
+    /// Converts Markdown to a reflow-only TMO document with a manifest and
+    /// metadata. Typeset it with `tmo_layout::typeset` for fixed pages.
+    pub fn to_document(markdown: &str, opts: &DocOptions) -> tmo_core::Document {
+        use tmo_core::model::{Direction, Manifest, Metadata};
+        let content = to_content(markdown);
+        let dir = opts.dir.unwrap_or_else(|| {
+            let rtl = content.plain_text().chars().find_map(|c| match c {
+                'a'..='z' | 'A'..='Z' => Some(false),
+                '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}' => Some(true),
+                _ => None,
+            });
+            if rtl.unwrap_or(false) {
+                Direction::Rtl
+            } else {
+                Direction::Ltr
+            }
+        });
+        let lang = opts
+            .lang
+            .clone()
+            .unwrap_or_else(|| if dir == Direction::Rtl { "ar" } else { "en" }.to_string());
+        let title = opts
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| {
+                content.blocks.iter().find_map(|b| match b {
+                    Block::Heading { .. } => b.own_text(),
+                    _ => None,
+                })
+            });
+        let mut doc = tmo_core::Document::new(Manifest::new(lang, dir), content);
+        doc.meta = Some(Metadata {
+            title,
+            authors: opts.authors.clone(),
+            ..Default::default()
+        });
+        doc
+    }
 }

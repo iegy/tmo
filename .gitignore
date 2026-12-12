@@ -7,4 +7,6 @@
 
 # Viewer build output
 /viewer/pkg/
+/viewer/pkg-create/
+/viewer/NotoNaskhArabic-Regular.ttf
 /viewer/report-ar.tmo

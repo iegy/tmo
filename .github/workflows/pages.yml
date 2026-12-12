@@ -11,6 +11,7 @@ on:
       - "crates/**"
       - "viewer/**"
       - "examples/**"
+      - "fonts/**"
       - "Cargo.*"
       - ".github/workflows/pages.yml"
   workflow_dispatch:

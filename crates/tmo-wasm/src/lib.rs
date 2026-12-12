@@ -264,6 +264,81 @@ impl TmoDocument {
     }
 }
 
+/// Typesets Markdown into fixed `.tmo` files, for the viewer's create page.
+/// Keeps its fonts parsed between builds, so live previews stay fast.
+#[cfg(feature = "create")]
+#[wasm_bindgen]
+pub struct TmoBuilder {
+    fonts: tmo_text::FontStack,
+}
+
+#[cfg(feature = "create")]
+#[wasm_bindgen]
+impl TmoBuilder {
+    /// `default_font` is the built-in font (the last fallback); an optional
+    /// `user_font` is tried first.
+    #[wasm_bindgen(constructor)]
+    pub fn new(default_font: Vec<u8>, user_font: Option<Vec<u8>>) -> Result<TmoBuilder, JsError> {
+        let mut fonts = Vec::new();
+        if let Some(f) = user_font {
+            fonts.push(tmo_text::Font::from_bytes(f, 0)?);
+        }
+        fonts.push(tmo_text::Font::from_bytes(default_font, 0)?);
+        Ok(TmoBuilder {
+            fonts: tmo_text::FontStack::new(fonts)?,
+        })
+    }
+
+    /// Builds a `.tmo` file. `paper` is `a4` or `letter`; `dir` is `auto`,
+    /// `rtl` or `ltr`; empty `title` means the first heading.
+    pub fn build(
+        &self,
+        markdown: &str,
+        paper: &str,
+        dir: &str,
+        title: &str,
+        author: &str,
+    ) -> Result<Vec<u8>, JsError> {
+        use tmo_core::model::Direction;
+        let opts = tmo_convert::markdown::DocOptions {
+            dir: match dir {
+                "rtl" => Some(Direction::Rtl),
+                "ltr" => Some(Direction::Ltr),
+                _ => None,
+            },
+            lang: None,
+            title: Some(title.to_owned()),
+            authors: if author.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![author.trim().to_owned()]
+            },
+        };
+        let doc = tmo_convert::markdown::to_document(markdown, &opts);
+        let layout = match paper {
+            "letter" => tmo_layout::LayoutOptions::letter(),
+            _ => tmo_layout::LayoutOptions::a4(),
+        };
+        let doc = tmo_layout::typeset(&doc, &self.fonts, &layout)?;
+        Ok(doc.to_bytes()?)
+    }
+}
+
+/// Encrypts a `.tmo` file with a password (spec §7.2).
+#[cfg(feature = "create")]
+#[wasm_bindgen(js_name = encryptTmo)]
+pub fn encrypt_tmo(bytes: Vec<u8>, password: &str) -> Result<Vec<u8>, JsError> {
+    if password.is_empty() {
+        return Err(JsError::new("empty password"));
+    }
+    let file = TmoFile::parse(bytes)?;
+    Ok(tmo_sign::encrypt(
+        &file,
+        password,
+        tmo_sign::KdfParams::default(),
+    )?)
+}
+
 /// The library version.
 #[wasm_bindgen]
 pub fn version() -> String {

@@ -33,7 +33,8 @@ enum Command {
         /// Output .tmo file.
         #[arg(short, long)]
         out: PathBuf,
-        /// OpenType font file(s), in fallback order. Needed unless --reflow.
+        /// OpenType font file(s), in fallback order. The built-in Noto Naskh
+        /// Arabic (Arabic and Latin) is always the last fallback.
         #[arg(long = "font")]
         fonts: Vec<PathBuf>,
         /// Paper size: a4 or letter.
@@ -216,6 +217,9 @@ fn main() -> ExitCode {
 }
 
 type Res = Result<(), Box<dyn std::error::Error>>;
+
+/// Noto Naskh Arabic (SIL OFL 1.1, see fonts/OFL.txt): Arabic and Latin.
+const DEFAULT_FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
 
 fn inspect(path: PathBuf) -> Res {
     let opts = ReadOptions {
@@ -436,55 +440,28 @@ fn build(
     reflow: bool,
 ) -> Res {
     let markdown = std::fs::read_to_string(&input)?;
-    let content = tmo_convert::markdown::to_content(&markdown);
-    let text = content.plain_text();
-
-    let direction = match dir.as_str() {
-        "rtl" => Direction::Rtl,
-        "ltr" => Direction::Ltr,
-        "auto" => {
-            let rtl = text.chars().find_map(|c| match c {
-                'a'..='z' | 'A'..='Z' => Some(false),
-                '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}' => Some(true),
-                _ => None,
-            });
-            if rtl.unwrap_or(false) {
-                Direction::Rtl
-            } else {
-                Direction::Ltr
-            }
-        }
+    let dir = match dir.as_str() {
+        "rtl" => Some(Direction::Rtl),
+        "ltr" => Some(Direction::Ltr),
+        "auto" => None,
         other => return Err(format!("unknown direction `{other}`").into()),
     };
-    let lang = lang.unwrap_or_else(|| {
-        if direction == Direction::Rtl {
-            "ar"
-        } else {
-            "en"
-        }
-        .to_string()
-    });
-    let title = title.or_else(|| {
-        content.blocks.iter().find_map(|b| match b {
-            Block::Heading { .. } => b.own_text(),
-            _ => None,
-        })
-    });
-
-    let mut doc = Document::new(Manifest::new(lang, direction), content);
-    doc.meta = Some(Metadata {
+    let opts = tmo_convert::markdown::DocOptions {
+        dir,
+        lang,
         title,
-        ..Default::default()
-    });
+        authors: Vec::new(),
+    };
+    let mut doc = tmo_convert::markdown::to_document(&markdown, &opts);
 
     if !reflow {
-        if font_paths.is_empty() {
-            return Err("give at least one --font, or use --reflow".into());
-        }
-        let fonts = font_paths
+        // The given fonts first, then the built-in Arabic/Latin font as the
+        // last fallback. Only glyphs actually used are embedded.
+        let mut fonts = font_paths
             .iter()
             .map(tmo_text::Font::from_file)
             .collect::<Result<Vec<_>, _>>()?;
+        fonts.push(tmo_text::Font::from_bytes(DEFAULT_FONT, 0)?);
         let fonts = tmo_text::FontStack::new(fonts)?;
         let opts = match paper.as_str() {
             "a4" => tmo_layout::LayoutOptions::a4(),

@@ -3,7 +3,7 @@
 
 use tmo_text::*;
 
-const FONT: &[u8] = include_bytes!("fonts/NotoNaskhArabic-Regular.ttf");
+const FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
 
 fn fonts() -> FontStack {
     FontStack::new(vec![Font::from_bytes(FONT.to_vec(), 0).unwrap()]).unwrap()

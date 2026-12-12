@@ -6,10 +6,17 @@
 #        cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>
 set -eu
 cd "$(dirname "$0")/.."
+bindgen() {
+  wasm-bindgen --target web --no-typescript \
+    --remove-name-section --remove-producers-section \
+    --out-dir "$1" target/wasm32-unknown-unknown/wasm/tmo_wasm.wasm
+}
+# The viewer's module: read, verify, draw, decrypt, export PDF.
 cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm
-wasm-bindgen --target web --no-typescript \
-  --remove-name-section --remove-producers-section \
-  --out-dir viewer/pkg \
-  target/wasm32-unknown-unknown/wasm/tmo_wasm.wasm
+bindgen viewer/pkg
+# The create page's module adds typesetting and encryption.
+cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features create
+bindgen viewer/pkg-create
+cp fonts/NotoNaskhArabic-Regular.ttf viewer/
 cp examples/report-ar.tmo examples/report-ar-signed.tmo examples/report-ar-locked.tmo viewer/
 echo "Built viewer/pkg. Serve it with: python3 -m http.server -d viewer"

@@ -1,0 +1,27 @@
+TMO command-line tool (tmo)
+Copyright (c) 2026 Mohammed Hussein (https://iegy.net). Apache-2.0, see LICENSE and NOTICE.
+https://github.com/iegy/Mega
+
+Put `tmo` (or `tmo.exe` on Windows) somewhere on your PATH, or run it from this folder.
+
+Make a .tmo file from Markdown (an Arabic/Latin font is built in):
+    tmo build document.md -o document.tmo
+
+View it in the browser:      https://iegy.net/Mega/
+Write one in the browser:    https://iegy.net/Mega/create.html
+
+More:
+    tmo convert document.tmo -o document.pdf    tagged PDF, same look, real text
+    tmo keygen -o me.key                         signing key (keep me.key private)
+    tmo sign document.tmo --key me.key --name "Your Name"
+    tmo verify document.tmo
+    tmo encrypt document.tmo -o locked.tmo       asks for a password
+    tmo decrypt locked.tmo -o open.tmo
+    tmo --help
+
+macOS: the first time, macOS may refuse to open a downloaded tool. Run
+    xattr -d com.apple.quarantine tmo
+in this folder, or allow it in System Settings > Privacy & Security.
+
+The built-in font is Noto Naskh Arabic, SIL Open Font License 1.1
+(see OFL-NotoNaskhArabic.txt).

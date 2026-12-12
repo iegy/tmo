@@ -5,7 +5,7 @@ use tmo_core::model::*;
 use tmo_core::Document;
 use tmo_pdf::{to_pdf, PdfError, PdfOptions};
 
-const FONT: &[u8] = include_bytes!("../../tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf");
+const FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
 
 fn fixed() -> Document {
     let fonts =

@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+
+name: Release
+
+# Builds the `tmo` tool for Windows, macOS and Linux and publishes a GitHub
+# release. Run it from the Actions tab with a version tag (for example
+# v0.1.0), or push such a tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to create, for example v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64 }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check the tag
+        shell: bash
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "bad tag: $TAG"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked -p tmo-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          dir="tmo-$TAG-${{ matrix.name }}"
+          mkdir "$dir"
+          exe=tmo; [ "${{ runner.os }}" = Windows ] && exe=tmo.exe
+          cp "target/${{ matrix.target }}/release/$exe" "$dir/"
+          cp LICENSE NOTICE "$dir/"
+          cp fonts/OFL.txt "$dir/OFL-NotoNaskhArabic.txt"
+          cp .github/release/README.txt "$dir/"
+          if [ "${{ runner.os }}" = Windows ]; then
+            7z a "$dir.zip" "$dir" >/dev/null
+          else
+            tar czf "$dir.tar.gz" "$dir"
+          fi
+      - name: Smoke test
+        shell: bash
+        run: |
+          exe="target/${{ matrix.target }}/release/tmo"
+          # Cross-built binaries (Intel macOS on an Arm runner) cannot run here.
+          if "$exe" --version; then
+            "$exe" build examples/report-ar.md -o smoke.tmo
+            "$exe" validate smoke.tmo
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: tmo-*.*z*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum tmo-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TMO $TAG" --notes-file ../.github/release/NOTES.md \
+            tmo-* SHA256SUMS.txt

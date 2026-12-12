@@ -17,6 +17,6 @@ project. The Apache License does not grant permission to use them for
 other products (section 6).
 
 Third-party material:
-- crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf: Noto Naskh
+- fonts/NotoNaskhArabic-Regular.ttf: Noto Naskh
   Arabic, Copyright 2022 The Noto Project Authors, SIL Open Font License
-  1.1 (see crates/tmo-text/tests/fonts/OFL.txt).
+  1.1 (see fonts/OFL.txt).

@@ -28,6 +28,18 @@
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
 
+## إزاي تعمل ملف .tmo؟
+
+**من المتصفح، من غير ما تثبّت حاجة:** افتح [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html)، واكتب مستندك. هتشوف الصفحات وهي بتتكوّن جنبك وأنت بتكتب، وبعدها تنزّله `.tmo` أو PDF، أو نسخة مقفولة بكلمة سر. كل ده بيحصل جوه المتصفح، والنص مبيترفعش لأي مكان.
+
+**من سطر الأوامر:** نزّل أداة `tmo` الجاهزة لجهازك (ويندوز، ماك، لينكس) من [صفحة الإصدارات](https://github.com/iegy/Mega/releases/latest)، وبعدين:
+
+```
+tmo build مستند.md -o مستند.tmo
+```
+
+الخط العربي مدمج في الأداة. ولو عندك Rust تقدر تثبّتها كده: `cargo install --git https://github.com/iegy/Mega tmo-cli`.
+
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
 <p align="center">
@@ -72,9 +84,9 @@ cargo build --release
 ./target/release/tmo text demo.tmo       # print the text, in logical order
 ./target/release/tmo inspect demo.tmo    # show revisions and chunks
 
-# Markdown -> fixed .tmo with an embedded font subset, then view it
-./target/release/tmo build examples/report-ar.md \
-    --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf -o report.tmo
+# Markdown -> fixed .tmo with an embedded font subset (Noto Naskh Arabic is
+# built in; --font adds your own fonts in front of it), then view it
+./target/release/tmo build examples/report-ar.md -o report.tmo
 ./target/release/tmo render report.tmo -o report.html          # all pages
 ./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
 ./target/release/tmo convert report.tmo -o report.pdf          # tagged PDF, same look, real text
@@ -90,7 +102,7 @@ cargo build --release
 ./viewer/build.sh && python3 -m http.server -d viewer 8000   # open http://localhost:8000
 
 # Shape a paragraph with the text engine and write an SVG preview
-./target/release/tmo shape --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf \
+./target/release/tmo shape --font fonts/NotoNaskhArabic-Regular.ttf \
     --size 20 --width 260 --svg preview.svg "مرحبا بالعالم، Hello 2026"
 cargo test                               # run the test suite
 ```
@@ -108,7 +120,8 @@ crates/tmo-cli/    The `tmo` command-line tool
 crates/tmo-pdf/    PDF export: same look, real text, tagged, original attached
 crates/tmo-sign/   Signatures (Ed25519) and password encryption (AES-256-GCM, Argon2id)
 crates/tmo-wasm/   WebAssembly bindings used by the web viewer
-viewer/            The web viewer (static HTML/CSS/JS, no build step besides the wasm)
+viewer/            The web viewer and create page (static HTML/CSS/JS, no build step besides the wasm)
+fonts/             Noto Naskh Arabic (OFL): the built-in font
 examples/          Sample documents
 ```
 

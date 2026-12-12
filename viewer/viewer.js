@@ -855,8 +855,27 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(() => state.fit && layoutPages(), 120);
 });
 
+// A file handed over by the create page (same tab, session storage).
+const params = new URLSearchParams(location.search);
+if (params.get("from") === "create") {
+  const raw = sessionStorage.getItem("tmo-handoff");
+  sessionStorage.removeItem("tmo-handoff");
+  history.replaceState(null, "", location.pathname);
+  if (raw) {
+    try {
+      const { name, data } = JSON.parse(raw);
+      const bin = atob(data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      openBytes(bytes, name);
+    } catch {
+      showError("تعذّر استلام الملف من صفحة الإنشاء.");
+    }
+  }
+}
+
 // ?file=URL opens a document on load (same origin or CORS-enabled).
-const fileParam = new URLSearchParams(location.search).get("file");
+const fileParam = params.get("file");
 if (fileParam) {
   openUrl(fileParam, fileParam.split("/").pop()).then((ok) => {
     if (!ok) showError(`تعذّر تحميل «${fileParam}».`);
