@@ -251,11 +251,16 @@ The origin is the **top-left** corner of the page, y grows downward.
     order (left to right): `x` is relative to the run's `x`, and `y` is the
     offset from the baseline, positive downward (non-zero mostly for marks
     such as Arabic harakat).
-  - `block` names the `CONT` block the run comes from.
+  - `block` names the `CONT` block the run comes from. A run **without**
+    `block` is *decoration*: list bullets and numbers, page numbers, and
+    similar marks that are not part of the document's text. Readers MUST
+    leave decoration out of copy, search and screen-reader output, and
+    decoration MUST NOT have `clusters`.
   - `clusters` maps glyphs back to text: each `[glyph_index, char_index]`
     pair says that glyph starts the cluster beginning at that character
     index (Unicode scalar values) in the block's text. Selection and copy
     use this map. The text itself always comes from `CONT`.
+- `font` is the `id` of a `FONT` chunk. Writers SHOULD number fonts from 1.
 - `image` items draw an `IMAG` chunk scaled into the given box.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
   General vector paths are planned for 0.2.
@@ -265,7 +270,10 @@ The origin is the **top-left** corner of the page, y grows downward.
 ### 4.4 `FONT`: embedded fonts
 
 The payload is a complete OpenType (TrueType or CFF) font, usually subset to
-the glyphs the document uses. A fixed document MUST embed every font its
+the glyphs the document uses. A subset MAY renumber glyphs and MAY drop
+tables that fixed rendering does not need (such as `cmap`, `GSUB` and
+`GPOS`): `LAYT` addresses glyphs by id, so a fixed document never needs to
+shape text again. A fixed document MUST embed every font its
 `LAYT` references. Readers MUST NOT substitute system fonts in fixed mode.
 
 ### 4.5 `IMAG`: images

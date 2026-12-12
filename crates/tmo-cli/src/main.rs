@@ -20,6 +20,43 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Build a .tmo document from Markdown: typeset into fixed pages with
+    /// the given fonts embedded (or, with --reflow, content only).
+    Build {
+        /// Markdown input file.
+        input: PathBuf,
+        /// Output .tmo file.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// OpenType font file(s), in fallback order. Needed unless --reflow.
+        #[arg(long = "font")]
+        fonts: Vec<PathBuf>,
+        /// Paper size: a4 or letter.
+        #[arg(long, default_value = "a4")]
+        paper: String,
+        /// Document direction: auto, rtl or ltr.
+        #[arg(long, default_value = "auto")]
+        dir: String,
+        /// Language tag; defaults to "ar" for RTL documents, else "en".
+        #[arg(long)]
+        lang: Option<String>,
+        /// Title; defaults to the first heading.
+        #[arg(long)]
+        title: Option<String>,
+        /// Store content only, without fixed pages.
+        #[arg(long)]
+        reflow: bool,
+    },
+    /// Render the fixed pages of a .tmo file to HTML (all pages) or SVG (one page).
+    Render {
+        file: PathBuf,
+        /// Output file: .html for all pages, .svg for one page.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Page number for SVG output (1-based).
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+    },
     /// Show the header, revisions and chunks of a file.
     Inspect { file: PathBuf },
     /// Verify every checksum and the document rules. Exit code 1 on failure.
@@ -58,6 +95,17 @@ fn main() -> ExitCode {
         Command::Validate { file } => validate(file),
         Command::Text { file } => text(file),
         Command::Sample { out } => sample(out),
+        Command::Build {
+            input,
+            out,
+            fonts,
+            paper,
+            dir,
+            lang,
+            title,
+            reflow,
+        } => build(input, out, fonts, paper, dir, lang, title, reflow),
+        Command::Render { file, out, page } => render(file, out, page),
         Command::Shape {
             text,
             fonts,
@@ -187,6 +235,8 @@ fn sample(out: PathBuf) -> Res {
             keywords: vec!["tmo".into(), "sample".into()],
             ..Default::default()
         }),
+        layout: None,
+        fonts: Default::default(),
     };
     std::fs::write(&out, doc.to_bytes()?)?;
     println!("wrote {}", out.display());
@@ -267,5 +317,109 @@ fn shape(
         std::fs::write(&path, doc)?;
         println!("\nwrote {}", path.display());
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build(
+    input: PathBuf,
+    out: PathBuf,
+    font_paths: Vec<PathBuf>,
+    paper: String,
+    dir: String,
+    lang: Option<String>,
+    title: Option<String>,
+    reflow: bool,
+) -> Res {
+    let markdown = std::fs::read_to_string(&input)?;
+    let content = tmo_convert::markdown::to_content(&markdown);
+    let text = content.plain_text();
+
+    let direction = match dir.as_str() {
+        "rtl" => Direction::Rtl,
+        "ltr" => Direction::Ltr,
+        "auto" => {
+            let rtl = text.chars().find_map(|c| match c {
+                'a'..='z' | 'A'..='Z' => Some(false),
+                '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FEFC}' => Some(true),
+                _ => None,
+            });
+            if rtl.unwrap_or(false) {
+                Direction::Rtl
+            } else {
+                Direction::Ltr
+            }
+        }
+        other => return Err(format!("unknown direction `{other}`").into()),
+    };
+    let lang = lang.unwrap_or_else(|| {
+        if direction == Direction::Rtl {
+            "ar"
+        } else {
+            "en"
+        }
+        .to_string()
+    });
+    let title = title.or_else(|| {
+        content.blocks.iter().find_map(|b| match b {
+            Block::Heading { .. } => b.own_text(),
+            _ => None,
+        })
+    });
+
+    let mut doc = Document::new(Manifest::new(lang, direction), content);
+    doc.meta = Some(Metadata {
+        title,
+        ..Default::default()
+    });
+
+    if !reflow {
+        if font_paths.is_empty() {
+            return Err("give at least one --font, or use --reflow".into());
+        }
+        let fonts = font_paths
+            .iter()
+            .map(tmo_text::Font::from_file)
+            .collect::<Result<Vec<_>, _>>()?;
+        let fonts = tmo_text::FontStack::new(fonts)?;
+        let opts = match paper.as_str() {
+            "a4" => tmo_layout::LayoutOptions::a4(),
+            "letter" => tmo_layout::LayoutOptions::letter(),
+            other => return Err(format!("unknown paper `{other}`").into()),
+        };
+        doc = tmo_layout::typeset(&doc, &fonts, &opts)?;
+    }
+
+    let bytes = doc.to_bytes()?;
+    std::fs::write(&out, &bytes)?;
+    let font_bytes: usize = doc.fonts.values().map(Vec::len).sum();
+    println!(
+        "wrote {} ({} bytes, {} page(s), {} embedded font(s), {} bytes of font data)",
+        out.display(),
+        bytes.len(),
+        tmo_render::page_count(&doc),
+        doc.fonts.len(),
+        font_bytes
+    );
+    Ok(())
+}
+
+fn render(file: PathBuf, out: PathBuf, page: usize) -> Res {
+    let tmo = TmoFile::open(&file)?;
+    tmo.verify_all()?;
+    let doc = Document::from_file(&tmo)?;
+    let is_svg = out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let output = if is_svg {
+        if page == 0 {
+            return Err("pages are numbered from 1".into());
+        }
+        tmo_render::page_to_svg(&doc, page - 1)?
+    } else {
+        tmo_render::document_to_html(&doc)?
+    };
+    std::fs::write(&out, output)?;
+    println!("wrote {}", out.display());
     Ok(())
 }

@@ -24,13 +24,21 @@
 
 - [x] **المرحلة 0:** مسودة المواصفات v0.1 ([`spec/tmo-spec-v0.1.md`](spec/tmo-spec-v0.1.md))، ومكتبة `tmo-core` لقراءة وكتابة الملفات والتحقق منها، وأداة `tmo`
 - [x] **المرحلة 1:** محرك النصوص `tmo-text`: تشكيل الحروف العربية، العربي والإنجليزي والأرقام في نفس السطر، تقسيم السطور، وربط كل حرف مرسوم بمكانه في النص
-- [ ] **المرحلة 2:** التخطيط وتقسيم الصفحات، ودمج الخطوط في الملف
+- [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
+- [ ] **المرحلة 3:** عارض للمتصفح، والتحويل لـ PDF
 
-مثال من محرك النصوص (الصورة مرسومة بالكامل من مخرجات المحرك):
+**أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
 <p align="center">
-  <img src="docs/images/text-engine-arabic.svg" alt="فقرة عربية فيها English وأرقام، مرسومة بمحرك TMO" width="420">
-  <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="420">
+  <img src="docs/images/report-ar-page-1.png" alt="الصفحة الأولى من تقرير TMO: عناوين وقوائم وجدول بالعربي" width="400">
+  <img src="docs/images/report-ar-page-2.png" alt="الصفحة الثانية: اقتباس وكود ونص مختلط عربي وإنجليزي" width="400">
+</p>
+
+محرك النصوص لوحده:
+
+<p align="center">
+  <img src="docs/images/text-engine-arabic.svg" alt="فقرة عربية فيها English وأرقام، مرسومة بمحرك TMO" width="400">
+  <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="400">
 </p>
 
 الخطة الكاملة في [`ROADMAP.md`](ROADMAP.md).
@@ -46,6 +54,12 @@ cargo build --release
 ./target/release/tmo text demo.tmo       # print the text, in logical order
 ./target/release/tmo inspect demo.tmo    # show revisions and chunks
 
+# Markdown -> fixed .tmo with an embedded font subset, then view it
+./target/release/tmo build examples/report-ar.md \
+    --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf -o report.tmo
+./target/release/tmo render report.tmo -o report.html          # all pages
+./target/release/tmo render report.tmo -o page1.svg --page 1   # one page
+
 # Shape a paragraph with the text engine and write an SVG preview
 ./target/release/tmo shape --font crates/tmo-text/tests/fonts/NotoNaskhArabic-Regular.ttf \
     --size 20 --width 260 --svg preview.svg "مرحبا بالعالم، Hello 2026"
@@ -58,12 +72,15 @@ cargo test                               # run the test suite
 spec/              The TMO format specification (CC BY 4.0)
 crates/tmo-core/   Container read/write/verify, document model (Apache-2.0)
 crates/tmo-text/   Text engine: shaping, bidi, line breaking, fallback
+crates/tmo-layout/ Pagination into fixed pages, font subsetting
+crates/tmo-render/ Draws fixed pages from the file alone (SVG/HTML)
+crates/tmo-convert/ Markdown to TMO
 crates/tmo-cli/    The `tmo` command-line tool
+examples/          Sample documents
 ```
 
-Planned crates: `tmo-layout`
-(pagination), `tmo-render`, `tmo-sign`, `tmo-convert` (Markdown/DOCX/HTML to
-TMO, TMO to PDF), `tmo-viewer` (web via WASM, and desktop).
+Planned crates: `tmo-sign` (signatures, encryption), PDF export in
+`tmo-convert`, `tmo-viewer` (web via WASM, and desktop).
 
 ## Author
 

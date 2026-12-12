@@ -26,6 +26,8 @@ fn sample_doc() -> Document {
             title: Some("تقرير".into()),
             ..Default::default()
         }),
+        layout: None,
+        fonts: Default::default(),
     }
 }
 

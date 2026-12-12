@@ -308,3 +308,91 @@ pub struct Metadata {
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
+
+impl Block {
+    /// The text a `LAYT` glyph run's `clusters` index into (spec §4.3):
+    /// the concatenated spans of a heading or paragraph, or a code block's
+    /// text. Other blocks have no text of their own.
+    pub fn own_text(&self) -> Option<String> {
+        match self {
+            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
+                Some(content.iter().map(|s| s.text.as_str()).collect())
+            }
+            Block::Code { text, .. } => Some(text.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// The `LAYT` chunk: fixed pages (spec §4.3). All lengths in tu.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Layout {
+    pub pages: Vec<Page>,
+}
+
+/// One fixed page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    pub width: i32,
+    pub height: i32,
+    pub items: Vec<Item>,
+}
+
+/// Something drawn on a page, in painting order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Item {
+    Glyphs(GlyphItem),
+    Image(ImageItem),
+    Rect(RectItem),
+}
+
+/// A run of glyphs from one font at one size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GlyphItem {
+    /// The `CONT` block this text comes from. `None` marks decoration, such
+    /// as list bullets, that is not part of the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+    /// Id of a `FONT` chunk.
+    pub font: u32,
+    pub size: i32,
+    pub color: String,
+    pub x: i32,
+    /// Baseline.
+    pub y: i32,
+    /// `(glyph_id, x, y)` in visual order; x relative to the run, y from
+    /// the baseline, positive downward.
+    pub glyphs: Vec<(u16, i32, i32)>,
+    /// `(glyph_index, char_index)` pairs mapping glyphs to the block's text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clusters: Vec<(u32, u32)>,
+}
+
+/// An `IMAG` chunk drawn into a box.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+    pub image: u32,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// A filled rectangle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RectItem {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub fill: String,
+}
+
+/// Whether `c` is `#RRGGBB` or `#RRGGBBAA`.
+pub fn is_valid_color(c: &str) -> bool {
+    let hex = c.strip_prefix('#').unwrap_or("");
+    (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}

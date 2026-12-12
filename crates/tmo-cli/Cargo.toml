@@ -16,4 +16,7 @@ path = "src/main.rs"
 [dependencies]
 tmo-core.workspace = true
 tmo-text.workspace = true
+tmo-render.workspace = true
+tmo-convert.workspace = true
+tmo-layout.workspace = true
 clap = { version = "4", features = ["derive"] }

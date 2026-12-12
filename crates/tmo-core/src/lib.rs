@@ -16,6 +16,8 @@
 //!         }],
 //!     },
 //!     meta: None,
+//!     layout: None,
+//!     fonts: Default::default(),
 //! };
 //! let bytes = doc.to_bytes()?;
 //! let file = TmoFile::parse(bytes)?;

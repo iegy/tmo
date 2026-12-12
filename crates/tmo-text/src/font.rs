@@ -59,6 +59,11 @@ impl Font {
         &self.data
     }
 
+    /// Index of the face inside the font file (0 for single fonts).
+    pub fn index(&self) -> u32 {
+        self.index
+    }
+
     pub fn family(&self) -> Option<&str> {
         self.family.as_deref()
     }

@@ -1,0 +1,19 @@
+[package]
+name = "tmo-render"
+description = "Draws the fixed pages of TMO documents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tmo-core.workspace = true
+ttf-parser = "0.25"
+thiserror = "2"
+
+[dev-dependencies]
+tmo-text.workspace = true
+tmo-layout.workspace = true

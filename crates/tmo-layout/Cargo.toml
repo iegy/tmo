@@ -1,0 +1,17 @@
+[package]
+name = "tmo-layout"
+description = "Typesets TMO documents into fixed pages with embedded font subsets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tmo-core.workspace = true
+tmo-text.workspace = true
+subsetter = "0.2"
+unicode-bidi = "0.3.18"
+thiserror = "2"
