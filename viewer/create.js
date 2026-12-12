@@ -223,7 +223,7 @@ $("viewBtn").addEventListener("click", () => {
     toast("الملف أكبر من إنه يتنقل للعارض؛ نزّله وافتحه");
     return;
   }
-  location.href = "./?from=create";
+  location.href = "view.html?from=create";
 });
 
 // ----------------------------------------------------------------- lock

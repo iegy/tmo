@@ -7,109 +7,145 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
 <meta name="copyright" content="© 2026 Mohammed Hussein">
-<title>عارض TMO</title>
-<meta name="description" content="اعرض ملفات ‎.tmo‎ في المتصفح: نص حقيقي قابل للتحديد والبحث، وتحقق من سلامة الملف، بدون رفع أي شيء.">
+<title>TMO: مستندات تُقرأ كما كُتبت</title>
+<meta name="description" content="TMO صيغة مستندات مفتوحة المصدر، بديل لـ PDF صُمّم للعربية أولًا: شكل ثابت على كل جهاز، ونص يُنسخ ويُبحث فيه صحيحًا، وتوقيع وتشفير، وبلا أي كود قابل للتنفيذ.">
+<meta property="og:title" content="TMO: مستندات تُقرأ كما كُتبت">
+<meta property="og:description" content="بديل مفتوح المصدر لـ PDF، صُمّم للعربية أولًا.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%231D3557%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-family=%22Georgia,serif%22 font-size=%2214%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3ET%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="viewer.css">
+<link rel="preload" href="NotoNaskhArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="home.css">
+<script>
+  // Old viewer links (?file=..., ?from=create) now live at view.html.
+  if (/[?&](file|from)=/.test(location.search)) location.replace("view.html" + location.search);
+</script>
 </head>
 <body>
-<header class="bar">
-  <div class="brand" aria-label="عارض TMO">
-    <span class="mark">TMO</span>
-    <span class="name" id="docTitle">عارض</span>
-  </div>
-
-  <div class="tools" id="tools" hidden>
-    <button class="icon" id="toggleSide" aria-label="الفهرس والمعلومات" aria-controls="side" aria-expanded="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-    </button>
-    <div class="group pager" role="group" aria-label="الصفحات">
-      <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" value="1">
-      <span class="of">من <span id="pageTotal">١</span></span>
-    </div>
-    <div class="group zoom-group" role="group" aria-label="التكبير">
-      <button class="icon" id="zoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-      <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض">١٠٠٪</button>
-      <button class="icon" id="zoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
-    </div>
-    <form class="search" id="searchForm" role="search">
-      <input id="searchInput" type="search" placeholder="ابحث في المستند" aria-label="ابحث في المستند" autocomplete="off">
-      <span class="hits" id="searchHits" aria-live="polite"></span>
-      <button type="button" class="icon small" id="prevHit" aria-label="النتيجة السابقة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></button>
-      <button type="button" class="icon small" id="nextHit" aria-label="النتيجة التالية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
-    </form>
-    <button class="text" id="copyAll">نسخ النص كله</button>
-    <button class="text" id="savePdf">تنزيل PDF</button>
-    <button class="text" id="openOther">فتح ملف آخر</button>
-    <a class="text" id="toCreate" href="create.html">إنشاء</a>
-  </div>
-
-  <button class="seal" id="seal" hidden aria-controls="side">
-    <svg viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="17" class="ring"/>
-      <circle cx="20" cy="20" r="13" class="ring thin"/>
-      <path d="M13.5 20.5l4.5 4.5 8.5-9" class="tick"/>
-    </svg>
-    <span class="seal-text"><strong>ملف سليم</strong><small id="sealDetail"></small></span>
-  </button>
+<header class="top">
+  <a class="logo" href="./" aria-label="TMO، الصفحة الرئيسية">TMO</a>
+  <nav aria-label="روابط الموقع">
+    <a href="create.html">اكتب مستندًا</a>
+    <a href="view.html">افتح ملفًا</a>
+    <a href="#download">التنزيل</a>
+    <a href="https://github.com/iegy/Mega/blob/main/spec/tmo-spec-v0.1.md">المواصفات</a>
+    <a href="https://github.com/iegy/Mega" class="gh">GitHub</a>
+  </nav>
 </header>
 
-<main class="room">
-  <aside class="side" id="side" hidden>
-    <nav class="tabs" role="tablist">
-      <button role="tab" id="tabOutline" aria-selected="true" aria-controls="outline">الفهرس</button>
-      <button role="tab" id="tabInfo" aria-selected="false" aria-controls="info">عن الملف</button>
-    </nav>
-    <div class="panel" id="outline" role="tabpanel" aria-labelledby="tabOutline"></div>
-    <div class="panel" id="info" role="tabpanel" aria-labelledby="tabInfo" hidden></div>
-  </aside>
-
-  <section class="desk" id="desk" tabindex="-1" aria-label="صفحات المستند">
-    <div class="welcome" id="welcome">
-      <svg class="sheet" viewBox="0 0 120 150" aria-hidden="true">
-        <path d="M10 6h72l28 28v110H10z" class="paper"/>
-        <path d="M82 6v28h28" class="fold"/>
-        <path d="M28 58h64M28 72h64M40 86h52M28 100h64M52 114h40" class="lines"/>
-      </svg>
-      <div id="intro">
-        <h1>اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
-        <p>اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
-        <div class="actions">
-          <label class="primary" for="fileInput">اختر ملفًا</label>
-          <button class="secondary" id="openSample">افتح ملف المثال</button>
-          <a class="secondary" href="create.html">أنشئ مستند جديد</a>
-        </div>
-        <p class="more-samples">أمثلة أخرى:
-          <button class="linkish" data-sample="report-ar-signed.tmo">ملف موقّع</button> ·
-          <button class="linkish" data-sample="report-ar-locked.tmo">ملف مشفّر</button>
-          (كلمة السر <bdi dir="ltr"><code>tmo-2026</code></bdi>)</p>
+<main>
+  <section class="hero">
+    <div class="pitch">
+      <h1>مستندات تُقرأ<br>كما كُتبت.</h1>
+      <p class="lede">TMO صيغة مفتوحة للمستندات النهائية، بديل لـ PDF صُمّم للعربية أولًا. الصفحة تظهر بالشكل نفسه على كل جهاز، والنص بداخلها يبقى نصًّا حقيقيًّا: يُنسخ ويُبحث فيه صحيحًا.</p>
+      <div class="ctas">
+        <a class="btn ink" href="create.html">اكتب مستندًا الآن</a>
+        <a class="btn line" href="view.html">افتح ملف <bdi dir="ltr">.tmo</bdi></a>
       </div>
-      <form class="unlock" id="unlock" hidden>
-        <h1>الملف محمي بكلمة سر</h1>
-        <p><bdi id="unlockName"></bdi> مشفّر. اكتب كلمة السر لفتحه؛ فك التشفير يتم داخل متصفحك، وكلمة السر لا تغادر جهازك.</p>
-        <div class="unlock-row">
-          <input type="password" id="password" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="current-password" required>
-          <button class="primary" type="submit" id="unlockBtn">فتح</button>
-        </div>
-        <p class="unlock-status" id="unlockStatus" role="status" aria-live="polite"></p>
-        <button class="linkish" type="button" id="unlockCancel">إلغاء</button>
-      </form>
-      <p class="error" id="error" role="alert" hidden></p>
+      <p class="aside">يعمل داخل المتصفح، ولا يُرفع ملفك إلى أي مكان. أو <a href="#download">نزّل أداة <bdi dir="ltr">tmo</bdi></a> لجهازك.</p>
     </div>
-    <div class="pages" id="pages"></div>
+
+    <figure class="demo" aria-labelledby="demoCap">
+      <div class="sheet">
+        <p class="sheet-text" id="sample">النص العربي يُنسخ من الملف كما كُتب تمامًا</p>
+        <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10M7 20h10M12 4v16"/></svg>
+      </div>
+      <div class="clip bad">
+        <span class="from">منسوخ من ملف PDF عربي معتاد</span>
+        <span class="pasted" dir="rtl" lang="ar">ﺎﻣﺎﻤﺗ ﺐﺘﻛ ﺎﻤﻛ ﻒﻠﻤﻟﺍ ﻦﻣ ﺦﺴﻨﻳ ﻲﺑﺮﻌﻟﺍ ﺺﻨﻟﺍ</span>
+        <span class="verdict">الحروف معكوسة ومقطّعة، والبحث عن «الملف» لا يجد شيئًا.</span>
+      </div>
+      <div class="clip good">
+        <span class="from">منسوخ من ملف TMO</span>
+        <span class="pasted">النص العربي يُنسخ من الملف كما كُتب تمامًا</span>
+        <span class="verdict">النص نفسه، بترتيبه وتشكيله.</span>
+      </div>
+      <figcaption id="demoCap">جرّب بنفسك: حدّد الجملة في الورقة وانسخها.</figcaption>
+    </figure>
+  </section>
+
+  <section class="ledger-wrap" aria-labelledby="whyTitle">
+    <h2 id="whyTitle">ما الذي يتغيّر عن PDF؟</h2>
+    <table class="ledger">
+      <thead>
+        <tr><th scope="col">في PDF</th><th scope="col">في TMO</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>نسخ العربية يعطي حروفًا مقطّعة أو معكوسة.</td><td>النص محفوظ بترتيبه المنطقي، فالنسخ والبحث صحيحان بأي لغة.</td></tr>
+        <tr><td>قد يحمل الملف JavaScript وكودًا ضارًّا.</td><td>لا مكان لأي كود قابل للتنفيذ، والقارئ يرفض الملف الذي يحاول.</td></tr>
+        <tr><td>بنية المستند لقارئات الشاشة اختيارية ونادرة.</td><td>العناوين والفقرات والقوائم والجداول جزء إلزامي من كل ملف.</td></tr>
+        <tr><td>التوقيع لا يوضّح ما تغيّر بعده.</td><td>العارض يقول إن كان الملف عُدّل بعد التوقيع، وما الذي تغيّر بالضبط.</td></tr>
+        <tr><td>مواصفات في نحو ألف صفحة.</td><td>مواصفات قصيرة يقرؤها مطوّر في جلسة واحدة.</td></tr>
+        <tr><td>الانتقال إلى صيغة جديدة مخاطرة.</td><td>أي ملف <bdi dir="ltr">.tmo</bdi> يتحوّل إلى PDF بالشكل نفسه، وبداخله الملف الأصلي.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="trust" aria-labelledby="trustTitle">
+    <div class="trust-text">
+      <h2 id="trustTitle">التوقيع يقول الحقيقة كاملة.</h2>
+      <p>يُضاف التوقيع إلى آخر الملف دون أن يمسّ ما وُقّع عليه، ويمكن لأكثر من شخص أن يوقّع. وعند الفتح يرى القارئ واحدة من ثلاث حالات، مع بصمة مفتاح الموقّع لأن الاسم وحده يستطيع أي أحد كتابته.</p>
+      <p>ولقفل الملف بكلمة سر يُشفَّر كل جزء منه بـ AES-256-GCM، ويُفك التشفير داخل جهاز القارئ فقط.</p>
+    </div>
+    <ul class="stamps">
+      <li class="stamp ok">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M13.5 20.5l4.5 4.5 8.5-9"/></svg>
+        <strong>موقّع وسليم</strong>
+        <span>التوقيع يغطي الملف كما هو الآن.</span>
+      </li>
+      <li class="stamp warn">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M20 12v10M20 27.5v.5"/></svg>
+        <strong>عُدّل بعد التوقيع</strong>
+        <span>التوقيع صحيح لنسخة سابقة، ويُعرض ما أُضيف أو تغيّر.</span>
+      </li>
+      <li class="stamp bad">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M14.5 14.5l11 11M25.5 14.5l-11 11"/></svg>
+        <strong>توقيع غير صالح</strong>
+        <span>التوقيع لا يطابق المحتوى، فلا تثق به.</span>
+      </li>
+    </ul>
+    <p class="try">شاهدها في العارض: <a href="view.html?file=report-ar-signed.tmo">ملف موقّع</a>، و<a href="view.html?file=report-ar-locked.tmo">ملف مقفول</a> كلمة سره <bdi dir="ltr"><code>tmo-2026</code></bdi>.</p>
+  </section>
+
+  <section class="start" id="download" aria-labelledby="startTitle">
+    <h2 id="startTitle">ابدأ بالطريقة التي تناسبك</h2>
+    <div class="ways">
+      <div class="way main-way">
+        <h3>في المتصفح</h3>
+        <p>اكتب مستندك وشاهد الصفحات تتكوّن وأنت تكتب، ثم نزّله <bdi dir="ltr">.tmo</bdi> أو PDF أو مقفولًا بكلمة سر. لا تثبيت ولا حساب.</p>
+        <a class="btn ink" href="create.html">افتح صفحة الكتابة</a>
+      </div>
+      <div class="way">
+        <h3>على جهازك</h3>
+        <p>أداة <bdi dir="ltr">tmo</bdi> تحوّل ملفات Markdown، وتوقّع وتتحقق، وتشفّر، وتصدّر PDF. الخط العربي مدمج فيها.</p>
+        <div class="downloads" id="downloads">
+          <a class="btn line" id="dlMain" href="https://github.com/iegy/Mega/releases/latest">نزّل أحدث إصدار</a>
+          <p class="others" id="dlOthers"></p>
+        </div>
+        <pre dir="ltr"><code>tmo build document.md -o document.tmo</code></pre>
+      </div>
+      <div class="way">
+        <h3>للمطوّرين</h3>
+        <p>الكود مكتوب بـ Rust ومفتوح بالكامل، والمواصفات قصيرة ومتاحة لأي أحد يريد أن يكتب قارئًا أو كاتبًا للصيغة.</p>
+        <ul class="links">
+          <li><a href="https://github.com/iegy/Mega">الكود المصدري على GitHub</a></li>
+          <li><a href="https://github.com/iegy/Mega/blob/main/spec/tmo-spec-v0.1.md">مواصفات الصيغة v0.1</a></li>
+          <li><a href="https://github.com/iegy/Mega/releases">كل الإصدارات</a></li>
+          <li><a href="https://github.com/iegy/Mega/blob/main/ROADMAP.md">خطة العمل</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="maker" aria-label="عن المشروع">
+    <p>اسم الصيغة من <span lang="en" dir="ltr">T</span> لـ <span lang="en">Text</span>، و<span lang="en" dir="ltr">MO</span> لمحمد، مؤسس المشروع.</p>
+    <p class="sig">محمد حسين<br><a href="https://iegy.net">iegy.net</a></p>
   </section>
 </main>
 
-<footer class="credit">
+<footer class="foot">
   <p>© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
-  <p class="made">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
-  <a href="https://github.com/iegy/Mega">الكود المصدري</a>
+  <p>الكود بترخيص Apache 2.0، والمواصفات بترخيص CC BY 4.0. اسم TMO ليس جزءًا من الترخيص.</p>
 </footer>
 
-<input type="file" id="fileInput" accept=".tmo,application/octet-stream" hidden>
-<div class="drop" id="drop" hidden><p>أفلت الملف لفتحه</p></div>
-<div class="toast" id="toast" role="status" hidden></div>
-
-<script type="module" src="viewer.js"></script>
+<script type="module" src="home.js"></script>
 </body>
 </html>

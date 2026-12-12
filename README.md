@@ -1,5 +1,14 @@
 # TMO — بديل مفتوح المصدر للـ PDF
 
+[![أحدث إصدار](https://img.shields.io/github/v/release/iegy/Mega?label=%D8%A3%D8%AD%D8%AF%D8%AB%20%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=1D3557)](https://github.com/iegy/Mega/releases/latest)
+[![التنزيلات](https://img.shields.io/github/downloads/iegy/Mega/total?label=%D8%A7%D9%84%D8%AA%D9%86%D8%B2%D9%8A%D9%84%D8%A7%D8%AA&color=1D3557)](https://github.com/iegy/Mega/releases)
+[![CI](https://github.com/iegy/Mega/actions/workflows/ci.yml/badge.svg)](https://github.com/iegy/Mega/actions/workflows/ci.yml)
+[![الموقع](https://img.shields.io/badge/%D8%A7%D9%84%D9%85%D9%88%D9%82%D8%B9-iegy.net%2FMega-1F7A55)](https://iegy.net/Mega/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Spec](https://img.shields.io/badge/spec-CC%20BY%204.0-lightgrey)](spec/LICENSE.md)
+
+**[الموقع](https://iegy.net/Mega/)** · **[اكتب مستند](https://iegy.net/Mega/create.html)** · **[افتح ملف](https://iegy.net/Mega/view.html)** · **[نزّل الأداة](https://github.com/iegy/Mega/releases/latest)** · **[المواصفات](spec/tmo-spec-v0.1.md)**
+
 <div dir="rtl">
 
 **TMO** (`.tmo`) صيغة مستندات مفتوحة هدفها تحل محل PDF في المستندات النهائية اللي بنتبادلها:
@@ -54,7 +63,7 @@ tmo build مستند.md -o مستند.tmo
   <img src="docs/images/text-engine-english.svg" alt="English paragraph with an Arabic phrase, drawn by the TMO text engine" width="400">
 </p>
 
-**العارض في المتصفح ([iegy.net/Mega](https://iegy.net/Mega/)):** بيفتح ملف .tmo جوه المتصفح بالكامل (WebAssembly)، من غير ما يرفعه لأي مكان. بيتأكد من سلامة كل جزء في الملف قبل ما يعرضه، والنص قابل للتحديد والنسخ والبحث بالعربي صح، حتى لو الكلمة فيها تشكيل:
+**العارض في المتصفح ([iegy.net/Mega/view.html](https://iegy.net/Mega/view.html)):** بيفتح ملف .tmo جوه المتصفح بالكامل (WebAssembly)، من غير ما يرفعه لأي مكان. بيتأكد من سلامة كل جزء في الملف قبل ما يعرضه، والنص قابل للتحديد والنسخ والبحث بالعربي صح، حتى لو الكلمة فيها تشكيل:
 
 <p align="center">
   <img src="docs/images/viewer.png" alt="عارض TMO في المتصفح: صفحة عربية، ونتائج بحث متعلّمة على الكلمات، ولوحة بتقول إن الملف سليم" width="820">
