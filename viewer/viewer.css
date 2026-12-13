@@ -226,6 +226,59 @@ a.mark { text-decoration: none; }
 .hl { position: absolute; background: var(--hit); pointer-events: none; mix-blend-mode: multiply; border-radius: 1.5px; }
 .hl.current { background: var(--hit-current); }
 
+/* ---------- Reading mode ---------- */
+@font-face {
+  font-family: "TMO Naskh";
+  src: url("NotoNaskhArabic-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+.reading {
+  box-sizing: border-box; max-width: min(49em, calc(100% - 48px));
+  margin: 24px auto 64px; padding: 44px 52px 56px;
+  background: var(--paper); color: #1F2328;
+  box-shadow: 0 1px 2px rgba(2, 58, 70, .18), 0 8px 24px rgba(2, 58, 70, .16);
+  font-family: "TMO Naskh", "Noto Naskh Arabic", "Segoe UI", system-ui, serif;
+  font-size: 19px; line-height: 1.9; overflow-wrap: break-word;
+}
+.reading > :first-child { margin-top: 0; }
+.reading h1, .reading h2, .reading h3, .reading h4, .reading h5, .reading h6 {
+  font-weight: 400; line-height: 1.45; margin: 1.3em 0 .45em; color: var(--ink);
+}
+.reading h1 { font-size: 1.9em; }
+.reading h2 { font-size: 1.5em; }
+.reading h3 { font-size: 1.25em; }
+.reading h4, .reading h5, .reading h6 { font-size: 1.08em; font-weight: 700; }
+.reading p, .reading ul, .reading ol, .reading blockquote, .reading pre, .reading figure, .reading .table-wrap { margin: 0 0 .9em; }
+.reading li { margin-bottom: .25em; }
+.reading a { color: var(--seal); }
+.reading code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: .85em; background: var(--side); padding: .05em .3em; border-radius: 4px; }
+.reading pre { background: var(--side); padding: .8em 1em; border-radius: 6px; overflow-x: auto; line-height: 1.6; }
+.reading pre code { background: none; padding: 0; }
+.reading blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 3px solid var(--chrome-line); color: var(--ink-soft); }
+.reading .table-wrap { overflow-x: auto; }
+.reading table { border-collapse: collapse; font-size: .88em; line-height: 1.6; }
+.reading td { border: 1px solid var(--chrome-line); padding: .4em .75em; vertical-align: top; }
+.reading tr:first-child td { background: var(--side); font-weight: 600; }
+.reading td > :last-child { margin-bottom: 0; }
+.reading figure { text-align: center; }
+.reading figure img { max-width: 100%; height: auto; }
+.reading figure.missing { color: var(--ink-soft); font-size: .85em; border: 1px dashed var(--chrome-line); padding: .6em 1em; }
+.reading hr.page-break { border: 0; border-top: 1px dashed var(--chrome-line); margin: 1.6em 0; }
+::highlight(tmo-hit) { background-color: var(--hit); }
+::highlight(tmo-hit-current) { background-color: var(--hit-current); }
+.read-toggle[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+/* A document without fixed pages prints its text on the chosen paper. */
+@media print {
+  @page { margin: 2cm; }
+  html, body { height: auto; overflow: visible; display: block; background: #fff; }
+  .bar, .side, .credit, .toast, .drop, .welcome, .pages { display: none !important; }
+  .room, .desk { display: block; overflow: visible; }
+  .reading { box-shadow: none; margin: 0; padding: 0; max-width: none; font-size: 12pt !important; }
+  .reading h1, .reading h2, .reading h3, .reading h4 { break-after: avoid; }
+  .reading figure, .reading pre, .reading tr { break-inside: avoid; }
+}
+
 /* ---------- Welcome ---------- */
 .welcome {
   max-width: 460px; margin: 10vh auto 0; padding: 0 24px; text-align: center;
@@ -291,6 +344,9 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
 .credit > a { margin-inline-start: auto; font-weight: 400; }
 
 /* ---------- Small screens ---------- */
+@media (max-width: 1320px) {
+  #openOther, #toCreate { display: none; }
+}
 @media (max-width: 900px) {
   .copy-wide, #copyAll, #openOther, #toCreate { display: none; }
   #savePdf { padding: 0 6px; }
@@ -300,6 +356,7 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
 }
 @media (max-width: 760px) {
   :root { --bar-h: 104px; }
+  .reading { max-width: none; margin: 0 auto 40px; padding: 22px 18px 36px; box-shadow: none; }
   .bar { flex-wrap: wrap; height: auto; min-height: var(--bar-h); padding: 8px 10px; gap: 8px; }
   .tools { order: 3; flex-basis: 100%; gap: 6px; }
   .search { flex: 1; }

@@ -24,10 +24,11 @@
     <button class="icon" id="toggleSide" aria-label="الفهرس والمعلومات" aria-controls="side" aria-expanded="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
     </button>
-    <div class="group pager" role="group" aria-label="الصفحات">
+    <div class="group pager" id="pagerGroup" role="group" aria-label="الصفحات">
       <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" value="1">
       <span class="of">من <span id="pageTotal">١</span></span>
     </div>
+    <button class="text read-toggle" id="readMode" aria-pressed="false" title="النص وحده بحجم الشاشة">وضع القراءة</button>
     <div class="group zoom-group" role="group" aria-label="التكبير">
       <button class="icon" id="zoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
       <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض">١٠٠٪</button>
@@ -99,6 +100,7 @@
       <p class="error" id="error" role="alert" hidden></p>
     </div>
     <div class="pages" id="pages"></div>
+    <article class="reading" id="reading" hidden></article>
   </section>
 </main>
 

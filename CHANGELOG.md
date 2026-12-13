@@ -16,6 +16,11 @@ A4, A5, B5, Letter or Legal, portrait or landscape (`--paper
 a4-landscape`). Exported PDFs ask readers to print at actual size. The
 specification gains a section on printing.
 
+**Reading mode.** The viewer can show any document as text that flows to
+the width of the screen, in a Naskh face at a size you choose, with search
+and the outline still working. Phones open in reading mode; documents
+without fixed pages always use it, and print on the chosen paper.
+
 ## v0.2.0
 
 <div dir="rtl">

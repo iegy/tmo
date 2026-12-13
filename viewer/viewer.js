@@ -8,6 +8,7 @@
 
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
 import { textSpans, preparePrint, printDocument, cleanupPrint } from "./print.js";
+import { renderBlocks, headings } from "./content.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -24,7 +25,14 @@ const state = {
   hits: [],
   hit: -1,
   observer: null,
+  mode: "pages",  // "pages" or "read"
+  readSize: 19,   // reading mode text size, px
+  imageUrls: [],
+  readHits: [],   // reading mode search: Range objects
 };
+
+const READ_SIZES = [14, 15, 16, 17, 18, 19, 20, 22, 24, 27, 30, 34];
+const MODE_KEY = "tmo-viewer-mode";
 
 const ready = init();
 
@@ -240,12 +248,7 @@ function buildDocument(name) {
   state.hit = -1;
   $("searchHits").textContent = "";
 
-  if (count === 0) {
-    const p = document.createElement("p");
-    p.className = "empty-note";
-    p.textContent = "هذا المستند بلا صفحات ثابتة (ملف «reflow»). عرضه المرن قادم في إصدار لاحق؛ يمكنك نسخ نصه الآن.";
-    pagesEl.append(p);
-  }
+  buildReading();
 
   for (let i = 0; i < count; i++) {
     const [w, h] = doc.pageSize(i);
@@ -277,6 +280,17 @@ function buildDocument(name) {
 
   buildOutline();
   buildInfo();
+  // A document without fixed pages is read as text; otherwise the last
+  // choice wins, and small screens start with the text.
+  $("readMode").hidden = count === 0;
+  let saved = null;
+  try {
+    saved = localStorage.getItem(MODE_KEY);
+  } catch {
+    saved = null;
+  }
+  const narrow = window.matchMedia("(max-width: 600px)").matches;
+  setMode(count === 0 ? "read" : saved || (narrow ? "read" : "pages"));
   $("desk").scrollTop = 0;
   $("desk").focus({ preventScroll: true });
 }
@@ -319,6 +333,7 @@ function layoutPages() {
     p.el.style.height = `${p.h * s}px`;
     p.layer.style.transform = `scale(${s})`;
   }
+  if (state.mode === "read") return;
   $("zoomLabel").textContent = `${n(Math.round(state.zoom * 100))}٪`;
   $("zoomLabel").setAttribute("aria-label", state.fit ? "التكبير: ملاءمة العرض" : "ملاءمة العرض");
   redrawHits();
@@ -334,6 +349,12 @@ function setZoom(z) {
 }
 
 function stepZoom(dir) {
+  if (state.mode === "read") {
+    const i = READ_SIZES.indexOf(state.readSize);
+    const next = READ_SIZES[Math.max(0, Math.min(READ_SIZES.length - 1, i + dir))];
+    setReadSize(next);
+    return;
+  }
   const z = state.zoom;
   const next = dir > 0 ? ZOOMS.find((v) => v > z + 0.01) : [...ZOOMS].reverse().find((v) => v < z - 0.01);
   if (next) setZoom(next);
@@ -379,7 +400,13 @@ $("pageInput").addEventListener("focus", (e) => e.target.select());
 function buildOutline() {
   const box = $("outline");
   box.textContent = "";
-  const items = JSON.parse(state.doc.outline());
+  let items;
+  try {
+    items = JSON.parse(state.doc.outline());
+  } catch {
+    // No fixed pages: the headings of the content, without page numbers.
+    items = headings(state.content.blocks);
+  }
   if (!items.length) {
     const p = document.createElement("p");
     p.className = "empty-note";
@@ -393,10 +420,15 @@ function buildOutline() {
     b.dataset.level = it.level;
     const pg = document.createElement("span");
     pg.className = "pg";
-    pg.textContent = n(it.page + 1);
+    pg.textContent = it.page === undefined ? "" : n(it.page + 1);
     b.append(pg, document.createTextNode(it.text));
     b.addEventListener("click", () => {
-      goTo(it.page, it.top);
+      if (state.mode === "read") {
+        const el = $("reading").querySelector(`[data-block="${CSS.escape(it.block)}"]`);
+        if (el) $("desk").scrollTo({ top: el.offsetTop - 16 });
+      } else {
+        goTo(it.page, it.top);
+      }
       if (window.innerWidth <= 760) toggleSide(false);
     });
     box.append(b);
@@ -579,6 +611,133 @@ function fmtBytes(v) {
   return v < 1024 ? `${v} B` : `${(v / 1024).toFixed(1)} KB`;
 }
 
+// ---------------------------------------------------------- reading mode
+
+// The document's content as text that reflows to the screen: headings,
+// paragraphs, lists, tables, quotes, code and pictures, without the pages.
+function buildReading() {
+  for (const url of state.imageUrls) URL.revokeObjectURL(url);
+  state.imageUrls = [];
+  state.content = JSON.parse(state.doc.contentJson());
+  const box = $("reading");
+  box.textContent = "";
+  box.dir = state.info.rtl ? "rtl" : "ltr";
+  box.lang = state.info.lang || "";
+  const urls = new Map();
+  renderBlocks(box, state.content.blocks, {
+    image: (id) => {
+      if (urls.has(id)) return urls.get(id);
+      const data = state.doc.imageData(id);
+      const type = state.doc.imageType(id);
+      const url = data && type ? URL.createObjectURL(new Blob([data], { type })) : null;
+      if (url) state.imageUrls.push(url);
+      urls.set(id, url);
+      return url;
+    },
+  });
+  if (!box.childElementCount) {
+    const p = document.createElement("p");
+    p.className = "empty-note";
+    p.textContent = "هذا المستند بلا نص.";
+    box.append(p);
+  }
+}
+
+function setReadSize(px) {
+  state.readSize = px;
+  $("reading").style.fontSize = `${px}px`;
+  $("zoomLabel").textContent = `${n(Math.round((px / 19) * 100))}٪`;
+  $("zoomLabel").setAttribute("aria-label", "حجم النص: رجوع للحجم العادي");
+}
+
+function setMode(mode, remember = false) {
+  const read = mode === "read";
+  const desk = $("desk");
+  // Keep the reader's place: the heading or block nearest the top.
+  const anchor = read ? null : firstVisibleBlock();
+  state.mode = read ? "read" : "pages";
+  $("pages").hidden = read;
+  $("reading").hidden = !read;
+  $("pagerGroup").hidden = read;
+  $("readMode").setAttribute("aria-pressed", String(read));
+  document.body.classList.toggle("is-reading", read);
+  if (remember) {
+    try {
+      localStorage.setItem(MODE_KEY, state.mode);
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  }
+  clearHits();
+  if (read) setReadSize(state.readSize);
+  else layoutPages();
+  const q = $("searchInput").value.trim();
+  if (q) search(q);
+  if (!read && anchor) {
+    const item = JSON.parse(state.doc.outline() || "[]").find((o) => o.block === anchor);
+    if (item) goTo(item.page, item.top);
+  } else if (read) {
+    desk.scrollTop = 0;
+  }
+}
+
+function firstVisibleBlock() {
+  const desk = $("desk");
+  for (const el of $("reading").querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    if (el.offsetTop >= desk.scrollTop - 4) return el.dataset.block;
+  }
+  return null;
+}
+
+$("readMode").addEventListener("click", () => setMode(state.mode === "read" ? "pages" : "read", true));
+
+// Search in reading mode: the same folding as on pages, over the text
+// nodes of the reading view, shown with the CSS Custom Highlight API where
+// the browser has it, and by selecting the current hit otherwise.
+function searchReading(query) {
+  const q = fold(query.trim()).text;
+  if (!q) {
+    $("searchHits").textContent = "";
+    return;
+  }
+  const walker = document.createTreeWalker($("reading"), NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const f = fold(node.data);
+    let at = f.text.indexOf(q);
+    while (at !== -1) {
+      const range = document.createRange();
+      range.setStart(node, f.map[at]);
+      range.setEnd(node, f.map[at + q.length - 1] + 1);
+      state.hits.push({ range });
+      at = f.text.indexOf(q, at + q.length);
+    }
+  }
+  if (!state.hits.length) {
+    $("searchHits").textContent = "لا نتائج";
+    return;
+  }
+  if (window.CSS && CSS.highlights && window.Highlight) {
+    CSS.highlights.set("tmo-hit", new Highlight(...state.hits.map((h) => h.range)));
+  }
+  selectHit(0);
+}
+
+function selectReadingHit() {
+  const h = state.hits[state.hit];
+  $("searchHits").textContent = `${n(state.hit + 1)} من ${n(state.hits.length)}`;
+  if (window.CSS && CSS.highlights && window.Highlight) {
+    CSS.highlights.set("tmo-hit-current", new Highlight(h.range));
+  } else {
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(h.range);
+  }
+  const desk = $("desk");
+  const box = h.range.getBoundingClientRect();
+  const top = desk.getBoundingClientRect().top;
+  desk.scrollTo({ top: desk.scrollTop + box.top - top - desk.clientHeight / 3 });
+}
+
 // ---------------------------------------------------------------- search
 
 // Arabic search ignores diacritics and tatweel, and treats the alef and
@@ -600,6 +759,10 @@ function fold(s) {
 
 function search(query) {
   clearHits();
+  if (state.mode === "read") {
+    searchReading(query);
+    return;
+  }
   const q = fold(query.trim()).text;
   if (!q) {
     $("searchHits").textContent = "";
@@ -627,9 +790,13 @@ function search(query) {
 }
 
 function clearHits() {
-  for (const h of state.hits) h.els.forEach((e) => e.remove());
+  for (const h of state.hits) h.els?.forEach((e) => e.remove());
   state.hits = [];
   state.hit = -1;
+  if (window.CSS && CSS.highlights) {
+    CSS.highlights.delete("tmo-hit");
+    CSS.highlights.delete("tmo-hit-current");
+  }
 }
 
 // Hits are drawn from the character boxes the file itself provides, inside
@@ -671,12 +838,16 @@ function redrawHits() {
 }
 
 function markCurrent() {
-  state.hits.forEach((h, i) => h.els.forEach((e) => e.classList.toggle("current", i === state.hit)));
+  state.hits.forEach((h, i) => h.els?.forEach((e) => e.classList.toggle("current", i === state.hit)));
 }
 
 function selectHit(i) {
   if (!state.hits.length) return;
   state.hit = (i + state.hits.length) % state.hits.length;
+  if (state.mode === "read") {
+    selectReadingHit();
+    return;
+  }
   markCurrent();
   const h = state.hits[state.hit];
   $("searchHits").textContent = `${n(state.hit + 1)} من ${n(state.hits.length)}`;
@@ -762,11 +933,14 @@ $("savePdf").addEventListener("click", () => {
 
 // Printing: each page at its own paper size, as vector drawings, with the
 // text kept underneath (see print.js). Ctrl+P goes through the same path.
+// A document without fixed pages prints its text, laid out by the browser
+// on the chosen paper.
 $("printDoc").addEventListener("click", () => {
-  if (!state.doc || !printDocument(state.doc)) toast("لا توجد صفحات ثابتة للطباعة في هذا المستند");
+  if (!state.doc) return;
+  if (!printDocument(state.doc)) window.print();
 });
 window.addEventListener("beforeprint", () => {
-  if (state.doc && !document.getElementById("tmo-print")) preparePrint(state.doc);
+  if (state.doc && state.doc.pageCount() && !document.getElementById("tmo-print")) preparePrint(state.doc);
 });
 window.addEventListener("afterprint", cleanupPrint);
 
@@ -782,6 +956,10 @@ $("copyAll").addEventListener("click", async () => {
 $("zoomIn").addEventListener("click", () => stepZoom(1));
 $("zoomOut").addEventListener("click", () => stepZoom(-1));
 $("zoomLabel").addEventListener("click", () => {
+  if (state.mode === "read") {
+    setReadSize(19);
+    return;
+  }
   state.fit = true;
   layoutPages();
 });

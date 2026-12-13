@@ -235,6 +235,20 @@ impl TmoDocument {
         Ok(serde_json::to_string(&out)?)
     }
 
+    /// The bytes of image `id` (an `IMAG` chunk: PNG, JPEG or WebP), for
+    /// showing the document's content without its pages.
+    #[wasm_bindgen(js_name = imageData)]
+    pub fn image_data(&self, id: u32) -> Option<Vec<u8>> {
+        self.doc.images.get(&id).cloned()
+    }
+
+    /// The MIME type of image `id`, when it is a known picture format.
+    #[wasm_bindgen(js_name = imageType)]
+    pub fn image_type(&self, id: u32) -> Option<String> {
+        let data = self.doc.images.get(&id)?;
+        Some(tmo_core::image::image_info(data)?.format.mime().to_owned())
+    }
+
     /// The whole document as plain text, in logical order.
     #[wasm_bindgen(js_name = plainText)]
     pub fn plain_text(&self) -> String {
