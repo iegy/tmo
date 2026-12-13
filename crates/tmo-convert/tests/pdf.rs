@@ -5,7 +5,7 @@
 //! exported from TMO.
 
 use tmo_convert::{markdown, pdf, DocOptions};
-use tmo_core::model::{Block, Direction};
+use tmo_core::model::{Align, Block, BlockStyle, Content, Direction, Mark, SimpleMark, Span};
 
 fn data(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -25,8 +25,9 @@ fn libreoffice_report_keeps_its_structure() {
     assert_eq!(doc.manifest.lang, "ar");
     let title = doc.meta.as_ref().and_then(|m| m.title.as_deref());
     assert_eq!(title, Some("تقرير مشروع TMO"));
-    // Headings by size; paragraphs joined across lines and pages.
-    assert!(md.starts_with("# تقرير مشروع TMO\n\nصيغة TMO هي بديل مفتوح المصدر لملفات PDF، صُممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
+    // Headings by size; paragraphs joined across lines and pages; bold
+    // words stay bold.
+    assert!(md.starts_with("# تقرير مشروع TMO\n\nصيغة **TMO** هي بديل مفتوح المصدر لملفات PDF، صُممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
     assert!(md.contains("\n## لماذا صيغة جديدة؟\n"));
     // Bullets and numbers become lists.
     assert!(md.contains("\n- لا يوجد أي كود قابل للتنفيذ داخل الملف.\n"));
@@ -117,4 +118,110 @@ fn damaged_copies_fail_cleanly() {
     for cut in [100, bytes.len() / 3, bytes.len() / 2, bytes.len() - 200] {
         let _ = pdf::import(&bytes[..cut], &DocOptions::default());
     }
+}
+
+/// A styled document laid out, exported to PDF, and read back.
+fn styled_round_trip() -> Vec<Block> {
+    const FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let mark = |text: &str, marks: Vec<Mark>| Span {
+        text: text.into(),
+        marks,
+    };
+    let p = |id: &str, content: Vec<Span>, align: Option<Align>| Block::Paragraph {
+        id: id.into(),
+        content,
+        style: BlockStyle {
+            align,
+            ..Default::default()
+        },
+    };
+    let long = "هذا نص طويل يملأ السطر كله ثم يكمل على السطر التالي حتى نرى كيف تتوزع الكلمات بين الحافتين في فقرة مضبوطة الطرفين. ".repeat(3);
+    let blocks = vec![
+        p(
+            "p1",
+            vec![
+                mark("نص عادي ثم ", vec![]),
+                mark(
+                    "كلمة حمراء",
+                    vec![Mark::Color {
+                        color: "#C62828".into(),
+                    }],
+                ),
+                mark(" ثم ", vec![]),
+                mark("كلمة عريضة", vec![Mark::Simple(SimpleMark::Bold)]),
+                mark(" ثم ", vec![]),
+                mark("كلمة مائلة", vec![Mark::Simple(SimpleMark::Italic)]),
+                mark(" ثم ", vec![]),
+                mark("كلمة كبيرة", vec![Mark::Size { size: 2000 }]),
+                mark(" والنهاية.", vec![]),
+            ],
+            None,
+        ),
+        p("p2", vec![Span::plain("سطر في الوسط")], Some(Align::Center)),
+        p("p3", vec![Span::plain(long.trim())], Some(Align::Justify)),
+        p(
+            "p4",
+            vec![Span::plain("سطر عند الطرف الآخر")],
+            Some(Align::End),
+        ),
+    ];
+    let src = tmo_core::Document::new(
+        tmo_core::model::Manifest::new("ar", Direction::Rtl),
+        Content { page: None, blocks },
+    );
+    let fixed = tmo_layout::typeset(&src, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let bytes = tmo_pdf::to_pdf(&fixed, &tmo_pdf::PdfOptions::default()).unwrap();
+    pdf::import(&bytes, &DocOptions::default())
+        .unwrap()
+        .document
+        .content
+        .blocks
+}
+
+#[test]
+fn colors_weights_sizes_and_alignment_come_back() {
+    let blocks = styled_round_trip();
+    let Block::Paragraph { content, .. } = &blocks[0] else {
+        panic!("{blocks:?}");
+    };
+    let find = |text: &str| {
+        content
+            .iter()
+            .find(|s| s.text.trim() == text)
+            .unwrap_or_else(|| panic!("no span {text:?} in {content:?}"))
+    };
+    assert_eq!(
+        find("كلمة حمراء").marks,
+        vec![Mark::Color {
+            color: "#C62828".into()
+        }]
+    );
+    assert_eq!(
+        find("كلمة عريضة").marks,
+        vec![Mark::Simple(SimpleMark::Bold)]
+    );
+    assert_eq!(
+        find("كلمة مائلة").marks,
+        vec![Mark::Simple(SimpleMark::Italic)]
+    );
+    let big = find("كلمة كبيرة");
+    assert!(
+        matches!(big.marks[..], [Mark::Size { size }] if (1800..=2200).contains(&size)),
+        "{big:?}"
+    );
+    let text: String = content.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(
+        text,
+        "نص عادي ثم كلمة حمراء ثم كلمة عريضة ثم كلمة مائلة ثم كلمة كبيرة والنهاية."
+    );
+    let align = |i: usize| match &blocks[i] {
+        Block::Paragraph { style, .. } => style.align,
+        b => panic!("{b:?}"),
+    };
+    assert_eq!(align(1), Some(Align::Center));
+    assert_eq!(align(2), Some(Align::Justify));
+    assert_eq!(align(3), Some(Align::End));
 }

@@ -1699,7 +1699,9 @@ dependencies = [
  "scraper",
  "serde_json",
  "tmo-core",
+ "tmo-layout",
  "tmo-pdf",
+ "tmo-text",
  "unicode-normalization",
  "zip",
 ]

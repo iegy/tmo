@@ -33,7 +33,7 @@ use std::fmt;
 use std::io::{Read, Write};
 
 use pdf_extract::{self as pe, Dictionary, Document as PdfDoc, Object, ObjectId, Stream};
-use tmo_core::model::{Block, Content, Span};
+use tmo_core::model::{Align, Block, BlockStyle, Content, Mark, SimpleMark, Span};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{Defaults, DocOptions};
@@ -145,10 +145,10 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images, V
     let mut pictures: Vec<Vec<Picture>> = Vec::new();
     let mut unreadable = Vec::new();
     for (&n, &id) in &pages {
-        let actual =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| actual_texts(&doc, id)))
+        let (actual, looks) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| page_scan(&doc, id)))
                 .unwrap_or_default();
-        collector.begin(n, actual);
+        collector.begin(n, actual, looks);
         // A broken page should not cost the rest of the document. (Where
         // panics abort, as in WebAssembly, the caller isolates the call.)
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -168,10 +168,22 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images, V
 
     let mut store = PictureStore::default();
     let rows = rows(&collector.pages, &pictures, &mut store);
-    let content = Content {
+    let mut content = Content {
         page: None,
         blocks: blocks(rows, &collector.pages),
     };
+    // The color most text is drawn in is the body color, not a mark.
+    let mut colors: HashMap<u32, usize> = HashMap::new();
+    for g in collector.pages.iter().flat_map(|p| &p.glyphs) {
+        *colors.entry(g.look.color).or_default() += g.text.chars().count();
+    }
+    let body = colors
+        .into_iter()
+        .max_by_key(|&(c, n)| (n, std::cmp::Reverse(c)))
+        .map_or(0, |(c, _)| c);
+    for b in &mut content.blocks {
+        restyle(b, body);
+    }
     if content.blocks.is_empty() {
         return Err(if unreadable.is_empty() {
             PdfError::Empty
@@ -359,6 +371,8 @@ struct Glyph {
     adv: f64,
     size: f64,
     text: String,
+    /// Color and weight it was drawn in.
+    look: Look,
 }
 
 #[derive(Default)]
@@ -377,6 +391,8 @@ struct Collector {
     total: usize,
     /// The page's runs of text with an /ActualText, by text-showing call.
     actual: Vec<ActualText>,
+    /// How each text-showing call on the page draws: color and weight.
+    looks: Vec<Look>,
     /// Text-showing calls seen on the page so far.
     calls: usize,
     /// The run the last glyph was in, and the glyph that stands for it
@@ -385,9 +401,10 @@ struct Collector {
 }
 
 impl Collector {
-    fn begin(&mut self, _n: u32, actual: Vec<ActualText>) {
+    fn begin(&mut self, _n: u32, actual: Vec<ActualText>, looks: Vec<Look>) {
         self.page = PageGlyphs::default();
         self.actual = actual;
+        self.looks = looks;
         self.calls = 0;
         self.in_actual = None;
     }
@@ -443,8 +460,10 @@ impl pe::OutputDev for Collector {
         // The text matrix leaves the font size out.
         let sx = trm.m11.hypot(trm.m12) * font_size.abs();
         let sy = trm.m21.hypot(trm.m22) * font_size.abs();
-        // Rotated text (stamps, watermarks, margin notes) is left out.
-        let upright = trm.m12.abs() <= 0.1 * trm.m11.abs() && trm.m21.abs() <= 0.1 * trm.m22.abs();
+        // Rotated text (stamps, watermarks, margin notes) is left out;
+        // text slanted the way italics are is kept, as italic.
+        let upright = trm.m12.abs() <= 0.1 * trm.m11.abs() && trm.m21.abs() <= 0.5 * trm.m22.abs();
+        let slanted = trm.m21.abs() > 0.05 * trm.m22.abs();
         if !(sx.is_finite() && sy.is_finite() && trm.m31.is_finite() && trm.m32.is_finite())
             || sy < 1.0
             || !upright
@@ -483,6 +502,13 @@ impl pe::OutputDev for Collector {
         }
         self.total += 1;
         self.in_actual = run.map(|r| (r, Some(self.page.glyphs.len()), adv));
+        let mut look = self
+            .calls
+            .checked_sub(1)
+            .and_then(|c| self.looks.get(c))
+            .copied()
+            .unwrap_or_default();
+        look.italic |= slanted;
         self.page.glyphs.push(Glyph {
             seq: self.total,
             x,
@@ -490,12 +516,13 @@ impl pe::OutputDev for Collector {
             adv,
             size: sy,
             text,
+            look,
         });
         Ok(())
     }
 
     fn begin_word(&mut self) -> std::result::Result<(), pe::OutputError> {
-        // Called once for each string a page shows (see `actual_texts`).
+        // Called once for each string a page shows (see `page_scan`).
         self.calls += 1;
         Ok(())
     }
@@ -653,7 +680,23 @@ fn mirror(text: &str) -> String {
 /// Puts units drawn left to right back in reading order, for a line whose
 /// base direction is `rtl`. Each unit's own text is already logical (a
 /// ligature such as لا maps to its letters in order).
+#[cfg(test)]
 fn reading_order(units: Vec<String>, rtl: bool, mirrored: bool) -> String {
+    order_of(&units, rtl, mirrored)
+        .into_iter()
+        .map(|(i, flip)| {
+            if flip {
+                mirror(&units[i])
+            } else {
+                units[i].clone()
+            }
+        })
+        .collect()
+}
+
+/// The units in reading order, each with whether its brackets were drawn
+/// mirrored.
+fn order_of(units: &[String], rtl: bool, mirrored: bool) -> Vec<(usize, bool)> {
     let classes: Vec<Class> = units.iter().map(|u| class(u)).collect();
     let n = units.len();
     let mut order: Vec<usize> = (0..n).collect();
@@ -679,16 +722,7 @@ fn reading_order(units: Vec<String>, rtl: bool, mirrored: bool) -> String {
             flip.fill(false);
         }
     }
-    order
-        .iter()
-        .map(|&i| {
-            if flip[i] {
-                mirror(&units[i])
-            } else {
-                units[i].clone()
-            }
-        })
-        .collect()
+    order.iter().map(|&i| (i, flip[i])).collect()
 }
 
 /// Finds runs that start and end with a unit `strong` accepts (with only
@@ -763,6 +797,8 @@ struct Seg {
     x0: f64,
     x1: f64,
     text: String,
+    /// The same text with its look marked in (see `wrap`).
+    rich: String,
 }
 
 #[derive(Clone, Debug)]
@@ -782,6 +818,11 @@ struct Line {
 impl Line {
     fn text(&self) -> String {
         let parts: Vec<&str> = self.segs.iter().map(|s| s.text.as_str()).collect();
+        parts.join(" ")
+    }
+
+    fn rich(&self) -> String {
+        let parts: Vec<&str> = self.segs.iter().map(|s| s.rich.as_str()).collect();
         parts.join(" ")
     }
 }
@@ -873,6 +914,7 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Li
         x1: f64,
         size: f64,
         text: String,
+        look: Look,
     }
     // A glyph the PDF gives no text for comes through as whatever its
     // code is in a standard encoding: a Latin letter or sign. When such a
@@ -888,9 +930,10 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Li
     let mut bases = bases;
     bases.sort_by(|a, b| a.x.total_cmp(&b.x));
     for g in bases {
-        // Text drawn twice (a poor man's bold) is kept once.
-        if let Some(prev) = units.last() {
+        // Text drawn twice (a poor man's bold) is kept once, as bold.
+        if let Some(prev) = units.last_mut() {
             if prev.text == g.text && (prev.x0 - g.x).abs() < 0.15 * g.size {
+                prev.look.bold |= (prev.x0 - g.x).abs() > 0.005 * g.size;
                 continue;
             }
         }
@@ -900,6 +943,7 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Li
             x1: g.x + g.adv,
             size: g.size,
             text: g.text.clone(),
+            look: g.look,
         });
     }
     if units.is_empty() {
@@ -988,12 +1032,16 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Li
         rtl = false;
     }
 
-    // Split at wide gaps; put missing spaces back.
-    let mut segs: Vec<(f64, f64, Vec<String>)> = Vec::new();
+    // Split at wide gaps; put missing spaces back. Each piece keeps how
+    // it looks next to the line's own size.
+    type Piece = (String, Look, u32);
+    let mut segs: Vec<(f64, f64, Vec<Piece>)> = Vec::new();
     let mut prev: Option<&Unit> = None;
     for u in &units {
         let gap = prev.map(|p| u.x0 - p.x1);
         let em = u.size.max(prev.map_or(0.0, |p| p.size));
+        let pct = (100.0 * u.size / size).round() as u32;
+        let piece = (u.text.clone(), u.look, pct);
         match (gap, segs.last_mut()) {
             (Some(gap), Some(seg)) if gap <= SEG_GAP * em => {
                 let p = prev.unwrap();
@@ -1001,21 +1049,39 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Li
                     && !p.text.ends_with(char::is_whitespace)
                     && !u.text.starts_with(char::is_whitespace)
                 {
-                    seg.2.push(" ".into());
+                    seg.2.push((" ".into(), Look::default(), 100));
                 }
                 seg.1 = seg.1.max(u.x1);
-                seg.2.push(u.text.clone());
+                seg.2.push(piece);
             }
-            _ => segs.push((u.x0, u.x1, vec![u.text.clone()])),
+            _ => segs.push((u.x0, u.x1, vec![piece])),
         }
         prev = Some(u);
     }
+    let words = |t: String| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut segs: Vec<Seg> = segs
         .into_iter()
-        .filter_map(|(x0, x1, units)| {
-            let text = reading_order(units, rtl, mirrored);
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            (!text.is_empty()).then_some(Seg { x0, x1, text })
+        .filter_map(|(x0, x1, pieces)| {
+            let texts: Vec<String> = pieces.iter().map(|p| p.0.clone()).collect();
+            let order = order_of(&texts, rtl, mirrored);
+            let mut text = String::new();
+            let mut rich = String::new();
+            for (i, flip) in order {
+                let t = if flip {
+                    mirror(&texts[i])
+                } else {
+                    texts[i].clone()
+                };
+                wrap(&mut rich, &t, pieces[i].1, pieces[i].2);
+                text.push_str(&t);
+            }
+            let text = words(text);
+            (!text.is_empty()).then(|| Seg {
+                x0,
+                x1,
+                text,
+                rich: words(rich),
+            })
         })
         .collect();
     if segs.is_empty() {
@@ -1050,13 +1116,21 @@ struct ActualText {
     text: String,
 }
 
-/// The /ActualText runs of a page, in order. The page is walked the way the
-/// text extractor walks it (form XObjects included, in place), so call
-/// numbers match the `begin_word` calls it makes. Nested runs take the
-/// outer text.
-fn actual_texts(doc: &PdfDoc, page: ObjectId) -> Vec<ActualText> {
+/// How text is drawn: its fill color (0xRRGGBB) and weight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Look {
+    color: u32,
+    bold: bool,
+    italic: bool,
+}
+
+/// The /ActualText runs of a page, in order, and the look of each
+/// text-showing call. The page is walked the way the text extractor walks
+/// it (form XObjects included, in place), so call numbers match the
+/// `begin_word` calls it makes. Nested runs take the outer text.
+fn page_scan(doc: &PdfDoc, page: ObjectId) -> (Vec<ActualText>, Vec<Look>) {
     let Ok(content) = doc.get_page_content(page) else {
-        return Vec::new();
+        return Default::default();
     };
     let mut resources: Vec<&Dictionary> = Vec::new();
     if let Ok((own, inherited)) = doc.get_page_resources(page) {
@@ -1070,9 +1144,9 @@ fn actual_texts(doc: &PdfDoc, page: ObjectId) -> Vec<ActualText> {
     let mut scan = ActualScan::default();
     let mut budget = MAX_OPS;
     if scan_actual(doc, &content, &resources, 0, &mut budget, &mut scan) {
-        scan.runs
+        (scan.runs, scan.looks)
     } else {
-        Vec::new()
+        Default::default()
     }
 }
 
@@ -1083,6 +1157,74 @@ struct ActualScan {
     /// outermost one with an /ActualText.
     open: Vec<Option<(usize, String)>>,
     runs: Vec<ActualText>,
+    /// The graphics state: fill color, the font's weight and slant, and
+    /// whether text is filled and stroked (drawn bold).
+    state: DrawState,
+    saved: Vec<DrawState>,
+    looks: Vec<Look>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct DrawState {
+    color: u32,
+    bold_font: bool,
+    italic_font: bool,
+    stroked: bool,
+}
+
+impl DrawState {
+    fn look(&self) -> Look {
+        Look {
+            color: self.color,
+            bold: self.bold_font || self.stroked,
+            italic: self.italic_font,
+        }
+    }
+}
+
+/// A fill color from `g`, `rg`, `k` or `sc`/`scn` operands (by how many
+/// there are: gray, RGB or CMYK).
+fn fill_color(doc: &PdfDoc, operands: &[Object]) -> Option<u32> {
+    let n: Vec<f64> = operands
+        .iter()
+        .filter_map(|o| number(doc, o))
+        .map(|v| v.clamp(0.0, 1.0))
+        .collect();
+    let byte = |v: f64| (v * 255.0).round() as u32;
+    let (r, g, b) = match n.as_slice() {
+        [g] => (*g, *g, *g),
+        [r, g, b] => (*r, *g, *b),
+        [c, m, y, k] => (
+            (1.0 - c) * (1.0 - k),
+            (1.0 - m) * (1.0 - k),
+            (1.0 - y) * (1.0 - k),
+        ),
+        _ => return None,
+    };
+    Some((byte(r) << 16) | (byte(g) << 8) | byte(b))
+}
+
+/// Whether a font (by its resource name) is bold and italic, from its
+/// PostScript name.
+fn font_style(doc: &PdfDoc, resources: &[&Dictionary], key: &[u8]) -> (bool, bool) {
+    let font = resources.iter().find_map(|r| {
+        r.get(b"Font")
+            .ok()
+            .and_then(|o| dict(doc, o))
+            .and_then(|f| f.get(key).ok())
+            .and_then(|o| dict(doc, o))
+    });
+    let Some(base) = font.and_then(|f| name(doc, f, b"BaseFont")) else {
+        return (false, false);
+    };
+    // A subset tag (ABCDEF+) comes before the name.
+    let base = String::from_utf8_lossy(base).to_ascii_lowercase();
+    let style = base.rsplit(['-', ',', '+']).next().unwrap_or("");
+    let has = |words: &[&str]| words.iter().any(|w| style.contains(w) || base.ends_with(w));
+    (
+        has(&["bold", "black", "heavy", "semibold", "demi"]),
+        has(&["italic", "oblique"]),
+    )
 }
 
 /// Walks a content stream; false if it could not be read the way the text
@@ -1107,13 +1249,42 @@ fn scan_actual(
         }
         *budget -= 1;
         match op.operator.as_str() {
-            "Tj" => scan.calls += 1,
+            "Tj" => {
+                scan.calls += 1;
+                scan.looks.push(scan.state.look());
+            }
             "TJ" => {
                 if let Some(Object::Array(items)) = op.operands.first() {
-                    scan.calls += items
+                    let n = items
                         .iter()
                         .filter(|o| matches!(o, Object::String(..)))
                         .count();
+                    scan.calls += n;
+                    let look = scan.state.look();
+                    scan.looks.extend(std::iter::repeat_n(look, n));
+                }
+            }
+            "q" => scan.saved.push(scan.state),
+            "Q" => {
+                if let Some(s) = scan.saved.pop() {
+                    scan.state = s;
+                }
+            }
+            "g" | "rg" | "k" | "sc" | "scn" => {
+                if let Some(c) = fill_color(doc, &op.operands) {
+                    scan.state.color = c;
+                }
+            }
+            "Tf" => {
+                if let Some(Object::Name(key)) = op.operands.first() {
+                    let (bold, italic) = font_style(doc, resources, key);
+                    scan.state.bold_font = bold;
+                    scan.state.italic_font = italic;
+                }
+            }
+            "Tr" => {
+                if let Some(mode) = op.operands.first().and_then(|o| number(doc, o)) {
+                    scan.state.stroked = mode as i64 == 2 || mode as i64 == 6;
                 }
             }
             "BMC" => scan.open.push(None),
@@ -1167,9 +1338,11 @@ fn scan_actual(
                     Some(d) => vec![d],
                     None => resources.to_vec(),
                 };
+                let state = scan.state;
                 if !scan_actual(doc, &bytes, &inner, depth + 1, budget, scan) {
                     return false;
                 }
+                scan.state = state;
             }
             _ => {}
         }
@@ -2057,7 +2230,7 @@ fn tables(lines: Vec<Line>, page_width: f64, doc_rtl: bool) -> Vec<Item> {
                     if doc_rtl {
                         segs.reverse();
                     }
-                    segs.into_iter().map(|s| s.text).collect()
+                    segs.into_iter().map(|s| s.rich).collect()
                 })
                 .collect();
             out.push(Item::Table(top, rows));
@@ -2065,6 +2238,182 @@ fn tables(lines: Vec<Line>, page_width: f64, doc_rtl: bool) -> Vec<Item> {
         i = j;
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Looks in text
+
+// While lines are joined into blocks, a piece of text that does not look
+// like plain body text carries its look in characters from a private-use
+// plane: flags (bold, italic), the color in two halves, the size as a
+// percentage of its line's, then the text, then an end. `restyle` turns
+// them into marks once the blocks are made.
+const LOOK_FLAGS: u32 = 0xF0000;
+const LOOK_HI: u32 = 0xF1000;
+const LOOK_LO: u32 = 0xF2000;
+const LOOK_SIZE: u32 = 0xF3000;
+const LOOK_END: char = '\u{FFFFD}';
+
+fn is_look(c: char) -> bool {
+    (LOOK_FLAGS..LOOK_SIZE + 0x1000).contains(&(c as u32)) || c == LOOK_END
+}
+
+/// Appends `text`, marked with its look when that is not plain body text.
+fn wrap(out: &mut String, text: &str, look: Look, pct: u32) {
+    // Text near white is taken for text on a shaded box, which is not
+    // kept: shown on white it would vanish.
+    let (r, g, b) = (
+        look.color >> 16,
+        (look.color >> 8) & 0xFF,
+        look.color & 0xFF,
+    );
+    let color = if r.min(g).min(b) > 225 { 0 } else { look.color };
+    let sized = !(85..=115).contains(&pct);
+    if text.trim().is_empty() || (!look.bold && !look.italic && color == 0 && !sized) {
+        out.push_str(text);
+        return;
+    }
+    let ch = |base: u32, v: u32| char::from_u32(base + v).unwrap_or(LOOK_END);
+    if look.bold || look.italic {
+        out.push(ch(
+            LOOK_FLAGS,
+            u32::from(look.bold) | u32::from(look.italic) << 1,
+        ));
+    }
+    if color != 0 {
+        out.push(ch(LOOK_HI, color >> 12));
+        out.push(ch(LOOK_LO, color & 0xFFF));
+    }
+    if sized {
+        out.push(ch(LOOK_SIZE, pct.min(0xFFF)));
+    }
+    out.push_str(text);
+    out.push(LOOK_END);
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Marked {
+    flags: u32,
+    color: u32,
+    pct: u32,
+}
+
+/// Spans for text with looks marked in. `base` is the block's size in tu,
+/// for size marks; `heading` leaves bold out (headings are bold anyway).
+fn spans(text: &str, base: Option<i32>, heading: bool, body: u32) -> Vec<Span> {
+    let mut chars: Vec<(char, Marked)> = Vec::new();
+    let mut cur = Marked::default();
+    for c in text.chars() {
+        let v = c as u32;
+        if c == LOOK_END {
+            cur = Marked::default();
+        } else if (LOOK_FLAGS..LOOK_HI).contains(&v) {
+            cur.flags = v - LOOK_FLAGS;
+        } else if (LOOK_HI..LOOK_LO).contains(&v) {
+            cur.color = (cur.color & 0xFFF) | (v - LOOK_HI) << 12;
+        } else if (LOOK_LO..LOOK_SIZE).contains(&v) {
+            cur.color = (cur.color & !0xFFF) | (v - LOOK_LO);
+        } else if (LOOK_SIZE..LOOK_SIZE + 0x1000).contains(&v) {
+            cur.pct = v - LOOK_SIZE;
+        } else {
+            chars.push((c, cur));
+        }
+    }
+    // Spaces between two pieces that look the same look like them.
+    let n = chars.len();
+    for i in 0..n {
+        if !chars[i].0.is_whitespace() {
+            continue;
+        }
+        let before = chars[..i].iter().rev().find(|c| !c.0.is_whitespace());
+        let after = chars[i + 1..].iter().find(|c| !c.0.is_whitespace());
+        if let (Some(a), Some(b)) = (before, after) {
+            if a.1 == b.1 {
+                chars[i].1 = a.1;
+            }
+        }
+    }
+    let marks = |m: Marked| {
+        let mut out = Vec::new();
+        if m.flags & 1 != 0 && !heading {
+            out.push(Mark::Simple(SimpleMark::Bold));
+        }
+        if m.flags & 2 != 0 {
+            out.push(Mark::Simple(SimpleMark::Italic));
+        }
+        if m.color != 0 && m.color != body {
+            out.push(Mark::Color {
+                color: format!("#{:06X}", m.color),
+            });
+        }
+        if let (Some(base), true) = (base, m.pct != 0 && m.pct != 100) {
+            let size = (i64::from(base) * i64::from(m.pct) / 100).clamp(400, 20_000) as i32;
+            out.push(Mark::Size { size });
+        }
+        out
+    };
+    let mut out: Vec<Span> = Vec::new();
+    let mut last: Option<Marked> = None;
+    for (c, m) in chars {
+        match out.last_mut() {
+            Some(span) if last == Some(m) => span.text.push(c),
+            _ => {
+                out.push(Span {
+                    text: c.to_string(),
+                    marks: marks(m),
+                });
+                last = Some(m);
+            }
+        }
+    }
+    // Neighbours that came out with the same marks (a look that only
+    // differed in what was dropped) are one span.
+    let mut merged: Vec<Span> = Vec::new();
+    for span in out {
+        match merged.last_mut() {
+            Some(prev) if prev.marks == span.marks => prev.text.push_str(&span.text),
+            _ => merged.push(span),
+        }
+    }
+    merged
+}
+
+/// Turns the looks marked into a block's text into marks; `body` is the
+/// color of body text.
+fn restyle(block: &mut Block, body: u32) {
+    let fix = |content: &mut Vec<Span>, base: Option<i32>, heading: bool| {
+        if content.iter().any(|s| s.text.chars().any(is_look)) {
+            let text: String = content.iter().map(|s| s.text.as_str()).collect();
+            *content = spans(&text, base, heading, body);
+        }
+    };
+    let restyle = |b: &mut Block| restyle(b, body);
+    match block {
+        Block::Paragraph { content, .. } => fix(content, Some(1200), false),
+        Block::Heading { content, .. } => fix(content, None, true),
+        Block::List { items, .. } => items.iter_mut().flatten().for_each(restyle),
+        Block::Quote { blocks, .. } => blocks.iter_mut().for_each(restyle),
+        Block::Table { rows, .. } => rows
+            .iter_mut()
+            .flatten()
+            .flat_map(|c| c.blocks.iter_mut())
+            .for_each(restyle),
+        _ => {}
+    }
+}
+
+/// What is left of `rich` after the first `n` bytes of its plain text.
+fn after_plain(rich: &str, n: usize) -> &str {
+    let mut seen = 0;
+    for (i, c) in rich.char_indices() {
+        if seen >= n {
+            return &rich[i..];
+        }
+        if !is_look(c) {
+            seen += c.len_utf8();
+        }
+    }
+    ""
 }
 
 // ---------------------------------------------------------------------------
@@ -2154,14 +2503,16 @@ fn para(ids: &mut Ids, text: String) -> Block {
 /// Joins wrapped lines: Latin words split with a hyphen are put back
 /// together.
 fn join(a: &mut String, b: &str) {
-    if a.ends_with('-')
-        && a.chars()
-            .rev()
-            .nth(1)
-            .is_some_and(|c| c.is_ascii_alphabetic())
-        && b.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+    let mut tail = a.chars().rev().filter(|c| !is_look(*c));
+    let hyphen = tail.next() == Some('-') && tail.next().is_some_and(|c| c.is_ascii_alphabetic());
+    if hyphen
+        && b.chars()
+            .find(|c| !is_look(*c))
+            .is_some_and(|c| c.is_ascii_lowercase())
     {
-        a.pop();
+        if let Some(i) = a.rfind('-') {
+            a.remove(i);
+        }
     } else if !a.is_empty() {
         a.push(' ');
     }
@@ -2300,6 +2651,54 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
         .map_or(0.0, |(p, _)| p as f64 / 20.0);
     let line_gap = 1.75f64.max(pitch * 1.12);
 
+    // The left and right edges of the body text, per page: where full
+    // lines start and end.
+    let edges: Vec<(f64, f64)> = (0..pages.len())
+        .map(|n| {
+            let full = full_width.get(n).copied().unwrap_or(0.0);
+            let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+            for r in rows.iter().filter(|r| r.page == n) {
+                if let RowKind::Text(l) = &r.kind {
+                    if l.column.is_none() && full > 0.0 && l.x1 - l.x0 >= 0.8 * full {
+                        left = left.min(l.x0);
+                        right = right.max(l.x1);
+                    }
+                }
+            }
+            if left < right {
+                (left, right)
+            } else {
+                (0.0, pages.get(n).map_or(0.0, |p| p.width))
+            }
+        })
+        .collect();
+    // How a short line sits between the edges: centred, or against the
+    // far edge.
+    let align_of = |l: &Line, page: usize| -> Option<Align> {
+        let (left, right) = edges.get(page).copied()?;
+        let width = right - left;
+        if l.column.is_some() || width <= 0.0 || l.x1 - l.x0 >= 0.85 * width {
+            return None;
+        }
+        let tol = l.size.max(0.02 * width);
+        let mid = (l.x0 + l.x1) / 2.0;
+        if (mid - (left + right) / 2.0).abs() <= tol && l.x0 > left + 2.0 * l.size {
+            Some(Align::Center)
+        } else if (!l.rtl && (l.x1 - right).abs() <= tol && l.x0 > left + 4.0 * l.size)
+            || (l.rtl && (l.x0 - left).abs() <= tol && l.x1 < right - 4.0 * l.size)
+        {
+            Some(Align::End)
+        } else {
+            None
+        }
+    };
+    // Whether a line runs from edge to edge (a justified line).
+    let flush = |l: &Line, page: usize| {
+        edges.get(page).is_some_and(|&(left, right)| {
+            l.column.is_none() && (l.x0 - left).abs() <= 1.0 && (l.x1 - right).abs() <= 1.0
+        })
+    };
+
     let mut ids = Ids(0);
     let mut out: Vec<Block> = Vec::new();
 
@@ -2309,11 +2708,16 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             level: u8,
             text: String,
             last: Line,
+            align: Option<Align>,
         },
         Para {
             text: String,
             last: Line,
             page: usize,
+            align: Option<Align>,
+            /// Lines so far, and whether all but the last run edge to edge.
+            lines: usize,
+            flush: bool,
         },
         List {
             items: Vec<ListItem>,
@@ -2328,13 +2732,34 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
     fn close(open: &mut Open, out: &mut Vec<Block>, ids: &mut Ids) {
         match std::mem::replace(open, Open::None) {
             Open::None => {}
-            Open::Heading { level, text, .. } => out.push(Block::Heading {
-                style: Default::default(),
+            Open::Heading {
+                level, text, align, ..
+            } => out.push(Block::Heading {
+                style: BlockStyle {
+                    align,
+                    ..Default::default()
+                },
                 id: ids.next("h"),
                 level,
                 content: vec![Span::plain(text)],
             }),
-            Open::Para { text, .. } => out.push(para(ids, text)),
+            Open::Para {
+                text,
+                align,
+                lines,
+                flush,
+                ..
+            } => {
+                let mut block = para(ids, text);
+                if let Block::Paragraph { style, .. } = &mut block {
+                    style.align = if lines >= 2 && flush {
+                        Some(Align::Justify)
+                    } else {
+                        align
+                    };
+                }
+                out.push(block);
+            }
             Open::List { items, .. } => out.extend(list_blocks(ids, &items, 0)),
         }
     }
@@ -2402,17 +2827,23 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             RowKind::Text(l) => l,
         };
         let text = line.text();
+        let rich = line.rich();
 
         if is_heading(&line) {
             let lv = level(&line);
+            let here = align_of(&line, row.page);
             if let Open::Heading {
                 level,
                 text: t,
                 last,
+                align,
             } = &mut open
             {
                 if *level == lv && line.y - last.y <= 1.8 * line.size && line.y > last.y {
-                    join(t, &text);
+                    join(t, &rich);
+                    if *align != here {
+                        *align = None;
+                    }
                     *last = line;
                     continue;
                 }
@@ -2420,8 +2851,9 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             close(&mut open, &mut out, &mut ids);
             open = Open::Heading {
                 level: lv,
-                text,
+                text: rich,
                 last: line,
+                align: here,
             };
             continue;
         }
@@ -2429,7 +2861,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
         // Markers may be a cell of their own (a tab after them).
         let item = if line.segs.len() >= 2 && is_marker(&line.segs[0].text) {
             marker(&line.segs[0].text).map(|(ordered, _)| {
-                let rest: Vec<&str> = line.segs[1..].iter().map(|s| s.text.as_str()).collect();
+                let rest: Vec<&str> = line.segs[1..].iter().map(|s| s.rich.as_str()).collect();
                 (
                     ordered,
                     rest.join(" "),
@@ -2437,7 +2869,12 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 )
             })
         } else {
-            marker(&text).map(|(o, rest)| (o, rest.to_string(), start(&line, page_width)))
+            marker(&text).map(|(o, rest)| {
+                let rest = after_plain(&rich, text.len() - rest.len());
+                // An end left over from a marker that had its own look.
+                let rest = rest.strip_prefix(LOOK_END).unwrap_or(rest);
+                (o, rest.trim_start().to_string(), start(&line, page_width))
+            })
         };
 
         if let Some((ordered, rest, text_start)) = item {
@@ -2493,7 +2930,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                     && line.y - last.y <= line_gap * last.size.max(line.size);
                 if aligned && gap_ok && (line.size - last.size).abs() <= 0.12 * last.size {
                     if let Some(it) = items.last_mut() {
-                        join(&mut it.text, &text);
+                        join(&mut it.text, &rich);
                     }
                     *last = line;
                     continue;
@@ -2503,6 +2940,9 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 text: t,
                 last,
                 page,
+                align,
+                lines,
+                flush: all_flush,
             } => {
                 // A first-line indent moves where the line starts but not
                 // where it ends; centred lines move both.
@@ -2516,7 +2956,12 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 if follows(last, *page, &line, row.page)
                     && !(row.page == *page && below && indented)
                 {
-                    join(t, &text);
+                    join(t, &rich);
+                    *all_flush &= flush(last, *page);
+                    *lines += 1;
+                    if *align != align_of(&line, row.page) {
+                        *align = None;
+                    }
                     *last = line;
                     *page = row.page;
                     continue;
@@ -2526,9 +2971,12 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
         }
         close(&mut open, &mut out, &mut ids);
         open = Open::Para {
-            text,
+            text: rich,
+            align: align_of(&line, row.page),
             last: line,
             page: row.page,
+            lines: 1,
+            flush: true,
         };
     }
     close(&mut open, &mut out, &mut ids);

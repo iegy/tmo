@@ -45,6 +45,9 @@ base64 = "0.22"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # Makes PDFs that carry their .tmo, for the PDF import tests.
 tmo-pdf.workspace = true
+# Lays out styled documents for the PDF import tests.
+tmo-layout.workspace = true
+tmo-text.workspace = true
 
 [[test]]
 name = "docx"

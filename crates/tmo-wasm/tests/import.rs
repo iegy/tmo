@@ -41,7 +41,7 @@ fn imports_a_pdf_for_the_editor() {
     assert_eq!(import.dir, "rtl");
     assert!(import
         .markdown
-        .starts_with("# تقرير مشروع TMO\n\nصيغة TMO هي"));
+        .starts_with("# تقرير مشروع TMO\n\nصيغة **TMO** هي"));
     assert!(import.unreadable.is_empty());
     assert!(matches!(
         tmo_wasm::pdf_import(b"%PDF-1.7 broken"),
