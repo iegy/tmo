@@ -93,10 +93,23 @@ fn opens_a_tmo_file_for_editing() {
     let original =
         tmo_core::Document::from_file(&tmo_core::TmoFile::parse(read("report-ar.tmo")).unwrap())
             .unwrap();
+    // Pictures are numbered afresh when the editor writes the file again.
+    let renumbered = |blocks: &[tmo_core::model::Block]| {
+        let text = format!("{blocks:?}");
+        let mut out = String::new();
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("image: ") {
+            out.push_str(&rest[..at + 7]);
+            rest = rest[at + 7..].trim_start_matches(|c: char| c.is_ascii_digit());
+            out.push('#');
+        }
+        out + rest
+    };
     assert_eq!(
-        tmo_convert::markdown::to_content(&plain.markdown).blocks,
-        original.content.blocks
+        renumbered(&tmo_convert::markdown::to_content(&plain.markdown).blocks),
+        renumbered(&original.content.blocks)
     );
+    assert_eq!(plain.images.len(), 1);
 
     let Ok(signed) = tmo_wasm::tmo_import(&read("report-ar-signed.tmo"), None) else {
         panic!("import")

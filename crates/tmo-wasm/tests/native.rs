@@ -15,7 +15,7 @@ fn opens_the_example_and_exposes_pages_text_and_info() {
     let Ok(doc) = TmoDocument::new(bytes) else {
         panic!("the example does not open")
     };
-    assert_eq!(doc.page_count(), 2);
+    assert_eq!(doc.page_count(), 3);
     let svg = doc.page_svg(0).ok().unwrap();
     assert!(svg.starts_with("<svg") && svg.contains("<use"));
 
@@ -31,7 +31,7 @@ fn opens_the_example_and_exposes_pages_text_and_info() {
 
     let info: serde_json::Value = serde_json::from_str(&doc.info()).unwrap();
     assert_eq!(info["verified"], true);
-    assert_eq!(info["pages"], 2);
+    assert_eq!(info["pages"], 3);
     assert!(info["rtl"].as_bool().unwrap());
     assert!(doc.plain_text().contains("صيغة"));
 
@@ -60,7 +60,7 @@ fn opens_a_signed_encrypted_file_with_its_password() {
     let Ok(doc) = TmoDocument::with_password(signed, "pw") else {
         panic!("the encrypted file does not open")
     };
-    assert_eq!(doc.page_count(), 2);
+    assert_eq!(doc.page_count(), 3);
     let info: serde_json::Value = serde_json::from_str(&doc.info()).unwrap();
     assert_eq!(info["encrypted"], true);
     assert_eq!(info["signatures"][0]["status"]["kind"], "valid");
