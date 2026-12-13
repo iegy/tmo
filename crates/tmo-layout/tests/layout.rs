@@ -327,3 +327,27 @@ fn images_keep_their_shape_fit_the_page_and_are_centred() {
         .iter()
         .any(|(n, g)| *n == pages.len() - 1 && g.block.is_none()));
 }
+
+#[test]
+fn named_papers_and_landscape() {
+    use tmo_layout::LayoutOptions;
+    let a4 = LayoutOptions::paper("A4").unwrap();
+    assert_eq!((a4.page_width, a4.page_height), LayoutOptions::A4);
+    let wide = LayoutOptions::paper("a4-landscape").unwrap();
+    assert_eq!(
+        (wide.page_width, wide.page_height),
+        (LayoutOptions::A4.1, LayoutOptions::A4.0)
+    );
+    let a5 = LayoutOptions::paper("a5").unwrap();
+    assert_eq!(
+        (a5.page_width, a5.page_height, a5.margin),
+        (41953, 59528, 4252)
+    );
+    for name in LayoutOptions::PAPERS {
+        let p = LayoutOptions::paper(name).unwrap();
+        assert!(p.page_width < p.page_height, "{name} is portrait");
+        assert!(LayoutOptions::paper(&format!("{name}-landscape")).is_some());
+    }
+    assert!(LayoutOptions::paper("a6").is_none());
+    assert!(LayoutOptions::paper("landscape").is_none());
+}

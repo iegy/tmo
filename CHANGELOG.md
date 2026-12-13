@@ -7,6 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+**Printing.** The viewer and the create page print every page at its own
+paper size, as vector drawings, with colours kept and nothing added by the
+browser; "Save as PDF" keeps the text searchable. Documents can use A3,
+A4, A5, B5, Letter or Legal, portrait or landscape (`--paper
+a4-landscape`). Exported PDFs ask readers to print at actual size. The
+specification gains a section on printing.
+
 ## v0.2.0
 
 <div dir="rtl">

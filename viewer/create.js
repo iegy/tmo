@@ -7,6 +7,7 @@
 // draft is kept in this browser's local storage.
 
 import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
+import { preparePrint, cleanupPrint } from "./print.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -161,7 +162,7 @@ function restoreDraft() {
   if (d) {
     $("title").value = d.title || "";
     $("author").value = d.author || "";
-    if (["a4", "letter"].includes(d.paper)) $("paper").value = d.paper;
+    if ([...$("paper").options].some((o) => o.value === d.paper)) $("paper").value = d.paper;
     if (["auto", "rtl", "ltr"].includes(d.dir)) $("dir").value = d.dir;
   }
 }
@@ -200,6 +201,26 @@ $("saveBtn").addEventListener("click", () => {
   download(state.bytes, `${baseName()}.tmo`, "application/octet-stream");
   toast("نُزّل الملف");
 });
+
+// Printing: the pages as they are in the preview, each at its paper size,
+// with nothing added by the browser (see print.js).
+function preparePrintCopy() {
+  if (!state.bytes) return false;
+  const doc = new TmoDocument(state.bytes);
+  try {
+    return preparePrint(doc) > 0;
+  } finally {
+    doc.free();
+  }
+}
+$("printBtn").addEventListener("click", () => {
+  if (!needBytes() || !preparePrintCopy()) return;
+  window.print();
+});
+window.addEventListener("beforeprint", () => {
+  if (!document.getElementById("tmo-print")) preparePrintCopy();
+});
+window.addEventListener("afterprint", cleanupPrint);
 
 $("pdfBtn").addEventListener("click", () => {
   if (!needBytes()) return;

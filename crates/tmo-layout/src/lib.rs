@@ -77,6 +77,37 @@ impl LayoutOptions {
             ..Self::a4()
         }
     }
+
+    /// The paper names [`LayoutOptions::paper`] accepts.
+    pub const PAPERS: &'static [&'static str] = &["a3", "a4", "a5", "b5", "letter", "legal"];
+
+    /// A named paper size: `a3`, `a4`, `a5`, `b5` (ISO), `letter` or
+    /// `legal`, optionally followed by `-landscape` (for example
+    /// `a4-landscape`). Case does not matter. A5 and B5 get 1.5 cm margins,
+    /// the others 2 cm.
+    pub fn paper(name: &str) -> Option<Self> {
+        let name = name.trim().to_ascii_lowercase();
+        let (base, landscape) = match name.strip_suffix("-landscape") {
+            Some(base) => (base, true),
+            None => (name.as_str(), false),
+        };
+        let (w, h, margin) = match base {
+            "a3" => (84189, 119055, 5669),
+            "a4" => (Self::A4.0, Self::A4.1, 5669),
+            "a5" => (41953, 59528, 4252),
+            "b5" => (49890, 70866, 4252),
+            "letter" => (Self::LETTER.0, Self::LETTER.1, 5669),
+            "legal" => (61200, 100800, 5669),
+            _ => return None,
+        };
+        let (page_width, page_height) = if landscape { (h, w) } else { (w, h) };
+        Some(LayoutOptions {
+            page_width,
+            page_height,
+            margin,
+            ..Self::a4()
+        })
+    }
 }
 
 impl Default for LayoutOptions {

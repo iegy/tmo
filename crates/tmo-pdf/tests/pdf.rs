@@ -112,6 +112,9 @@ fn is_tagged_with_metadata_fonts_and_bookmarks() {
     let has = |s: &str| find(&pdf, s.as_bytes()).is_some();
     assert!(has("/MarkInfo << /Marked true >>"));
     assert!(has("/StructTreeRoot"));
+    // Printed at actual size, on paper of the page's size.
+    assert!(has("/PrintScaling /None"));
+    assert!(has("/PickTrayByPDFSize true"));
     for role in [
         "/S /Document",
         "/S /H1",

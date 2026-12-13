@@ -1,0 +1,154 @@
+// Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+// SPDX-License-Identifier: Apache-2.0
+
+// Printing a TMO document from the browser, shared by the viewer and the
+// create page.
+//
+// Every page goes to the printer as the vector drawing the viewer shows,
+// at its own paper size, with no margins, headers or footers added by the
+// browser, and with the colours kept. Under each drawing lies the page's
+// invisible text, so "Save as PDF" in the print dialog gives a file whose
+// text can still be searched and copied.
+//
+// Use `printDocument(doc)` for a print button. For Ctrl+P, call
+// `preparePrint(doc)` from a `beforeprint` listener and `cleanupPrint()`
+// from `afterprint`.
+
+const ROOT_ID = "tmo-print";
+const STYLE_ID = "tmo-print-style";
+const PT_TO_PX = 96 / 72;
+
+const measure = document.createElement("canvas").getContext("2d");
+
+/**
+ * Spans for one page's text layer, positioned in page units (1 unit =
+ * 1 pt) so the layer can be scaled as a whole. `lines` is the parsed JSON
+ * of `doc.textLayer(i)`.
+ */
+export function textSpans(lines) {
+  const spans = [];
+  for (const line of lines) {
+    const span = document.createElement("span");
+    const text = line.text.replace(/\n$/, "");
+    span.textContent = line.text;
+    span.dir = line.rtl ? "rtl" : "ltr";
+    const size = line.size;
+    span.style.fontSize = `${size}px`;
+    span.style.left = `${line.x}px`;
+    span.style.top = `${line.top + (line.height - size) / 2}px`;
+    measure.font = `${size}px sans-serif`;
+    const natural = measure.measureText(text).width;
+    if (natural > 0) span.style.transform = `scale(${line.width / natural}, ${line.height / size})`;
+    span.style.transformOrigin = "0 0";
+    spans.push(span);
+  }
+  return spans;
+}
+
+// CSS for the printed copy. Page sizes are given in points, as the
+// document gives them; each distinct size becomes a named @page so a
+// document that mixes A4 portrait and landscape prints both correctly.
+function printStyle(sizes) {
+  const pages = sizes
+    .map(([w, h], i) => `@page tmo-${i} { size: ${w}pt ${h}pt; margin: 0; }`)
+    .join("\n");
+  const [w, h] = sizes[0] || [595.28, 841.89];
+  return `
+@page { size: ${w}pt ${h}pt; margin: 0; }
+${pages}
+#${ROOT_ID} { display: none; }
+@media print {
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important;
+    height: auto !important; overflow: visible !important; display: block !important; }
+  body > *:not(#${ROOT_ID}) { display: none !important; }
+  #${ROOT_ID} { display: block; }
+  #${ROOT_ID} .tmo-print-page {
+    position: relative; overflow: hidden; margin: 0; padding: 0; background: #fff;
+    break-after: page; break-inside: avoid;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  #${ROOT_ID} .tmo-print-page:last-child { break-after: auto; }
+  #${ROOT_ID} svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #${ROOT_ID} .tmo-print-text {
+    position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr;
+    transform: scale(${PT_TO_PX});
+  }
+  #${ROOT_ID} .tmo-print-text span {
+    position: absolute; white-space: pre; line-height: 1; font-family: sans-serif;
+    color: transparent; transform-origin: 0 0;
+  }
+}`;
+}
+
+/** Removes the printed copy, if any. */
+export function cleanupPrint() {
+  document.getElementById(ROOT_ID)?.remove();
+  document.getElementById(STYLE_ID)?.remove();
+}
+
+/**
+ * Builds the printed copy of `doc` (a TmoDocument with fixed pages).
+ * Returns the number of pages, or 0 when the document has none.
+ */
+export function preparePrint(doc, { pages = null } = {}) {
+  cleanupPrint();
+  const count = doc.pageCount();
+  if (!count) return 0;
+  const wanted = (pages || [...Array(count).keys()]).filter((i) => i >= 0 && i < count);
+
+  const sizes = [];
+  const sizeIndex = new Map();
+  const root = document.createElement("div");
+  root.id = ROOT_ID;
+  root.setAttribute("aria-hidden", "true");
+
+  for (const i of wanted) {
+    const [w, h] = doc.pageSize(i);
+    const key = `${w.toFixed(2)}x${h.toFixed(2)}`;
+    if (!sizeIndex.has(key)) {
+      sizeIndex.set(key, sizes.length);
+      sizes.push([w, h]);
+    }
+    const page = document.createElement("div");
+    page.className = "tmo-print-page";
+    page.style.width = `${w}pt`;
+    page.style.height = `${h}pt`;
+    page.style.page = `tmo-${sizeIndex.get(key)}`;
+
+    const holder = document.createElement("div");
+    // The SVG comes from our own renderer: paths, rects, validated colours,
+    // and images as data: URIs with escaped alt text.
+    holder.innerHTML = doc.pageSvg(i);
+    const svg = holder.firstElementChild;
+    if (svg) {
+      svg.removeAttribute("width");
+      svg.removeAttribute("height");
+      svg.setAttribute("preserveAspectRatio", "none");
+      page.append(svg);
+    }
+
+    const text = document.createElement("div");
+    text.className = "tmo-print-text";
+    text.style.width = `${w}px`;
+    text.style.height = `${h}px`;
+    text.append(...textSpans(JSON.parse(doc.textLayer(i))));
+    page.append(text);
+    root.append(page);
+  }
+
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = printStyle(sizes);
+  document.head.append(style);
+  document.body.append(root);
+  return wanted.length;
+}
+
+/** Opens the browser's print dialog for `doc`. */
+export function printDocument(doc, options) {
+  if (!preparePrint(doc, options)) return false;
+  // The listener below runs after the dialog closes in every browser.
+  window.addEventListener("afterprint", cleanupPrint, { once: true });
+  window.print();
+  return true;
+}

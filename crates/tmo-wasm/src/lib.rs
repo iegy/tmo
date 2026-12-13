@@ -339,10 +339,8 @@ impl TmoBuilder {
         let doc = tmo_convert::markdown::to_document_with_images(markdown, &opts, |src| {
             self.images.get(src).cloned()
         });
-        let layout = match paper {
-            "letter" => tmo_layout::LayoutOptions::letter(),
-            _ => tmo_layout::LayoutOptions::a4(),
-        };
+        let layout =
+            tmo_layout::LayoutOptions::paper(paper).unwrap_or_else(tmo_layout::LayoutOptions::a4);
         let doc = tmo_layout::typeset(&doc, &self.fonts, &layout)?;
         Ok(doc.to_bytes()?)
     }

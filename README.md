@@ -53,6 +53,10 @@ tmo build تقرير.pdf -o تقرير.tmo
 tmo build صفحة.html -o صفحة.tmo
 ```
 
+ومقاس الورق بـ `--paper`: ‏`a3` و`a4` و`a5` و`b5` و`letter` و`legal`، وللورق بالعرض زوّد `-landscape` (مثلًا `--paper a4-landscape`).
+
+**الطباعة:** زرار «طباعة» في العارض وصفحة الكتابة (أو Ctrl+P) بيطبع كل صفحة بمقاسها الحقيقي وألوانها، من غير هوامش أو عناوين يضيفها المتصفح، والخطوط حادة لأنها رسوم متجهة. ولو اخترت «حفظ كـ PDF» من نافذة الطباعة، النص بيفضل قابل للبحث والنسخ. وملف PDF اللي TMO بيصدّره بيطلب من الطابعة المقاس الفعلي من غير تصغير.
+
 الخط العربي مدمج في الأداة. ولو عندك Rust تقدر تثبّتها كده: `cargo install --git https://github.com/iegy/tmo tmo-cli`.
 
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
@@ -105,6 +109,7 @@ cargo build --release
 # or files a Markdown or HTML file names in its own folder
 # (![description](picture.png), <img src="picture.png">).
 ./target/release/tmo build examples/report-ar.md -o report.tmo
+./target/release/tmo build notes.md --paper a5-landscape -o notes.tmo   # a3 a4 a5 b5 letter legal
 ./target/release/tmo build some-report.docx -o some-report.tmo
 # A PDF exported from TMO gives back the original .tmo it carries
 # (--rebuild reads the pages instead); any other PDF is rebuilt from its

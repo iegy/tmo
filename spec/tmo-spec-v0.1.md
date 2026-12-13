@@ -279,7 +279,36 @@ The origin is the **top-left** corner of the page, y grows downward.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
   General vector paths are planned for 0.2.
 - Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB.
-- A4 is `59528 × 84189` tu, US Letter is `61200 × 79200` tu.
+- Each page has its own size, so one document can mix sizes and
+  orientations. Common sizes, portrait (swap for landscape):
+
+  | Paper | tu |
+  |---|---|
+  | A3 | `84189 × 119055` |
+  | A4 | `59528 × 84189` |
+  | A5 | `41953 × 59528` |
+  | B5 (ISO) | `49890 × 70866` |
+  | US Letter | `61200 × 79200` |
+  | US Legal | `61200 × 100800` |
+
+#### Printing
+
+A fixed page is meant to come out of a printer exactly as it is drawn.
+A reader that prints:
+
+- MUST print each page at its own size (1 tu = 1/7200 inch), without
+  scaling it, without adding margins, headers or footers, and with every
+  page on its own sheet. When the paper in the printer differs, the
+  reader MAY scale the page to fit, and SHOULD tell the user it did.
+- MUST print the colors and backgrounds of the page.
+- SHOULD print vector drawings and glyph outlines as such, not as
+  low-resolution pictures.
+- SHOULD keep the text of the page in the printed output when that
+  output is a file (for example "print to PDF"), so it can still be
+  searched and copied.
+
+A converter to PDF SHOULD ask PDF readers to print at actual size
+(`/ViewerPreferences << /PrintScaling /None >>`).
 
 ### 4.4 `FONT`: embedded fonts
 

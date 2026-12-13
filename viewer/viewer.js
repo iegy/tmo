@@ -7,6 +7,7 @@
 // on request, the bundled sample.
 
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
+import { textSpans, preparePrint, printDocument, cleanupPrint } from "./print.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -181,7 +182,7 @@ async function openUrl(url, name) {
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(res.status);
-    openBytes(new Uint8Array(await res.arrayBuffer()), name);
+    await openBytes(new Uint8Array(await res.arrayBuffer()), name);
     return true;
   } catch {
     return false;
@@ -300,27 +301,9 @@ function onVisible(entries) {
 
 // The text layer is built in page units (1 unit = 1 pt) and scaled as a
 // whole, so zooming never has to re-measure.
-const measure = document.createElement("canvas").getContext("2d");
-
 function buildTextLayer(p) {
-  const frag = document.createDocumentFragment();
-  for (const line of p.lines) {
-    const span = document.createElement("span");
-    const text = line.text.replace(/\n$/, "");
-    span.textContent = line.text;
-    span.dir = line.rtl ? "rtl" : "ltr";
-    const size = line.size;
-    span.style.fontSize = `${size}px`;
-    span.style.left = `${line.x}px`;
-    span.style.top = `${line.top + (line.height - size) / 2}px`;
-    measure.font = `${size}px sans-serif`;
-    const natural = measure.measureText(text).width;
-    if (natural > 0) span.style.transform = `scale(${line.width / natural}, ${line.height / size})`;
-    span.style.transformOrigin = "0 0";
-    frag.append(span);
-    p.spans.push(span);
-  }
-  p.layer.append(frag);
+  p.spans = textSpans(p.lines);
+  p.layer.append(...p.spans);
 }
 
 function layoutPages() {
@@ -777,6 +760,16 @@ $("savePdf").addEventListener("click", () => {
   }
 });
 
+// Printing: each page at its own paper size, as vector drawings, with the
+// text kept underneath (see print.js). Ctrl+P goes through the same path.
+$("printDoc").addEventListener("click", () => {
+  if (!state.doc || !printDocument(state.doc)) toast("لا توجد صفحات ثابتة للطباعة في هذا المستند");
+});
+window.addEventListener("beforeprint", () => {
+  if (state.doc && !document.getElementById("tmo-print")) preparePrint(state.doc);
+});
+window.addEventListener("afterprint", cleanupPrint);
+
 $("copyAll").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(state.doc.plainText());
@@ -879,6 +872,9 @@ const fileParam = params.get("file");
 if (fileParam) {
   openUrl(fileParam, fileParam.split("/").pop()).then((ok) => {
     if (!ok) showError(`تعذّر تحميل «${fileParam}».`);
+    // ?print=1 (the home page's "print the sample") opens the print dialog
+    // once the pages are on screen.
+    else if (params.get("print") === "1" && state.doc) setTimeout(() => printDocument(state.doc), 400);
   });
 }
 

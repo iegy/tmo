@@ -123,6 +123,33 @@
     </div>
   </section>
 
+  <section class="print" id="print" aria-labelledby="printTitle">
+    <div class="print-in">
+      <div class="print-text">
+        <h2 id="printTitle">الورقة المطبوعة نسخة من الشاشة.</h2>
+        <p>كل صفحة تخرج من الطابعة بمقاسها الحقيقي وألوانها، بلا هوامش أو عناوين يضيفها المتصفح، وبخطوط حادة لأنها رسوم متجهة لا صور. ويجمع المستند الواحد صفحات بالطول وأخرى بالعرض، فتُطبع كل صفحة على ورقتها.</p>
+        <ul class="print-facts">
+          <li>مقاسات A3 وA4 وA5 وB5 وLetter وLegal، بالطول وبالعرض.</li>
+          <li>«الحفظ بصيغة PDF» من نافذة الطباعة يعطي ملفًا يُبحث في نصه ويُنسخ.</li>
+          <li>ملف PDF الذي يصدّره TMO يطلب من الطابعة المقاس الفعلي، بلا تصغير.</li>
+        </ul>
+        <a class="btn ink" href="view.html?file=report-ar.tmo&amp;print=1">اطبع ملف المثال</a>
+      </div>
+      <figure class="papers" aria-label="مقارنة بين مقاسات الورق A3 وA4 وA5">
+        <svg viewBox="0 0 440 320" role="img" aria-labelledby="papersCap">
+          <g class="crop"><path d="M14 4v18M4 14h18M426 4v18M436 14h-18M14 316v-18M4 306h18M426 316v-18M436 306h-18"/></g>
+          <rect class="a3" x="22" y="22" width="396" height="280"/>
+          <rect class="a4" x="220" y="22" width="198" height="280"/>
+          <rect class="a5" x="220" y="22" width="198" height="140"/>
+          <text x="210" y="290">A3 بالعرض</text>
+          <text x="408" y="290">A4</text>
+          <text x="408" y="150">A5 بالعرض</text>
+        </svg>
+        <figcaption id="papersCap">كل مقاس نصف الذي قبله، وكل صفحة تُطبع على ورقتها.</figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section class="ledger-wrap" aria-labelledby="whyTitle">
     <h2 id="whyTitle">ما الذي يتغيّر عن PDF؟</h2>
     <table class="ledger">

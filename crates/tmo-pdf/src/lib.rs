@@ -1362,10 +1362,14 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     // Catalog.
     // `/ViewerPreferences /Direction /R2L` is left out on purpose: PDFium
     // (Chrome) then reads every line right to left and reverses the words
-    // of English lines in copied text.
+    // of English lines in copied text. `/PrintScaling /None` asks readers
+    // to print at actual size instead of shrinking the page to the
+    // printer's margins, and `/PickTrayByPDFSize` to take paper of the
+    // page's own size.
     let mut c = format!(
         "<< /Type /Catalog /Pages {pages_root} 0 R /Lang {} /MarkInfo << /Marked true >> \
-         /StructTreeRoot {struct_root} 0 R /ViewerPreferences << /DisplayDocTitle true >>",
+         /StructTreeRoot {struct_root} 0 R /ViewerPreferences << /DisplayDocTitle true \
+         /PrintScaling /None /PickTrayByPDFSize true >>",
         text(&doc.manifest.lang)
     );
     if let Some(root) = outline_root {

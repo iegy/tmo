@@ -38,7 +38,8 @@ enum Command {
         /// Arabic (Arabic and Latin) is always the last fallback.
         #[arg(long = "font")]
         fonts: Vec<PathBuf>,
-        /// Paper size: a4 or letter.
+        /// Paper size: a3, a4, a5, b5, letter or legal, optionally with
+        /// `-landscape` (for example a4-landscape).
         #[arg(long, default_value = "a4")]
         paper: String,
         /// Document direction: auto, rtl or ltr.
@@ -567,11 +568,12 @@ fn build(
             .collect::<Result<Vec<_>, _>>()?;
         fonts.push(tmo_text::Font::from_bytes(DEFAULT_FONT, 0)?);
         let fonts = tmo_text::FontStack::new(fonts)?;
-        let opts = match paper.as_str() {
-            "a4" => tmo_layout::LayoutOptions::a4(),
-            "letter" => tmo_layout::LayoutOptions::letter(),
-            other => return Err(format!("unknown paper `{other}`").into()),
-        };
+        let opts = tmo_layout::LayoutOptions::paper(&paper).ok_or_else(|| {
+            format!(
+                "unknown paper `{paper}`: use one of {}, optionally with -landscape",
+                tmo_layout::LayoutOptions::PAPERS.join(", ")
+            )
+        })?;
         doc = tmo_layout::typeset(&doc, &fonts, &opts)?;
     }
 
