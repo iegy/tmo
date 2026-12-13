@@ -32,6 +32,14 @@ opens `.tmo` files from the device (double-click, or "Open with") and works
 offline. The create page hands files to the viewer through IndexedDB, so
 large documents with pictures no longer hit the session storage limit.
 
+**Text that copies right from exported PDFs.** Inline code is laid out as
+a directional isolate, so `.tmo` in an Arabic sentence reads `.tmo` on the
+page, not `tmo.` (the specification now says so). In exported PDFs, the
+text of a glyph that stands for several Arabic characters (a letter and
+its vowel mark) is stored the way readers such as poppler and PDFium
+(Chrome) expect, so a mark no longer lands before its letter when text is
+copied; the PDF importer reads both orders. The examples are rebuilt.
+
 ## v0.2.0
 
 <div dir="rtl">

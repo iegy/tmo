@@ -17,6 +17,9 @@ function spans(parent, list) {
       let el;
       if (typeof mark === "string") {
         el = document.createElement(MARK_TAGS[mark] || "span");
+        // Inline code is a directional isolate, as on the page (spec §4.2):
+        // ".tmo" in an Arabic sentence stays ".tmo".
+        if (mark === "code") el.dir = "auto";
       } else if (mark && typeof mark.link === "string") {
         el = document.createElement("a");
         if (/^(https?:|mailto:)/i.test(mark.link)) {

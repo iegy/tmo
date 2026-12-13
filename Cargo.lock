@@ -1652,6 +1652,7 @@ dependencies = [
  "tmo-render",
  "tmo-text",
  "ttf-parser",
+ "unicode-bidi",
 ]
 
 [[package]]

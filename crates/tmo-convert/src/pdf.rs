@@ -423,7 +423,7 @@ impl pe::OutputDev for Collector {
         {
             return Ok(());
         }
-        let text = clean(text);
+        let text = logical_unit(clean(text));
         if text.is_empty() {
             return Ok(());
         }
@@ -472,6 +472,46 @@ fn clean(text: &str) -> String {
         }
     }
     out
+}
+
+/// The text of one glyph in logical order. Producers store the text of a
+/// glyph that stands for several Arabic characters (a letter and its vowel
+/// mark, a ligature) in logical order, or, like TMO since 0.3, in the
+/// order drawn, since most readers reverse a right-to-left line character
+/// by character. The second shows: logical text never starts with a mark,
+/// and a ligature never starts with a letter that does not join the next
+/// one (alef, dal, ra, waw and the like: «ال» can only be «لا» drawn).
+fn logical_unit(text: String) -> String {
+    let mut chars = text.chars();
+    let (Some(first), Some(second)) = (chars.next(), chars.next()) else {
+        return text;
+    };
+    if !text.chars().any(is_rtl_letter) {
+        return text;
+    }
+    let drawn = is_mark(first) || (joins_right_only(first) && is_rtl_letter(second));
+    if drawn {
+        text.chars().rev().collect()
+    } else {
+        text
+    }
+}
+
+/// Arabic letters that join the letter before them but never the one after.
+fn joins_right_only(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0622}'..='\u{0625}' // alef with madda or hamza, waw with hamza
+            | '\u{0627}' // alef
+            | '\u{0629}' // teh marbuta
+            | '\u{062F}'..='\u{0632}' // dal, thal, reh, zain
+            | '\u{0648}' // waw
+            | '\u{0671}'..='\u{0673}'
+            | '\u{0688}'..='\u{0699}'
+            | '\u{06C0}'..='\u{06CB}'
+            | '\u{06CD}'
+            | '\u{06D2}'..='\u{06D3}'
+    )
 }
 
 fn is_mark(c: char) -> bool {
@@ -2232,6 +2272,19 @@ mod tests {
 
     fn order(units: &[&str], rtl: bool) -> String {
         reading_order(units.iter().map(|s| s.to_string()).collect(), rtl)
+    }
+
+    #[test]
+    fn glyph_text_stored_in_drawn_order_is_turned_back() {
+        let unit = |s: &str| logical_unit(s.to_owned());
+        // Logical: a letter and its mark, a lam-alef, Latin, one letter.
+        for s in ["صُ", "اً", "لا", "fi", "ب", "ًٌ"] {
+            assert_eq!(unit(s), s);
+        }
+        // Drawn: the mark first, or alef before lam.
+        assert_eq!(unit("ُص"), "صُ");
+        assert_eq!(unit("ًا"), "اً");
+        assert_eq!(unit("ال"), "لا");
     }
 
     #[test]

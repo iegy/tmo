@@ -386,6 +386,7 @@ fn shape(
         size,
         base,
         language: None,
+        isolates: Vec::new(),
     };
     let para = Paragraph::shape(&fonts, &text, &style)?;
     let lines = para.break_lines(width);

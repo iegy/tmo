@@ -478,6 +478,7 @@ fn run_texts(
         if text.is_empty() {
             continue;
         }
+        let text = extraction_order(text);
         let base = idx
             .iter()
             .copied()
@@ -486,6 +487,24 @@ fn run_texts(
         out[base] = Some(text);
     }
     out
+}
+
+/// The text of a right-to-left cluster, reversed. Readers that ignore
+/// `/ActualText` (poppler, PDFium) rebuild an Arabic line from its glyphs
+/// in visual order and reverse it character by character, including the
+/// characters of one glyph's text; storing them reversed gives the logical
+/// order back. Without it a vowel mark comes out before its letter
+/// (`ُص` for `صُ`), and a ligature's letters swap.
+fn extraction_order(text: String) -> String {
+    use unicode_bidi::BidiClass::{AL, R};
+    let rtl = text
+        .chars()
+        .any(|c| matches!(unicode_bidi::bidi_class(c), R | AL));
+    if rtl && text.chars().nth(1).is_some() {
+        text.chars().rev().collect()
+    } else {
+        text
+    }
 }
 
 /// Block text and cluster starts, shared by all pages.
@@ -1386,4 +1405,21 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     w.obj(catalog, &c);
 
     Ok(w.finish(catalog, info))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn right_to_left_clusters_are_stored_in_drawn_order() {
+        let order = |s: &str| extraction_order(s.to_owned());
+        assert_eq!(order("صُ"), "ُص");
+        assert_eq!(order("اً"), "ًا");
+        assert_eq!(order("لا"), "ال");
+        // Single characters and left-to-right text stay as they are.
+        assert_eq!(order("ب"), "ب");
+        assert_eq!(order("fi"), "fi");
+        assert_eq!(order("é"), "é");
+    }
 }

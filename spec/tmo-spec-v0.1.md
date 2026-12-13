@@ -218,6 +218,12 @@ Text MUST be stored in **logical order** (the order it is typed and read),
 never in visual order. This one rule is what makes Arabic copy and search
 work, which PDF does not guarantee.
 
+A run of spans marked `code` (inline code) is a **directional isolate**
+whose direction is that of its first strong character, as if it were
+wrapped in FSI … PDI (UAX #9). Layout engines and reflowing readers MUST
+treat it so: inside an Arabic sentence, `.tmo` is shown as `.tmo`, not
+`tmo.`. Neighbouring `code` spans form one isolate.
+
 Writers MUST give every `image` block an `alt` text. Readers MAY use `alt`
 for screen readers and for reflow mode.
 
@@ -309,6 +315,14 @@ A reader that prints:
 
 A converter to PDF SHOULD ask PDF readers to print at actual size
 (`/ViewerPreferences << /PrintScaling /None >>`).
+
+A converter to PDF SHOULD keep the logical text of every line (for
+example as `/ActualText`). Many PDF readers ignore it and rebuild a line
+from its glyphs, reversing right-to-left text character by character, the
+characters of one glyph included; so the `ToUnicode` text of a glyph that
+stands for several right-to-left characters (a letter and its marks, a
+ligature) SHOULD be written in reverse, which gives these readers the
+logical order back.
 
 ### 4.4 `FONT`: embedded fonts
 

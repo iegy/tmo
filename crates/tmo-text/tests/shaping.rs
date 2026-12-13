@@ -239,3 +239,41 @@ fn empty_paragraph_still_has_a_line() {
     assert!(lines[0].height() > 0);
     assert!(Paragraph::shape(&fonts, "x", &ParagraphStyle::new(0)).is_err());
 }
+
+#[test]
+#[allow(clippy::single_range_in_vec_init)] // a list of one isolate
+fn isolates_keep_inline_code_in_its_own_order() {
+    let fonts = fonts();
+    let text = "ملف .tmo هنا";
+    let dot = text.find('.').unwrap();
+    let t = dot + 1;
+    let order = |isolates: Vec<std::ops::Range<usize>>| {
+        let style = ParagraphStyle {
+            isolates,
+            ..ParagraphStyle::arabic(1200)
+        };
+        let (_, line) = one_line(&fonts, text, &style);
+        let c = clusters(&line);
+        let pos = |b: usize| c.iter().position(|&x| x == b).unwrap();
+        pos(dot) < pos(t)
+    };
+    // Plain UAX #9: the dot between Arabic and Latin takes the paragraph's
+    // direction and is drawn right of "tmo", so the page reads "tmo.".
+    assert!(!order(Vec::new()));
+    // As an isolate the code reads ".tmo".
+    assert!(order(vec![dot..dot + 4]));
+    // Ranges that are empty, out of bounds or inside a character are ignored.
+    assert!(!order(vec![2..2, 1..3, 0..1000]));
+
+    // The paragraph's own direction comes from outside its isolates.
+    let text = ".tmo ملف";
+    let style = ParagraphStyle {
+        base: BaseDirection::Auto,
+        isolates: vec![0..4],
+        ..ParagraphStyle::new(1200)
+    };
+    let (_, line) = one_line(&fonts, text, &style);
+    let c = clusters(&line);
+    // Right to left: the code comes first, at the right, read left to right.
+    assert!(c.ends_with(&[0, 1, 2, 3]), "{c:?}");
+}

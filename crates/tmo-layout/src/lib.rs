@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tmo_core::model::{
-    Block, Direction, GlyphItem, ImageItem, Item, Layout, Page, Profile, RectItem,
+    Block, Direction, GlyphItem, ImageItem, Item, Layout, Mark, Page, Profile, RectItem, SimpleMark,
 };
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle};
@@ -376,6 +376,7 @@ impl Engine<'_> {
                     _ => base,
                 };
                 let text = block.own_text().unwrap_or_default();
+                let isolates = code_spans(block);
                 flow.space(size * 3 / 4);
                 // Keep the heading with at least two lines of what follows.
                 let keep = 2 * self.body_line_height();
@@ -383,6 +384,7 @@ impl Engine<'_> {
                     flow,
                     Some(id),
                     &text,
+                    &isolates,
                     size,
                     self.color(ctx),
                     area,
@@ -394,10 +396,12 @@ impl Engine<'_> {
             }
             Block::Paragraph { id, .. } => {
                 let text = block.own_text().unwrap_or_default();
+                let isolates = code_spans(block);
                 let first = self.text(
                     flow,
                     Some(id),
                     &text,
+                    &isolates,
                     base,
                     self.color(ctx),
                     area,
@@ -434,6 +438,7 @@ impl Engine<'_> {
         flow: &mut Flow,
         block: Option<&str>,
         text: &str,
+        isolates: &[std::ops::Range<usize>],
         size: i32,
         color: &str,
         area: Area,
@@ -449,6 +454,7 @@ impl Engine<'_> {
                 BaseDirection::Ltr
             },
             language: None,
+            isolates: isolates.to_vec(),
         };
         let para = Paragraph::shape(self.fonts, text, &style)?;
         let mut first = None;
@@ -479,6 +485,7 @@ impl Engine<'_> {
                 BaseDirection::Ltr
             },
             language: None,
+            isolates: Vec::new(),
         };
         let para = Paragraph::shape(self.fonts, text, &style)?;
         let line = para.break_lines(i32::MAX).remove(0);
@@ -584,6 +591,7 @@ impl Engine<'_> {
             flow,
             Some(id),
             text,
+            &[],
             size,
             &self.opts.text_color,
             inner,
@@ -841,4 +849,33 @@ fn translate(item: Item, dx: i32, dy: i32) -> Item {
             Item::Rect(r)
         }
     }
+}
+
+/// Byte ranges of a heading's or paragraph's inline code in its text. Each
+/// is laid out as a directional isolate (spec §4.2), so `.tmo` in an Arabic
+/// sentence reads `.tmo`, not `tmo.`.
+fn code_spans(block: &Block) -> Vec<std::ops::Range<usize>> {
+    let content = match block {
+        Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
+        _ => return Vec::new(),
+    };
+    let code = |s: &tmo_core::model::Span| {
+        s.marks
+            .iter()
+            .any(|m| matches!(m, Mark::Simple(SimpleMark::Code)))
+    };
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut pos = 0;
+    for span in content {
+        let end = pos + span.text.len();
+        if code(span) && end > pos {
+            // Neighbouring code spans form one isolate.
+            match out.last_mut() {
+                Some(last) if last.end == pos => last.end = end,
+                _ => out.push(pos..end),
+            }
+        }
+        pos = end;
+    }
+    out
 }

@@ -30,6 +30,12 @@ pub struct ParagraphStyle {
     pub base: BaseDirection,
     /// BCP 47 language tag, used by fonts for language-specific forms.
     pub language: Option<String>,
+    /// Byte ranges of the text that are directional isolates whose
+    /// direction comes from their first strong character, as if wrapped in
+    /// FSI … PDI (UAX #9): inline code such as `.tmo` keeps its own order
+    /// inside an Arabic sentence. Ranges must be sorted and not overlap;
+    /// others are ignored.
+    pub isolates: Vec<Range<usize>>,
 }
 
 impl ParagraphStyle {
@@ -39,6 +45,7 @@ impl ParagraphStyle {
             size,
             base: BaseDirection::Auto,
             language: None,
+            isolates: Vec::new(),
         }
     }
 
@@ -48,6 +55,7 @@ impl ParagraphStyle {
             size,
             base: BaseDirection::Rtl,
             language: Some("ar".into()),
+            isolates: Vec::new(),
         }
     }
 }
@@ -81,6 +89,7 @@ pub struct Paragraph<'f> {
     text: String,
     size: i32,
     para_level: Level,
+    isolates: Vec<Range<usize>>,
     runs: Vec<Run>,
     /// Prefix sums of advances by byte offset: width(a..b) = adv[b] - adv[a].
     advance_prefix: Vec<i64>,
@@ -158,7 +167,8 @@ impl<'f> Paragraph<'f> {
             BaseDirection::Rtl => Some(Level::rtl()),
             BaseDirection::Auto => None,
         };
-        let bidi = ParagraphBidiInfo::new(text, base_level);
+        let isolates = valid_isolates(text, &style.isolates);
+        let bidi = analyze(text, base_level, &isolates);
         let faces: Vec<_> = fonts.fonts().iter().map(|f| f.face()).collect();
         let language = style
             .language
@@ -255,6 +265,7 @@ impl<'f> Paragraph<'f> {
             text: text.to_owned(),
             size: style.size,
             para_level: bidi.paragraph_level,
+            isolates,
             runs,
             advance_prefix,
             char_index,
@@ -302,7 +313,7 @@ impl<'f> Paragraph<'f> {
     /// line of its own and overflows.
     pub fn break_lines(&self, max_width: i32) -> Vec<Line> {
         let text = &self.text;
-        let bidi = ParagraphBidiInfo::new(text, Some(self.para_level));
+        let bidi = analyze(text, Some(self.para_level), &self.isolates);
         let breaks: Vec<(usize, BreakOpportunity)> = linebreaks(text).collect();
 
         let mut lines = Vec::new();
@@ -427,4 +438,61 @@ impl<'f> Paragraph<'f> {
         }
         runs
     }
+}
+
+/// The isolates that can be used: sorted, not overlapping, on character
+/// boundaries and not empty.
+fn valid_isolates(text: &str, isolates: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for r in isolates {
+        let ok = r.start < r.end
+            && r.end <= text.len()
+            && text.is_char_boundary(r.start)
+            && text.is_char_boundary(r.end)
+            && out.last().is_none_or(|last| last.end <= r.start);
+        if ok {
+            out.push(r.clone());
+        }
+    }
+    out
+}
+
+/// Bidi analysis of `text` in which each of `isolates` is a first-strong
+/// isolate. The levels are computed on a copy of the text with FSI and PDI
+/// around each isolate and mapped back, so offsets into `text` (and with
+/// them clusters and glyphs) do not change.
+fn analyze<'t>(
+    text: &'t str,
+    base: Option<Level>,
+    isolates: &[Range<usize>],
+) -> ParagraphBidiInfo<'t> {
+    let mut info = ParagraphBidiInfo::new(text, base);
+    if isolates.is_empty() {
+        return info;
+    }
+    const FSI: char = '\u{2068}';
+    const PDI: char = '\u{2069}';
+    let mut marked = String::with_capacity(text.len() + isolates.len() * 6);
+    // Offset in `marked` of each byte of `text`.
+    let mut at = Vec::with_capacity(text.len());
+    let mut copy = |marked: &mut String, range: Range<usize>| {
+        for b in range.clone() {
+            at.push(marked.len() + (b - range.start));
+        }
+        marked.push_str(&text[range]);
+    };
+    let mut pos = 0;
+    for r in isolates {
+        copy(&mut marked, pos..r.start);
+        marked.push(FSI);
+        copy(&mut marked, r.clone());
+        marked.push(PDI);
+        pos = r.end;
+    }
+    copy(&mut marked, pos..text.len());
+    let with = ParagraphBidiInfo::new(&marked, base);
+    info.levels = at.iter().map(|&i| with.levels[i]).collect();
+    info.paragraph_level = with.paragraph_level;
+    info.is_pure_ltr = info.levels.iter().all(|l| l.is_ltr()) && with.paragraph_level.is_ltr();
+    info
 }
