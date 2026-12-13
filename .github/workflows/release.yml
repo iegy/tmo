@@ -84,9 +84,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The notes: this version's section of CHANGELOG.md, then the
+          # download instructions.
+          awk -v tag="## $TAG" '$0 == tag {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          { echo; echo "---"; echo; cat .github/release/NOTES.md; } >> notes.md
           cd dist
           sha256sum tmo-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "TMO $TAG" --notes-file ../.github/release/NOTES.md \
+            --title "TMO $TAG" --notes-file ../notes.md \
             tmo-* SHA256SUMS.txt

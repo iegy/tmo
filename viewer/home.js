@@ -29,7 +29,7 @@ function guessPlatform() {
 async function wireDownloads() {
   let release;
   try {
-    const res = await fetch("https://api.github.com/repos/iegy/Mega/releases/latest", {
+    const res = await fetch("https://api.github.com/repos/iegy/tmo/releases/latest", {
       headers: { Accept: "application/vnd.github+json" },
     });
     if (!res.ok) return;

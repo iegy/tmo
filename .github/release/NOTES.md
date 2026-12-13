@@ -13,11 +13,13 @@
 
 ```
 tmo build مستند.md -o مستند.tmo
+tmo build تقرير.docx -o تقرير.tmo
+tmo build تقرير.pdf -o تقرير.tmo
 ```
 
 الخط العربي مدمج في الأداة، فمش محتاج `--font`. والتفاصيل في `README.txt` جوه الملف.
 
-ولو مش عايز تثبّت أي حاجة: اكتب مستندك في المتصفح على [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html).
+ولو مش عايز تثبّت أي حاجة: اكتب مستندك في المتصفح على [iegy.net/tmo/create.html](https://iegy.net/tmo/create.html).
 
 </div>
 

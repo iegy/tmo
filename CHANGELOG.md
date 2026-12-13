@@ -1,0 +1,38 @@
+<!--
+Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Changelog
+
+Each version's section is also its release notes on GitHub.
+
+## v0.2.0
+
+<div dir="rtl">
+
+**الجديد: الاستيراد من أي حاجة عندك.**
+
+- **من Word ‏(.docx):** العناوين والفقرات والقوائم والجداول والحواشي والروابط، والعريض والمائل (والعربي منهم زي Word بالظبط)، والصور بمقاسها.
+- **من PDF:** لو الـ PDF متصدّر من TMO، الملف الأصلي بيرجع زي ما هو. وأي PDF تاني بيتبني من صفحاته: النص العربي بترتيبه الصحيح، والتشكيل، والعناوين والقوائم والجداول والعمودين والصور.
+- **من HTML:** صفحات الويب والصفحات المحفوظة: العناوين والقوائم والجداول والتنسيق والروابط والصور، ومن غير قوائم الموقع وتذييله. والصفحات القديمة بترميز Windows-1256 بتتقري صح.
+- **الصور:** PNG وJPEG وWebP جوه الملف، في الصفحات وفي الـ PDF المُصدَّر بوصفها لقارئات الشاشة.
+- **صفحة الإنشاء:** زرار «استيراد ملف» (Word وPDF وHTML)، وإضافة الصور بالزرار أو السحب أو اللصق. والاستيراد بيحصل جوه المتصفح، والملف مبيترفعش لأي مكان.
+- **الأمان:** الصور بتتقري من فولدر المستند بس، ومفيش أي حاجة بتتنزّل من النت، وحدود ضد الملفات الخبيثة في كل قارئ.
+
+</div>
+
+**New: import from Word, PDF and HTML, and pictures.**
+
+- `tmo build file.docx | file.pdf | page.html -o out.tmo`. A PDF exported
+  from TMO gives back its original file (`--rebuild` reads the pages
+  instead).
+- PNG, JPEG and WebP pictures in documents, the viewer and exported PDFs.
+- The create page imports Word, PDF and HTML files in the browser.
+- Building from source needs Rust 1.85 or newer.
+
+## v0.1.0
+
+First release: the format (spec v0.1), fixed pages with embedded fonts,
+the web viewer and create page, PDF export, Ed25519 signatures and password
+encryption, and the `tmo` tool for Windows, macOS and Linux.

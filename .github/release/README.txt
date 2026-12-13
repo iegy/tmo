@@ -1,14 +1,18 @@
 TMO command-line tool (tmo)
 Copyright (c) 2026 Mohammed Hussein (https://iegy.net). Apache-2.0, see LICENSE and NOTICE.
-https://github.com/iegy/Mega
+https://github.com/iegy/tmo
 
 Put `tmo` (or `tmo.exe` on Windows) somewhere on your PATH, or run it from this folder.
 
-Make a .tmo file from Markdown (an Arabic/Latin font is built in):
+Make a .tmo file from Markdown, Word, PDF or HTML (an Arabic/Latin font is
+built in):
     tmo build document.md -o document.tmo
+    tmo build report.docx -o report.tmo
+    tmo build report.pdf -o report.tmo
+    tmo build page.html -o page.tmo
 
-View it in the browser:      https://iegy.net/Mega/
-Write one in the browser:    https://iegy.net/Mega/create.html
+View it in the browser:      https://iegy.net/tmo/
+Write one in the browser:    https://iegy.net/tmo/create.html
 
 More:
     tmo convert document.tmo -o document.pdf    tagged PDF, same look, real text

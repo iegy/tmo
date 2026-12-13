@@ -6,12 +6,12 @@ resolver = "2"
 members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf", "crates/tmo-sign"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Mohammed Hussein <https://iegy.net>"]
 homepage = "https://iegy.net"
-repository = "https://github.com/iegy/Mega"
+repository = "https://github.com/iegy/tmo"
 rust-version = "1.85"
 
 [workspace.dependencies]
