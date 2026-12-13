@@ -163,6 +163,26 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let own_window = own_console_window();
+    // Files dropped on the program (or "Open with"): convert or check them.
+    if args.len() > 1
+        && args[1..]
+            .iter()
+            .all(|a| !a.to_string_lossy().starts_with('-') && std::path::Path::new(a).is_file())
+    {
+        let code = dropped_files(&args[1..]);
+        if own_window {
+            pause();
+        }
+        return code;
+    }
+    // Double-clicked: a window that would otherwise flash and close.
+    if args.len() == 1 && own_window {
+        println!("{WELCOME}");
+        pause();
+        return ExitCode::SUCCESS;
+    }
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Inspect { file } => inspect(file),
@@ -224,6 +244,111 @@ fn main() -> ExitCode {
 }
 
 type Res = Result<(), Box<dyn std::error::Error>>;
+
+const WELCOME: &str = "\
+TMO - an open, Arabic-first replacement for PDF
+https://iegy.net/tmo/
+
+This is a command-line tool: it has no window of its own.
+
+  * Drop a Word, PDF, HTML or Markdown file on tmo.exe to make a .tmo
+    file next to it.
+  * Drop a .tmo file on tmo.exe to check it and its signatures.
+  * To read, print or write documents, use the viewer in your browser,
+    https://iegy.net/tmo/view.html, and install it as an app from there.
+  * For everything else, open a terminal in this folder (type cmd in the
+    address bar of the folder) and run:  tmo help
+";
+
+/// Whether this process is alone in its console, as when Explorer starts
+/// it by a double-click or a drop. Then the window closes the moment the
+/// program ends, so it waits for Enter first.
+#[cfg(windows)]
+fn own_console_window() -> bool {
+    let mut ids = [0u32; 2];
+    // SAFETY: the buffer is valid for the two entries passed.
+    let n =
+        unsafe { windows_sys::Win32::System::Console::GetConsoleProcessList(ids.as_mut_ptr(), 2) };
+    n == 1
+}
+
+#[cfg(not(windows))]
+fn own_console_window() -> bool {
+    false
+}
+
+fn pause() {
+    use std::io::Write;
+    print!("\nPress Enter to close this window.");
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+/// Converts dropped documents to `.tmo` next to them, and checks dropped
+/// `.tmo` files.
+fn dropped_files(files: &[std::ffi::OsString]) -> ExitCode {
+    let mut failed = false;
+    for f in files {
+        let path = PathBuf::from(f);
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        println!("{}", path.display());
+        let result = match ext.as_str() {
+            "tmo" => check_dropped(&path),
+            "docx" | "pdf" | "html" | "htm" | "md" | "markdown" | "txt" => {
+                let out = free_name(&path.with_extension("tmo"));
+                build(
+                    path.clone(),
+                    out,
+                    Vec::new(),
+                    "a4".into(),
+                    "auto".into(),
+                    None,
+                    None,
+                    false,
+                    false,
+                )
+            }
+            _ => Err("not a file TMO can read (.docx, .pdf, .html, .md or .tmo)".into()),
+        };
+        if let Err(e) = result {
+            println!("  error: {e}");
+            failed = true;
+        }
+        println!();
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn check_dropped(path: &std::path::Path) -> Res {
+    validate(path.to_path_buf())?;
+    let file = TmoFile::open(path)?;
+    if tmo_sign::verify(&file)?.is_empty() {
+        println!("  not signed");
+        Ok(())
+    } else {
+        verify(path.to_path_buf(), None)
+    }
+}
+
+/// `path`, or `name (2).ext`, `name (3).ext`... if it exists already.
+fn free_name(path: &std::path::Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    (2..)
+        .map(|n| path.with_file_name(format!("{stem} ({n}).{ext}")))
+        .find(|p| !p.exists())
+        .unwrap()
+}
 
 /// Noto Naskh Arabic (SIL OFL 1.1, see fonts/OFL.txt): Arabic and Latin.
 const DEFAULT_FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");

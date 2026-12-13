@@ -7,7 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
-## Unreleased
+## v0.3.1
+
+<div dir="rtl">
+
+- **ويندوز:** فتح `tmo.exe` بدبل كليك كان بيفتح نافذة وتقفل على طول. دلوقتي بيشرح إزاي تستخدمه ويستنى لحد ما تدوس Enter. وتقدر تسحب ملف Word أو PDF أو HTML أو Markdown وترميه على `tmo.exe` فيطلع ملف `.tmo` جنبه، أو ترمي ملف `.tmo` فيتأكد منه ومن توقيعاته.
+- **الطباعة:** على الكمبيوتر في Chrome وEdge، زرار الطباعة بيبعت الخطوط الحقيقية للطابعة، والورق بيطلع بنفس حدّة الـ PDF. وفي باقي المتصفحات اتشالت الشفافية اللي كانت بتخلّي الصفحة تتطبع كصورة باهتة.
+- **مكتبات JavaScript وPython**، و**٦٠ ملف لاختبار التوافق** مع المواصفات.
+
+</div>
 
 **Libraries for JavaScript and Python.** `packages/js` (Node.js, browsers
 and bundlers, from the WebAssembly build) and `packages/python` (PyO3)
@@ -17,9 +25,15 @@ sign, lock with a password and import Word, PDF and HTML. Both use the
 same native API in `tmo-wasm`, so they give the same answers as the
 viewer.
 
-**A conformance suite.** `conformance/` holds 58 files with a manifest of
-what a reader must do with each: 16 valid files (fixed and reflow
-documents, mixed page sizes, revisions, signatures, encryption) and 42
+**The tool on Windows.** Double-clicking `tmo.exe` used to flash a window
+that closed at once, so it seemed not to open. It now shows how to use it
+and waits for Enter. Dropping a Word, PDF, HTML or Markdown file on it
+makes a `.tmo` file next to the original; dropping a `.tmo` file checks it
+and its signatures.
+
+**A conformance suite.** `conformance/` holds 60 files with a manifest of
+what a reader must do with each: 17 valid files (fixed and reflow
+documents, mixed page sizes, revisions, signatures, encryption) and 43
 invalid ones (wrong passwords included), each breaking exactly one rule of the specification with
 CRCs otherwise intact. The reference reader, the JavaScript package and
 the Python package pass all of them; `cargo test` checks the reference

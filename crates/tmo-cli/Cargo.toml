@@ -27,3 +27,7 @@ tmo-sign = { workspace = true, features = ["write"] }
 rpassword = "7"
 zeroize = "1"
 clap = { version = "4", features = ["derive"] }
+
+# Telling a double-click in Explorer apart from a command typed in a console.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

@@ -49,6 +49,13 @@
     "description": "Version 0.9: a higher minor version of a supported major version."
   },
   {
+    "file": "valid/version-1.0.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§2.1",
+    "description": "Version 1.0, which has the same layout as 0.1."
+  },
+  {
     "file": "valid/meta-unknown-fields.tmo",
     "expect": "accept",
     "level": "MUST",
@@ -172,7 +179,14 @@
     "expect": "reject",
     "level": "MUST",
     "section": "§2.1",
-    "description": "Version 1.1: a major version the reader does not support."
+    "description": "Version 2.1: a major version the reader does not support."
+  },
+  {
+    "file": "invalid/reserved-header-flags.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.1",
+    "description": "The header sets reserved flag bits."
   },
   {
     "file": "invalid/bad-end-magic.tmo",

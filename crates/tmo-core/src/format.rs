@@ -11,6 +11,10 @@ pub const VERSION_MAJOR: u16 = 0;
 /// Minor version written by this implementation.
 pub const VERSION_MINOR: u16 = 1;
 
+/// Major versions this implementation reads. Version 1.0 has the same
+/// layout as 0.1 (spec v1.0, Appendix B), so readers take both.
+pub const READ_MAJORS: [u16; 2] = [0, 1];
+
 /// Length of the file header.
 pub const HEADER_LEN: usize = 20;
 /// Offset of the header CRC, which covers every header byte before it.

@@ -1659,7 +1659,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tmo-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap",
  "rpassword",
@@ -1670,12 +1670,13 @@ dependencies = [
  "tmo-render",
  "tmo-sign",
  "tmo-text",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
 [[package]]
 name = "tmo-conformance"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "crc32fast",
  "serde",
@@ -1687,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-convert"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64",
  "ego-tree",
@@ -1705,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "crc32fast",
  "ruzstd",
@@ -1717,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-layout"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "subsetter",
  "thiserror",
@@ -1728,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-pdf"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "image-webp",
  "miniz_oxide 0.8.9",
@@ -1744,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-python"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pyo3",
  "serde_json",
@@ -1755,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-render"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1769,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-sign"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1786,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-text"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "rustybuzz",
  "thiserror",
@@ -1796,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "tmo-wasm"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64",
  "getrandom 0.2.17",

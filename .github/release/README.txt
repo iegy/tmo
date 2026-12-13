@@ -2,7 +2,19 @@ TMO command-line tool (tmo)
 Copyright (c) 2026 Mohammed Hussein (https://iegy.net). Apache-2.0, see LICENSE and NOTICE.
 https://github.com/iegy/tmo
 
-Put `tmo` (or `tmo.exe` on Windows) somewhere on your PATH, or run it from this folder.
+tmo is a command-line tool: it has no window of its own. On Windows,
+double-clicking tmo.exe shows how to use it. Without a terminal:
+
+    Drop a Word, PDF, HTML or Markdown file on tmo.exe: a .tmo file
+    appears next to it.
+    Drop a .tmo file on tmo.exe: it checks the file and its signatures.
+
+To read, print and write documents with a window, use the viewer
+(https://iegy.net/tmo/view.html) and install it as an app from there:
+it opens .tmo files with a double-click and works offline.
+
+In a terminal (on Windows, type cmd in the folder's address bar), put
+`tmo` (or `tmo.exe`) somewhere on your PATH, or run it from this folder.
 
 Make a .tmo file from Markdown, Word, PDF or HTML (an Arabic/Latin font is
 built in):

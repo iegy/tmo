@@ -381,6 +381,18 @@ fn generate() -> Suite {
     );
 
     let mut chunks = reflow_chunks();
+    edit_json(&mut chunks, "MANI", |m| m["version"] = json!("1.0"));
+    let mut raw = Raw::new(chunks);
+    raw.major = 1;
+    raw.minor = 0;
+    s.accept(
+        "version-1.0",
+        "§2.1",
+        "Version 1.0, which has the same layout as 0.1.",
+        raw.bytes(),
+    );
+
+    let mut chunks = reflow_chunks();
     chunks.push(json_chunk(
         "meta",
         &json!({"title": "عنوان", "authors": ["كاتب"], "x-custom": {"kept": true}}),
@@ -542,11 +554,20 @@ fn generate() -> Suite {
     );
 
     let mut raw = reflow();
-    raw.major = 1;
+    raw.major = 2;
     s.reject(
         "unsupported-major-version",
         "§2.1",
-        "Version 1.1: a major version the reader does not support.",
+        "Version 2.1: a major version the reader does not support.",
+        raw.bytes(),
+    );
+
+    let mut raw = reflow();
+    raw.flags = 1;
+    s.reject(
+        "reserved-header-flags",
+        "§2.1",
+        "The header sets reserved flag bits.",
         raw.bytes(),
     );
 

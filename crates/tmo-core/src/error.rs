@@ -10,6 +10,8 @@ pub enum Error {
     BadMagic,
     #[error("unsupported TMO version {major}.{minor}")]
     UnsupportedVersion { major: u16, minor: u16 },
+    #[error("bad header: {0}")]
+    BadHeader(&'static str),
     #[error("file is truncated")]
     Truncated,
     #[error("bad trailer: {0}")]

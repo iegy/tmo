@@ -80,8 +80,11 @@ impl TmoFile {
         }
         let major = u16::from_le_bytes([data[8], data[9]]);
         let minor = u16::from_le_bytes([data[10], data[11]]);
-        if major != VERSION_MAJOR {
+        if !READ_MAJORS.contains(&major) {
             return Err(Error::UnsupportedVersion { major, minor });
+        }
+        if read_u32(&data, 12) != 0 {
+            return Err(Error::BadHeader("reserved header flags are set"));
         }
 
         let t = &data[data.len() - TRAILER_LEN..];
