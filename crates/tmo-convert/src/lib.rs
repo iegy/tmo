@@ -35,7 +35,7 @@ pub mod markdown {
         }
         b.flush_inline();
         let content = match b.stack.pop() {
-            Some(Frame::Blocks(blocks)) => Content { blocks },
+            Some(Frame::Blocks(blocks)) => Content { page: None, blocks },
             _ => Content::default(),
         };
         (content, b.image_srcs)
@@ -116,11 +116,16 @@ pub mod markdown {
             let id = self.id();
             let block = match pending {
                 Some(Pending::Heading(level)) => Block::Heading {
+                    style: Default::default(),
                     id,
                     level,
                     content: spans,
                 },
-                _ => Block::Paragraph { id, content: spans },
+                _ => Block::Paragraph {
+                    style: Default::default(),
+                    id,
+                    content: spans,
+                },
             };
             self.push_block(block);
         }
@@ -220,6 +225,8 @@ pub mod markdown {
                     self.image_srcs
                         .push((id.clone(), std::mem::take(&mut self.image_src)));
                     self.push_block(Block::Image {
+                        caption: Vec::new(),
+                        style: Default::default(),
                         id,
                         image: 0,
                         alt,
@@ -231,14 +238,23 @@ pub mod markdown {
                     if let Some((text, lang)) = self.code.take() {
                         let id = self.id();
                         let text = text.strip_suffix('\n').unwrap_or(&text).to_string();
-                        self.push_block(Block::Code { id, text, lang });
+                        self.push_block(Block::Code {
+                            style: Default::default(),
+                            id,
+                            text,
+                            lang,
+                        });
                     }
                 }
                 TagEnd::BlockQuote(_) => {
                     self.flush_inline();
                     if let Some(Frame::Blocks(blocks)) = self.stack.pop() {
                         let id = self.id();
-                        self.push_block(Block::Quote { id, blocks });
+                        self.push_block(Block::Quote {
+                            style: Default::default(),
+                            id,
+                            blocks,
+                        });
                     }
                 }
                 TagEnd::Item => {
@@ -252,7 +268,12 @@ pub mod markdown {
                 TagEnd::List(_) => {
                     if let Some(Frame::List { ordered, items }) = self.stack.pop() {
                         let id = self.id();
-                        self.push_block(Block::List { id, ordered, items });
+                        self.push_block(Block::List {
+                            style: Default::default(),
+                            id,
+                            ordered,
+                            items,
+                        });
                     }
                 }
                 TagEnd::TableCell => {
@@ -273,7 +294,14 @@ pub mod markdown {
                 TagEnd::Table => {
                     if let Some(Frame::Table { rows }) = self.stack.pop() {
                         let id = self.id();
-                        self.push_block(Block::Table { id, rows });
+                        self.push_block(Block::Table {
+                            border: None,
+                            header_rows: 0,
+                            style: Default::default(),
+                            widths: None,
+                            id,
+                            rows: tmo_core::model::Cell::rows(rows),
+                        });
                     }
                 }
                 _ => {}
@@ -386,7 +414,10 @@ pub(crate) fn attach_images(
                     }
                 }
                 Block::List { items, .. } => items.iter_mut().for_each(|i| walk(i, ids)),
-                Block::Table { rows, .. } => rows.iter_mut().flatten().for_each(|c| walk(c, ids)),
+                Block::Table { rows, .. } => rows
+                    .iter_mut()
+                    .flatten()
+                    .for_each(|c| walk(&mut c.blocks, ids)),
                 Block::Quote { blocks, .. } => walk(blocks, ids),
                 _ => {}
             }

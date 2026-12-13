@@ -364,13 +364,13 @@ fn tables_with_merged_cells_nested_tables_quotes_and_code() {
         3,
         "a cell spanning two columns is followed by an empty cell"
     );
-    assert!(rows[0][1].is_empty());
-    assert_eq!(texts(&rows[0][2]), ["ج"]);
-    let Block::Table { rows: inner, .. } = &rows[1][1][0] else {
+    assert!(rows[0][1].blocks.is_empty());
+    assert_eq!(texts(&rows[0][2].blocks), ["ج"]);
+    let Block::Table { rows: inner, .. } = &rows[1][1].blocks[0] else {
         panic!("{:?}", rows[1])
     };
-    assert_eq!(texts(&inner[0][0]), ["داخلي"]);
-    assert!(rows[1][2].is_empty());
+    assert_eq!(texts(&inner[0][0].blocks), ["داخلي"]);
+    assert!(rows[1][2].blocks.is_empty());
     let Block::Quote { blocks, .. } = &c.blocks[1] else {
         panic!()
     };

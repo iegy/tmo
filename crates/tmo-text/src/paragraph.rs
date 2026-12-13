@@ -36,6 +36,24 @@ pub struct ParagraphStyle {
     /// inside an Arabic sentence. Ranges must be sorted and not overlap;
     /// others are ignored.
     pub isolates: Vec<Range<usize>>,
+    /// Byte ranges set differently from the rest of the paragraph: another
+    /// size, raised or lowered, or another font first. Ranges must be
+    /// sorted and not overlap; others are ignored. Glyphs keep the index of
+    /// their range (1 for the first range, 0 for the rest of the text) in
+    /// [`PositionedGlyph::style`], so callers can draw each range in its own
+    /// color.
+    pub spans: Vec<(Range<usize>, SpanStyle)>,
+}
+
+/// How a range of a paragraph is set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpanStyle {
+    /// Font size in tu; 0 for the paragraph's size.
+    pub size: i32,
+    /// Distance in tu the glyphs are raised (positive) or lowered.
+    pub rise: i32,
+    /// Font stack index to try before the others.
+    pub font: Option<usize>,
 }
 
 impl ParagraphStyle {
@@ -46,6 +64,7 @@ impl ParagraphStyle {
             base: BaseDirection::Auto,
             language: None,
             isolates: Vec::new(),
+            spans: Vec::new(),
         }
     }
 
@@ -56,6 +75,7 @@ impl ParagraphStyle {
             base: BaseDirection::Rtl,
             language: Some("ar".into()),
             isolates: Vec::new(),
+            spans: Vec::new(),
         }
     }
 }
@@ -72,12 +92,14 @@ struct ShapedGlyph {
     y_offset: i32,
 }
 
-/// A stretch of text with one bidi level and one font, shaped together.
+/// A stretch of text with one bidi level, font and style, shaped together.
 #[derive(Clone, Debug)]
 struct Run {
     range: Range<usize>,
     level: Level,
     font: usize,
+    /// Index into the paragraph's styles (0 = the paragraph's own).
+    style: usize,
     /// In the shaper's output order, which is visual order for this run.
     glyphs: Vec<ShapedGlyph>,
 }
@@ -87,7 +109,8 @@ struct Run {
 pub struct Paragraph<'f> {
     fonts: &'f FontStack,
     text: String,
-    size: i32,
+    /// Index 0 is the paragraph's own style; then one per span.
+    styles: Vec<SpanStyle>,
     para_level: Level,
     isolates: Vec<Range<usize>>,
     runs: Vec<Run>,
@@ -113,6 +136,10 @@ pub struct PositionedGlyph {
     /// comes from.
     pub cluster: usize,
     pub rtl: bool,
+    /// Font size in tu.
+    pub size: i32,
+    /// 0 for the paragraph's own style, n for its n-th span.
+    pub style: usize,
 }
 
 /// One line of a broken paragraph.
@@ -143,6 +170,10 @@ impl Line {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlyphRun {
     pub font: usize,
+    /// Font size in tu.
+    pub size: i32,
+    /// 0 for the paragraph's own style, n for its n-th span.
+    pub style: usize,
     /// Position of the run in tu from the line's left edge.
     pub x: i32,
     /// `(glyph_id, x, y)`, with x relative to the run and y from the baseline.
@@ -168,6 +199,29 @@ impl<'f> Paragraph<'f> {
             BaseDirection::Auto => None,
         };
         let isolates = valid_isolates(text, &style.isolates);
+        let spans = valid_isolates(
+            text,
+            &style
+                .spans
+                .iter()
+                .map(|(r, _)| r.clone())
+                .collect::<Vec<_>>(),
+        );
+        let mut styles = vec![SpanStyle {
+            size: style.size,
+            rise: 0,
+            font: None,
+        }];
+        // Style index of each byte.
+        let mut byte_style = vec![0usize; text.len() + 1];
+        for (range, s) in &style.spans {
+            if !spans.contains(range) {
+                continue;
+            }
+            let size = if s.size > 0 { s.size } else { style.size };
+            styles.push(SpanStyle { size, ..*s });
+            byte_style[range.clone()].fill(styles.len() - 1);
+        }
         let bidi = analyze(text, base_level, &isolates);
         let faces: Vec<_> = fonts.fonts().iter().map(|f| f.face()).collect();
         let language = style
@@ -181,9 +235,15 @@ impl<'f> Paragraph<'f> {
         let mut char_fonts = Vec::with_capacity(text.len());
         let mut prev: Option<usize> = None;
         for (i, c) in text.char_indices() {
-            let covers = |f: usize| faces[f].glyph_index(c).is_some();
-            let font = match prev {
-                Some(p) if covers(p) => p,
+            let covers = |f: usize| {
+                faces
+                    .get(f)
+                    .is_some_and(|face| face.glyph_index(c).is_some())
+            };
+            let wanted = styles[byte_style[i]].font.filter(|&f| covers(f));
+            let font = match (wanted, prev) {
+                (Some(f), _) => f,
+                (None, Some(p)) if covers(p) && styles[byte_style[i]].font.is_none() => p,
                 _ => match (0..faces.len()).find(|&f| covers(f)) {
                     Some(f) => f,
                     None => {
@@ -203,12 +263,14 @@ impl<'f> Paragraph<'f> {
         for (idx, &(i, font)) in char_fonts.iter().enumerate() {
             let level = bidi.levels[i];
             let end = char_fonts.get(idx + 1).map_or(text.len(), |&(j, _)| j);
+            let st = byte_style[i];
             match runs.last_mut() {
-                Some(r) if r.level == level && r.font == font => r.range.end = end,
+                Some(r) if r.level == level && r.font == font && r.style == st => r.range.end = end,
                 _ => runs.push(Run {
                     range: i..end,
                     level,
                     font,
+                    style: st,
                     glyphs: Vec::new(),
                 }),
             }
@@ -220,6 +282,16 @@ impl<'f> Paragraph<'f> {
             let upem = font.units_per_em();
             let mut buffer = UnicodeBuffer::new();
             buffer.push_str(&text[run.range.clone()]);
+            // The letters around the run, so Arabic letters join across a
+            // change of size or font.
+            let before: String = {
+                let mut v: Vec<char> = text[..run.range.start].chars().rev().take(4).collect();
+                v.reverse();
+                v.into_iter().collect()
+            };
+            let after: String = text[run.range.end..].chars().take(4).collect();
+            buffer.set_pre_context(&before);
+            buffer.set_post_context(&after);
             buffer.set_direction(if run.level.is_rtl() {
                 Direction::RightToLeft
             } else {
@@ -230,6 +302,8 @@ impl<'f> Paragraph<'f> {
             }
             buffer.guess_segment_properties();
             let out = rustybuzz::shape(&faces[run.font], &[], buffer);
+            let size = styles[run.style].size;
+            let rise = styles[run.style].rise;
             run.glyphs = out
                 .glyph_infos()
                 .iter()
@@ -237,9 +311,9 @@ impl<'f> Paragraph<'f> {
                 .map(|(info, pos)| ShapedGlyph {
                     id: info.glyph_id as u16,
                     cluster: run.range.start + info.cluster as usize,
-                    advance: scale(pos.x_advance, style.size, upem),
-                    x_offset: scale(pos.x_offset, style.size, upem),
-                    y_offset: scale(pos.y_offset, style.size, upem),
+                    advance: scale(pos.x_advance, size, upem),
+                    x_offset: scale(pos.x_offset, size, upem),
+                    y_offset: scale(pos.y_offset, size, upem) + rise,
                 })
                 .collect();
         }
@@ -263,7 +337,7 @@ impl<'f> Paragraph<'f> {
         Ok(Paragraph {
             fonts,
             text: text.to_owned(),
-            size: style.size,
+            styles,
             para_level: bidi.paragraph_level,
             isolates,
             runs,
@@ -292,6 +366,14 @@ impl<'f> Paragraph<'f> {
         &self.missing
     }
 
+    /// The style of the run that holds byte `at` (0 when none does).
+    fn style_at(&self, at: usize) -> usize {
+        self.runs
+            .iter()
+            .find(|r| r.range.contains(&at))
+            .map_or(0, |r| r.style)
+    }
+
     /// Character index (Unicode scalar values) of a byte offset.
     pub fn char_index(&self, byte: usize) -> usize {
         self.char_index[byte] as usize
@@ -312,6 +394,12 @@ impl<'f> Paragraph<'f> {
     /// UAX #14 break opportunities. A word wider than a whole line gets a
     /// line of its own and overflows.
     pub fn break_lines(&self, max_width: i32) -> Vec<Line> {
+        self.break_lines_indented(max_width, max_width)
+    }
+
+    /// Like [`Paragraph::break_lines`], with another width for the first
+    /// line (for a first-line or hanging indent).
+    pub fn break_lines_indented(&self, first_width: i32, max_width: i32) -> Vec<Line> {
         let text = &self.text;
         let bidi = analyze(text, Some(self.para_level), &self.isolates);
         let breaks: Vec<(usize, BreakOpportunity)> = linebreaks(text).collect();
@@ -322,7 +410,12 @@ impl<'f> Paragraph<'f> {
         let mut i = 0;
         while i < breaks.len() {
             let (pos, opportunity) = breaks[i];
-            let fits = self.width(start..self.trim_end(start..pos)) <= max_width;
+            let width = if lines.is_empty() {
+                first_width
+            } else {
+                max_width
+            };
+            let fits = self.width(start..self.trim_end(start..pos)) <= width;
             if fits || last_fit.is_none() {
                 if opportunity == BreakOpportunity::Mandatory || !fits {
                     if pos > start || lines.is_empty() {
@@ -349,7 +442,7 @@ impl<'f> Paragraph<'f> {
     fn make_line(&self, bidi: &ParagraphBidiInfo, range: Range<usize>) -> Line {
         let content = range.start..self.trim_end(range.clone());
         let mut glyphs = Vec::new();
-        let mut used_fonts = Vec::new();
+        let mut used_fonts: Vec<(usize, i32)> = Vec::new();
         let mut pen = 0i32;
 
         if !content.is_empty() {
@@ -372,8 +465,9 @@ impl<'f> Paragraph<'f> {
                     Box::new(pieces.iter())
                 };
                 for run in ordered {
-                    if !used_fonts.contains(&run.font) {
-                        used_fonts.push(run.font);
+                    let size = self.styles[run.style].size;
+                    if !used_fonts.contains(&(run.font, size)) {
+                        used_fonts.push((run.font, size));
                     }
                     for g in run.glyphs.iter().filter(|g| (lo..hi).contains(&g.cluster)) {
                         glyphs.push(PositionedGlyph {
@@ -384,6 +478,8 @@ impl<'f> Paragraph<'f> {
                             advance: g.advance,
                             cluster: g.cluster,
                             rtl: run.level.is_rtl(),
+                            size,
+                            style: run.style,
                         });
                         pen += g.advance;
                     }
@@ -391,13 +487,14 @@ impl<'f> Paragraph<'f> {
             }
         }
         if used_fonts.is_empty() {
-            used_fonts.push(0);
+            let st = self.styles[self.style_at(range.start)];
+            used_fonts.push((0, st.size));
         }
 
         let metric = |f: fn(&crate::Font, i32) -> i32| {
             used_fonts
                 .iter()
-                .map(|&i| f(self.fonts.get(i), self.size))
+                .map(|&(i, size)| f(self.fonts.get(i), size))
                 .max()
                 .unwrap_or(0)
         };
@@ -418,10 +515,14 @@ impl<'f> Paragraph<'f> {
         let mut runs: Vec<GlyphRun> = Vec::new();
         let mut prev_cluster = None;
         for g in &line.glyphs {
-            let new_run = runs.last().is_none_or(|r| r.font != g.font);
+            let new_run = runs
+                .last()
+                .is_none_or(|r| r.font != g.font || r.style != g.style);
             if new_run {
                 runs.push(GlyphRun {
                     font: g.font,
+                    size: g.size,
+                    style: g.style,
                     x: g.x,
                     glyphs: Vec::new(),
                     clusters: Vec::new(),

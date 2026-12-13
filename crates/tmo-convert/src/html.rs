@@ -237,7 +237,10 @@ fn drop_blank_pictures(blocks: &mut Vec<Block>) {
     for b in blocks {
         match b {
             Block::List { items, .. } => items.iter_mut().for_each(drop_blank_pictures),
-            Block::Table { rows, .. } => rows.iter_mut().flatten().for_each(drop_blank_pictures),
+            Block::Table { rows, .. } => rows
+                .iter_mut()
+                .flatten()
+                .for_each(|c| drop_blank_pictures(&mut c.blocks)),
             Block::Quote { blocks, .. } => drop_blank_pictures(blocks),
             _ => {}
         }
@@ -333,7 +336,7 @@ fn read(html: &str) -> Result<Page> {
         conv.children(inner, &mut blocks, 0);
         conv.flush(&mut blocks);
     }
-    let content = Content { blocks };
+    let content = Content { page: None, blocks };
     // "Title - Site" in <title> when the page's heading says "Title".
     if let (Some(title), Some(Block::Heading { level: 1, .. })) =
         (&meta.title, content.blocks.first())
@@ -822,7 +825,11 @@ impl Conv {
         let spans = tidy(std::mem::take(&mut self.spans));
         if !spans.is_empty() {
             let id = self.id();
-            out.push(Block::Paragraph { id, content: spans });
+            out.push(Block::Paragraph {
+                style: Default::default(),
+                id,
+                content: spans,
+            });
         }
     }
 
@@ -863,7 +870,7 @@ impl Conv {
         if style.break_before {
             self.flush(out);
             let id = self.id();
-            out.push(Block::PageBreak { id });
+            out.push(Block::PageBreak { page: None, id });
         }
         let pushed = self.open_marks(name, el, &style);
         self.element(node, name, el, out, depth);
@@ -871,7 +878,7 @@ impl Conv {
         if style.break_after {
             self.flush(out);
             let id = self.id();
-            out.push(Block::PageBreak { id });
+            out.push(Block::PageBreak { page: None, id });
         }
     }
 
@@ -949,7 +956,12 @@ impl Conv {
                 let content = tidy(spans);
                 if !content.is_empty() {
                     let id = self.id();
-                    out.push(Block::Heading { id, level, content });
+                    out.push(Block::Heading {
+                        style: Default::default(),
+                        id,
+                        level,
+                        content,
+                    });
                 }
                 out.extend(rest);
             }
@@ -959,6 +971,7 @@ impl Conv {
                 if !items.is_empty() {
                     let id = self.id();
                     out.push(Block::List {
+                        style: Default::default(),
                         id,
                         ordered: name == "ol",
                         items,
@@ -974,7 +987,11 @@ impl Conv {
                 let blocks = self.container(node, depth);
                 if !blocks.is_empty() {
                     let id = self.id();
-                    out.push(Block::Quote { id, blocks });
+                    out.push(Block::Quote {
+                        style: Default::default(),
+                        id,
+                        blocks,
+                    });
                 }
             }
             "pre" | "listing" | "xmp" | "plaintext" => {
@@ -993,7 +1010,12 @@ impl Conv {
                             .and_then(code_language)
                     });
                     let id = self.id();
-                    out.push(Block::Code { id, text, lang });
+                    out.push(Block::Code {
+                        style: Default::default(),
+                        id,
+                        text,
+                        lang,
+                    });
                 }
             }
             "figure" => {
@@ -1073,6 +1095,8 @@ impl Conv {
             self.images.push((id.clone(), local_address(src)));
         }
         out.push(Block::Image {
+            caption: Vec::new(),
+            style: Default::default(),
             id,
             image: 0,
             alt,
@@ -1217,7 +1241,14 @@ impl Conv {
             return;
         }
         let id = self.id();
-        out.push(Block::Table { id, rows });
+        out.push(Block::Table {
+            border: None,
+            header_rows: 0,
+            style: Default::default(),
+            widths: None,
+            id,
+            rows: tmo_core::model::Cell::rows(rows),
+        });
     }
 
     /// The text of a `<pre>`, with `<br>` as line breaks.

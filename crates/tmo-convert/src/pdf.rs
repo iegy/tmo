@@ -169,6 +169,7 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images, V
     let mut store = PictureStore::default();
     let rows = rows(&collector.pages, &pictures, &mut store);
     let content = Content {
+        page: None,
         blocks: blocks(rows, &collector.pages),
     };
     if content.blocks.is_empty() {
@@ -2144,6 +2145,7 @@ impl Ids {
 
 fn para(ids: &mut Ids, text: String) -> Block {
     Block::Paragraph {
+        style: Default::default(),
         id: ids.next("p"),
         content: vec![Span::plain(text)],
     }
@@ -2210,6 +2212,7 @@ fn list_blocks(ids: &mut Ids, items: &[ListItem], level: usize) -> Vec<Block> {
             continue;
         }
         out.push(Block::List {
+            style: Default::default(),
             id: ids.next("l"),
             ordered,
             items: entries,
@@ -2326,6 +2329,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
         match std::mem::replace(open, Open::None) {
             Open::None => {}
             Open::Heading { level, text, .. } => out.push(Block::Heading {
+                style: Default::default(),
                 id: ids.next("h"),
                 level,
                 content: vec![Span::plain(text)],
@@ -2365,6 +2369,8 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             RowKind::Picture { image, width } => {
                 close(&mut open, &mut out, &mut ids);
                 out.push(Block::Image {
+                    caption: Vec::new(),
+                    style: Default::default(),
                     id: ids.next("i"),
                     image,
                     alt: String::new(),
@@ -2376,9 +2382,18 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 close(&mut open, &mut out, &mut ids);
                 let rows = rows
                     .into_iter()
-                    .map(|cells| cells.into_iter().map(|c| vec![para(&mut ids, c)]).collect())
+                    .map(|cells| {
+                        cells
+                            .into_iter()
+                            .map(|c| tmo_core::model::Cell::new(vec![para(&mut ids, c)]))
+                            .collect()
+                    })
                     .collect();
                 out.push(Block::Table {
+                    border: None,
+                    header_rows: 0,
+                    style: Default::default(),
+                    widths: None,
                     id: ids.next("t"),
                     rows,
                 });

@@ -14,7 +14,9 @@ fn fixed() -> Document {
     let doc = Document::new(
         Manifest::new("ar", Direction::Rtl),
         Content {
+            page: None,
             blocks: vec![Block::Paragraph {
+                style: Default::default(),
                 id: "p".into(),
                 content: vec![Span::plain("مرحبا")],
             }],
@@ -68,17 +70,21 @@ fn long_doc() -> Document {
     let doc = Document::new(
         Manifest::new("ar", Direction::Rtl),
         Content {
+            page: None,
             blocks: vec![
                 Block::Heading {
+                    style: Default::default(),
                     id: "h".into(),
                     level: 1,
                     content: vec![Span::plain("عنوان")],
                 },
                 Block::Paragraph {
+                    style: Default::default(),
                     id: "p".into(),
                     content: vec![Span::plain(para)],
                 },
                 Block::Code {
+                    style: Default::default(),
                     id: "c".into(),
                     text: "fn main() {\n    println!(\"hi\");\n}".into(),
                     lang: None,
@@ -160,7 +166,10 @@ fn images_are_drawn_with_their_description() {
     let mut doc = Document::new(
         Manifest::new("ar", Direction::Rtl),
         Content {
+            page: None,
             blocks: vec![Block::Image {
+                caption: Vec::new(),
+                style: Default::default(),
                 id: "i".into(),
                 image: 1,
                 alt: "شعار \"TMO\" <الرسمي>".into(),

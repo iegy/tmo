@@ -14,6 +14,7 @@ fn fonts() -> FontStack {
 
 fn para(id: &str, text: &str) -> Block {
     Block::Paragraph {
+        style: Default::default(),
         id: id.into(),
         content: vec![Span::plain(text)],
     }
@@ -21,7 +22,7 @@ fn para(id: &str, text: &str) -> Block {
 
 fn doc(dir: Direction, blocks: Vec<Block>) -> Document {
     let lang = if dir == Direction::Rtl { "ar" } else { "en" };
-    Document::new(Manifest::new(lang, dir), Content { blocks })
+    Document::new(Manifest::new(lang, dir), Content { page: None, blocks })
 }
 
 fn glyph_items(doc: &Document) -> Vec<(usize, &GlyphItem)> {
@@ -46,6 +47,7 @@ fn produces_a_valid_fixed_document_that_round_trips() {
         Direction::Rtl,
         vec![
             Block::Heading {
+                style: Default::default(),
                 id: "h".into(),
                 level: 1,
                 content: vec![Span::plain("عنوان المستند")],
@@ -114,11 +116,13 @@ fn every_text_block_is_laid_out_with_valid_clusters() {
         vec![
             para("a", "الفقرة الأولى"),
             Block::List {
+                style: Default::default(),
                 id: "l".into(),
                 ordered: false,
                 items: vec![vec![para("i1", "بند أول")], vec![para("i2", "بند ثان")]],
             },
             Block::Code {
+                style: Default::default(),
                 id: "c".into(),
                 text: "let x = 1;\nprint(x)".into(),
                 lang: None,
@@ -198,7 +202,10 @@ fn page_break_starts_a_new_page() {
         Direction::Ltr,
         vec![
             para("a", "one"),
-            Block::PageBreak { id: "br".into() },
+            Block::PageBreak {
+                page: None,
+                id: "br".into(),
+            },
             para("b", "two"),
         ],
     );
@@ -217,10 +224,14 @@ fn page_break_starts_a_new_page() {
 
 #[test]
 fn rtl_tables_put_the_first_column_on_the_right() {
-    let cell = |id: &str, t: &str| vec![para(id, t)];
+    let cell = |id: &str, t: &str| Cell::new(vec![para(id, t)]);
     let src = doc(
         Direction::Rtl,
         vec![Block::Table {
+            border: None,
+            header_rows: 0,
+            style: Default::default(),
+            widths: None,
             id: "t".into(),
             rows: vec![vec![cell("c1", "أول"), cell("c2", "ثان")]],
         }],
@@ -262,6 +273,8 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
 
 fn image(id: &str, image: u32, width: Option<i32>) -> Block {
     Block::Image {
+        caption: Vec::new(),
+        style: Default::default(),
         id: id.into(),
         image,
         alt: "وصف".into(),
@@ -350,4 +363,536 @@ fn named_papers_and_landscape() {
     }
     assert!(LayoutOptions::paper("a6").is_none());
     assert!(LayoutOptions::paper("landscape").is_none());
+}
+
+fn styled(id: &str, spans: Vec<Span>, style: BlockStyle) -> Block {
+    Block::Paragraph {
+        id: id.into(),
+        content: spans,
+        style,
+    }
+}
+
+fn span(text: &str, marks: Vec<Mark>) -> Span {
+    Span {
+        text: text.into(),
+        marks,
+    }
+}
+
+fn rects(doc: &Document, page: usize) -> Vec<&RectItem> {
+    doc.layout.as_ref().unwrap().pages[page]
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Rect(r) => Some(r),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn spans_keep_their_color_size_and_weight_and_words_still_join() {
+    let src = doc(
+        Direction::Rtl,
+        vec![styled(
+            "p",
+            vec![
+                span("كلمة ", vec![]),
+                span(
+                    "حمراء",
+                    vec![Mark::Color {
+                        color: "#C62828".into(),
+                    }],
+                ),
+                span(" و", vec![]),
+                span("كبيرة", vec![Mark::Size { size: 2400 }]),
+                span(" و", vec![]),
+                span(
+                    "عريضة",
+                    vec![
+                        Mark::Simple(SimpleMark::Bold),
+                        Mark::Simple(SimpleMark::Italic),
+                    ],
+                ),
+                span(
+                    " وتحتها خط",
+                    vec![
+                        Mark::Simple(SimpleMark::Underline),
+                        Mark::Highlight {
+                            highlight: "#FFF59D".into(),
+                        },
+                    ],
+                ),
+            ],
+            BlockStyle::default(),
+        )],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let items = glyph_items(&fixed);
+    assert!(items.iter().any(|(_, g)| g.color == "#C62828"));
+    assert!(items.iter().any(|(_, g)| g.size == 2400));
+    let bold = items.iter().find(|(_, g)| g.bold > 0).unwrap().1;
+    assert_eq!(bold.slant, 200);
+    // Highlight behind the text, underline in the text color.
+    let rs = rects(&fixed, 0);
+    assert!(rs.iter().any(|r| r.fill == "#FFF59D"));
+    assert!(rs.iter().any(|r| r.fill == LayoutOptions::a4().text_color));
+    // The big word sets the line: the second line would start lower.
+    let size12 = items.iter().find(|(_, g)| g.size == 1200).unwrap().1;
+    assert_eq!(
+        size12.y,
+        items.iter().find(|(_, g)| g.size == 2400).unwrap().1.y
+    );
+}
+
+#[test]
+fn alignment_and_indents_move_lines() {
+    let long = "سطر طويل من الكلمات العربية ".repeat(12);
+    let make = |align| {
+        styled(
+            "p",
+            vec![Span::plain(&long)],
+            BlockStyle {
+                align: Some(align),
+                ..Default::default()
+            },
+        )
+    };
+    let opts = LayoutOptions::a4();
+    let right = opts.page_width - opts.margin;
+    let edges = |align| {
+        let fixed = typeset(&doc(Direction::Rtl, vec![make(align)]), &fonts(), &opts).unwrap();
+        let mut items = glyph_items(&fixed);
+        items.retain(|(_, g)| g.block.is_some());
+        // The last line is short, so it shows the alignment.
+        let last_y = items.last().unwrap().1.y;
+        let line: Vec<_> = items.iter().filter(|(_, g)| g.y == last_y).collect();
+        let lo = line.iter().map(|(_, g)| g.x).min().unwrap();
+        let hi = line
+            .iter()
+            .map(|(_, g)| g.x + g.glyphs.last().unwrap().1)
+            .max()
+            .unwrap();
+        (lo, hi, items.last().unwrap().1.x)
+    };
+    let (start_lo, start_hi, _) = edges(Align::Start);
+    let (end_lo, _, _) = edges(Align::End);
+    let (centre_lo, _, _) = edges(Align::Center);
+    let (just_lo, just_hi, _) = edges(Align::Justify);
+    assert!(
+        right - start_hi < 1200,
+        "Arabic starts on the right: {start_hi} {right}"
+    );
+    assert!(end_lo - opts.margin < 200, "end is the left side");
+    assert!(centre_lo > end_lo && centre_lo < start_lo);
+    // The last line of a justified paragraph is set like the start.
+    assert_eq!((just_lo, just_hi), (start_lo, start_hi));
+
+    let indented = styled(
+        "p",
+        vec![Span::plain(&long)],
+        BlockStyle {
+            indent_start: Some(3000),
+            first_line: Some(2000),
+            ..Default::default()
+        },
+    );
+    let fixed = typeset(&doc(Direction::Rtl, vec![indented]), &fonts(), &opts).unwrap();
+    let items = glyph_items(&fixed);
+    let right_edge = |y: i32| {
+        items
+            .iter()
+            .filter(|(_, g)| g.y == y)
+            .map(|(_, g)| g.x + g.glyphs.iter().map(|gl| gl.1).max().unwrap())
+            .max()
+            .unwrap()
+    };
+    let first = right_edge(items[0].1.y);
+    let second = right_edge(items.iter().find(|(_, g)| g.y > items[0].1.y).unwrap().1.y);
+    assert!(first < right - 5000 && first > right - 6400, "{first}");
+    assert!(second < right - 3000 && second > right - 4400, "{second}");
+}
+
+#[test]
+fn backgrounds_spacing_and_line_height() {
+    let shaded = styled(
+        "a",
+        vec![Span::plain("فقرة مظللة")],
+        BlockStyle {
+            background: Some("#E3F2FD".into()),
+            space_after: Some(4000),
+            line_height: Some(200),
+            ..Default::default()
+        },
+    );
+    let fixed = typeset(
+        &doc(Direction::Rtl, vec![shaded, para("b", "بعدها")]),
+        &fonts(),
+        &LayoutOptions::a4(),
+    )
+    .unwrap();
+    let shade = rects(&fixed, 0)
+        .into_iter()
+        .find(|r| r.fill == "#E3F2FD")
+        .unwrap()
+        .clone();
+    let items = glyph_items(&fixed);
+    let a = items
+        .iter()
+        .find(|(_, g)| g.block.as_deref() == Some("a"))
+        .unwrap()
+        .1;
+    let b = items
+        .iter()
+        .find(|(_, g)| g.block.as_deref() == Some("b"))
+        .unwrap()
+        .1;
+    assert!(
+        shade.y < a.y && a.y < shade.y + shade.h,
+        "the shade is behind the text"
+    );
+    assert!(b.y - (shade.y + shade.h) > 4000, "space after");
+    // The shade comes before the text in painting order.
+    let page = &fixed.layout.as_ref().unwrap().pages[0].items;
+    let shade_at = page
+        .iter()
+        .position(|i| matches!(i, Item::Rect(r) if r.fill == "#E3F2FD"))
+        .unwrap();
+    let text_at = page
+        .iter()
+        .position(|i| matches!(i, Item::Glyphs(g) if g.block.as_deref() == Some("a")))
+        .unwrap();
+    assert!(shade_at < text_at);
+}
+
+fn page_setup() -> PageSetup {
+    PageSetup {
+        margins: Some(Margins {
+            top: 8000,
+            bottom: 8000,
+            start: 3000,
+            end: 9000,
+        }),
+        columns: Some(2),
+        column_gap: Some(2000),
+        header: vec![para("hd", "رأس الصفحة")],
+        footer: vec![Block::Paragraph {
+            id: "ft".into(),
+            content: vec![
+                Span::plain("صفحة "),
+                span("0", vec![Mark::Simple(SimpleMark::Page)]),
+                Span::plain(" من "),
+                span("0", vec![Mark::Simple(SimpleMark::Pages)]),
+            ],
+            style: BlockStyle {
+                align: Some(Align::Center),
+                ..Default::default()
+            },
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn page_setup_margins_columns_header_and_footer() {
+    let blocks = (0..60)
+        .map(|i| {
+            para(
+                &format!("p{i}"),
+                "فقرة تملأ العمود ثم تنتقل إلى العمود التالي",
+            )
+        })
+        .collect();
+    let mut src = doc(Direction::Rtl, blocks);
+    src.content.page = Some(page_setup());
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let pages = &fixed.layout.as_ref().unwrap().pages;
+    assert!(pages.len() >= 2);
+    let w = pages[0].width;
+    let items = glyph_items(&fixed);
+    let body: Vec<_> = items
+        .iter()
+        .filter(|(n, g)| *n == 0 && g.block.is_some())
+        .collect();
+    // Start margin on the right (3000), end margin on the left (9000).
+    assert!(body.iter().all(|(_, g)| g.x >= 9000 && g.x < w - 3000));
+    // Two columns: the first on the right.
+    let first = body[0].1;
+    let col_w = (w - 12000 - 2000) / 2;
+    assert!(first.x > 9000 + col_w);
+    assert!(body.iter().any(|(_, g)| g.x < 9000 + col_w));
+    // Header and footer on each page are decoration; the footer shows the
+    // page number and the number of pages.
+    let decor: Vec<_> = items
+        .iter()
+        .filter(|(n, g)| *n == 1 && g.block.is_none())
+        .collect();
+    assert!(
+        decor.iter().any(|(_, g)| g.y < 8000),
+        "header in the top margin"
+    );
+    assert!(
+        decor.iter().any(|(_, g)| g.y > pages[1].height - 8000),
+        "footer"
+    );
+    let footer_glyphs: usize = decor
+        .iter()
+        .filter(|(_, g)| g.y > pages[1].height - 8000)
+        .map(|(_, g)| g.glyphs.len())
+        .sum();
+    let header_glyphs_p0: usize = items
+        .iter()
+        .filter(|(n, g)| *n == 0 && g.block.is_none() && g.y > pages[0].height - 8000)
+        .map(|(_, g)| g.glyphs.len())
+        .sum();
+    assert_eq!(
+        footer_glyphs, header_glyphs_p0,
+        "same digits count on each page"
+    );
+}
+
+#[test]
+fn page_break_with_a_new_setup_and_first_number() {
+    let src = doc(
+        Direction::Ltr,
+        vec![
+            para("a", "Portrait"),
+            Block::PageBreak {
+                id: "br".into(),
+                page: Some(PageSetup {
+                    width: Some(LayoutOptions::A4.1),
+                    height: Some(LayoutOptions::A4.0),
+                    first_number: Some(10),
+                    ..Default::default()
+                }),
+            },
+            para("b", "Landscape"),
+        ],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    let pages = &fixed.layout.as_ref().unwrap().pages;
+    assert_eq!(pages.len(), 2);
+    assert_eq!((pages[0].width, pages[0].height), LayoutOptions::A4);
+    assert_eq!(
+        (pages[1].width, pages[1].height),
+        (LayoutOptions::A4.1, LayoutOptions::A4.0)
+    );
+    // Page number "10": two glyphs.
+    let number: usize = glyph_items(&fixed)
+        .iter()
+        .filter(|(n, g)| *n == 1 && g.block.is_none())
+        .map(|(_, g)| g.glyphs.len())
+        .sum();
+    assert_eq!(number, 2);
+}
+
+#[test]
+fn tables_with_spans_widths_colors_and_repeated_headers() {
+    let c = |id: &str, t: &str| Cell::new(vec![para(id, t)]);
+    let mut wide = c("w", "خلية تمتد على عمودين");
+    wide.colspan = 2;
+    wide.background = Some("#FFE0B2".into());
+    let mut tall = c("t", "عمود");
+    tall.rowspan = 2;
+    tall.valign = Some(VAlign::Middle);
+    let mut rows = vec![
+        vec![c("h1", "الأول"), c("h2", "الثاني"), c("h3", "الثالث")],
+        vec![wide, c("x", "س")],
+        vec![tall, c("y1", "ص"), c("y2", "ع")],
+        vec![c("z1", "١"), c("z2", "٢")],
+    ];
+    for i in 0..80 {
+        rows.push(vec![
+            c(&format!("r{i}a"), "أ"),
+            c(&format!("r{i}b"), "ب"),
+            c(&format!("r{i}c"), "ج"),
+        ]);
+    }
+    let src = doc(
+        Direction::Rtl,
+        vec![Block::Table {
+            id: "tbl".into(),
+            rows,
+            widths: Some(vec![1, 1, 2]),
+            header_rows: 1,
+            border: Some(Border {
+                width: 30,
+                color: "#000000".into(),
+            }),
+            style: Default::default(),
+        }],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let pages = &fixed.layout.as_ref().unwrap().pages;
+    assert!(pages.len() >= 2);
+    let items = glyph_items(&fixed);
+    let x = |id: &str| {
+        items
+            .iter()
+            .find(|(_, g)| g.block.as_deref() == Some(id))
+            .unwrap()
+            .1
+    };
+    // RTL: first column on the right; the third column is twice as wide.
+    assert!(x("h1").x > x("h2").x && x("h2").x > x("h3").x);
+    let span = rects(&fixed, 0)
+        .into_iter()
+        .find(|r| r.fill == "#FFE0B2")
+        .unwrap()
+        .clone();
+    let opts = LayoutOptions::a4();
+    let area = opts.page_width - 2 * opts.margin;
+    assert!((span.w - area / 2).abs() < 10, "two of four quarters");
+    assert!(span.x > opts.margin + area / 3, "on the right");
+    // The tall cell's text is centred over its two rows.
+    let tall = x("t");
+    assert!(tall.y > x("y1").y && tall.y < x("z1").y);
+    // The header row is repeated on the next page.
+    assert_eq!(
+        items
+            .iter()
+            .filter(|(n, g)| *n == 1 && g.block.as_deref() == Some("h1"))
+            .count(),
+        1
+    );
+    assert!(rects(&fixed, 1).iter().any(|r| r.fill == "#000000"));
+}
+
+#[test]
+fn image_captions_and_alignment() {
+    let mut src = doc(
+        Direction::Rtl,
+        vec![Block::Image {
+            id: "img".into(),
+            image: 1,
+            alt: "صورة".into(),
+            width: Some(10000),
+            caption: vec![Span::plain("شكل ١: الوصف")],
+            style: BlockStyle {
+                align: Some(Align::Start),
+                ..Default::default()
+            },
+        }],
+    );
+    src.images.insert(1, png_header(400, 200));
+    let opts = LayoutOptions::a4();
+    let fixed = typeset(&src, &fonts(), &opts).unwrap();
+    fixed.validate().unwrap();
+    let page = &fixed.layout.as_ref().unwrap().pages[0];
+    let img = page
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Image(im) => Some(im),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        img.x + img.w,
+        opts.page_width - opts.margin,
+        "start = right"
+    );
+    let caption = glyph_items(&fixed);
+    assert!(caption
+        .iter()
+        .any(|(_, g)| g.y > img.y + img.h && g.block.is_none()));
+}
+
+/// Writes a sample with every setting to `$TMO_STYLED_SAMPLE`, to look at.
+#[test]
+fn styled_sample() {
+    let Ok(out) = std::env::var("TMO_STYLED_SAMPLE") else {
+        return;
+    };
+    let mut wide = Cell::new(vec![para("w", "خلية تمتد على عمودين")]);
+    wide.colspan = 2;
+    wide.background = Some("#FFE0B2".into());
+    let c = |id: &str, t: &str| Cell::new(vec![para(id, t)]);
+    let mut src = doc(
+        Direction::Rtl,
+        vec![
+            Block::Heading {
+                id: "h".into(),
+                level: 1,
+                content: vec![Span::plain("عنوان باللون الأزرق في الوسط")],
+                style: BlockStyle {
+                    align: Some(Align::Center),
+                    color: Some("#1565C0".into()),
+                    ..Default::default()
+                },
+            },
+            styled(
+                "p1",
+                vec![
+                    span("نص عادي ثم ", vec![]),
+                    span(
+                        "كلمة حمراء",
+                        vec![Mark::Color {
+                            color: "#C62828".into(),
+                        }],
+                    ),
+                    span(" ثم ", vec![]),
+                    span("كبيرة", vec![Mark::Size { size: 2000 }]),
+                    span(" ثم ", vec![]),
+                    span("عريضة", vec![Mark::Simple(SimpleMark::Bold)]),
+                    span(" و", vec![]),
+                    span("مائلة", vec![Mark::Simple(SimpleMark::Italic)]),
+                    span(" و", vec![]),
+                    span("تحتها خط", vec![Mark::Simple(SimpleMark::Underline)]),
+                    span(" و", vec![]),
+                    span("مشطوبة", vec![Mark::Simple(SimpleMark::Strike)]),
+                    span(" و", vec![]),
+                    span(
+                        "مظللة",
+                        vec![Mark::Highlight {
+                            highlight: "#FFF59D".into(),
+                        }],
+                    ),
+                    span(" وأس", vec![]),
+                    span("٢", vec![Mark::Simple(SimpleMark::Sup)]),
+                    span(" ودليل", vec![]),
+                    span("٣", vec![Mark::Simple(SimpleMark::Sub)]),
+                    span(". ", vec![]),
+                    span(
+                        &"فقرة مضبوطة من الجانبين بمسافة أولى للسطر الأول. ".repeat(5),
+                        vec![],
+                    ),
+                ],
+                BlockStyle {
+                    align: Some(Align::Justify),
+                    first_line: Some(2400),
+                    line_height: Some(150),
+                    ..Default::default()
+                },
+            ),
+            styled(
+                "p2",
+                vec![Span::plain("فقرة بخلفية ملونة وهوامش من الجانبين.")],
+                BlockStyle {
+                    background: Some("#E3F2FD".into()),
+                    indent_start: Some(2000),
+                    indent_end: Some(2000),
+                    ..Default::default()
+                },
+            ),
+            Block::Table {
+                id: "t".into(),
+                rows: vec![
+                    vec![c("h1", "الأول"), c("h2", "الثاني"), c("h3", "الثالث")],
+                    vec![wide, c("x", "س")],
+                ],
+                widths: Some(vec![1, 1, 2]),
+                header_rows: 1,
+                border: None,
+                style: Default::default(),
+            },
+        ],
+    );
+    src.content.page = Some(page_setup());
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    std::fs::write(out, fixed.to_bytes().unwrap()).unwrap();
 }

@@ -230,9 +230,27 @@ fn svg_page(
                     }
                 }
                 if !uses.is_empty() {
+                    // Synthetic italic leans the glyphs right; synthetic
+                    // bold strokes their outlines in the text color.
+                    let skew = match g.slant {
+                        0 => String::new(),
+                        s => format!(" matrix(1 0 {} 1 0 0)", num(-f64::from(s) / 1000.0, 4)),
+                    };
+                    let stroke = match g.bold {
+                        0 => String::new(),
+                        w => {
+                            let (rgb, a) = color(&g.color);
+                            let opacity = a.map(|a| format!(r#" stroke-opacity="{a:.3}""#));
+                            format!(
+                                r#" stroke="{rgb}" stroke-width="{}" stroke-linejoin="round"{}"#,
+                                num(pt(w) / k, 1),
+                                opacity.unwrap_or_default()
+                            )
+                        }
+                    };
                     let _ = writeln!(
                         body,
-                        r#"<g transform="translate({} {}) scale({} {})" {}>{uses}</g>"#,
+                        r#"<g transform="translate({} {}){skew} scale({} {})" {}{stroke}>{uses}</g>"#,
                         num(pt(g.x), 2),
                         num(pt(g.y), 2),
                         num(k, 6),

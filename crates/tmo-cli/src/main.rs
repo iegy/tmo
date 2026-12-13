@@ -484,14 +484,17 @@ fn text(path: PathBuf) -> Res {
 
 fn sample(out: PathBuf) -> Res {
     let p = |id: &str, spans: Vec<Span>| Block::Paragraph {
+        style: Default::default(),
         id: id.into(),
         content: spans,
     };
     let doc = Document {
         manifest: Manifest::new("ar", Direction::Rtl),
         content: Content {
+            page: None,
             blocks: vec![
                 Block::Heading {
+                    style: Default::default(),
                     id: "h1".into(),
                     level: 1,
                     content: vec![Span::plain("مرحبا بك في صيغة TMO")],
@@ -507,6 +510,7 @@ fn sample(out: PathBuf) -> Res {
                     ],
                 ),
                 Block::List {
+                    style: Default::default(),
                     id: "l1".into(),
                     ordered: false,
                     items: vec![
@@ -559,6 +563,7 @@ fn shape(
         base,
         language: None,
         isolates: Vec::new(),
+        spans: Vec::new(),
     };
     let para = Paragraph::shape(&fonts, &text, &style)?;
     let lines = para.break_lines(width);

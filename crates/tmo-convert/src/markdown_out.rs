@@ -166,10 +166,10 @@ fn list(ordered: bool, items: &[Vec<Block>], names: Names) -> String {
     out.join("\n")
 }
 
-fn table(rows: &[Vec<Vec<Block>>]) -> String {
+fn table(rows: &[Vec<tmo_core::model::Cell>]) -> String {
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
-    let row = |cells: &[Vec<Block>]| {
-        let mut texts: Vec<String> = cells.iter().map(|c| cell(c)).collect();
+    let row = |cells: &[tmo_core::model::Cell]| {
+        let mut texts: Vec<String> = cells.iter().map(|c| cell(&c.blocks)).collect();
         texts.resize(cols, String::new());
         format!("| {} |", texts.join(" | "))
     };
@@ -204,7 +204,10 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
             Block::Image { alt, .. } => out.push(escape(alt)),
             Block::List { items, .. } => items.iter().for_each(|i| collect_inline(i, out)),
             Block::Quote { blocks, .. } => collect_inline(blocks, out),
-            Block::Table { rows, .. } => rows.iter().flatten().for_each(|c| collect_inline(c, out)),
+            Block::Table { rows, .. } => rows
+                .iter()
+                .flatten()
+                .for_each(|c| collect_inline(&c.blocks, out)),
             Block::PageBreak { .. } => {}
         }
     }

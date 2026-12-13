@@ -36,7 +36,9 @@ mod paragraph;
 pub mod svg;
 
 pub use font::{scale, Font, FontStack};
-pub use paragraph::{BaseDirection, GlyphRun, Line, Paragraph, ParagraphStyle, PositionedGlyph};
+pub use paragraph::{
+    BaseDirection, GlyphRun, Line, Paragraph, ParagraphStyle, PositionedGlyph, SpanStyle,
+};
 
 /// Errors of the text engine.
 #[derive(Debug, thiserror::Error)]

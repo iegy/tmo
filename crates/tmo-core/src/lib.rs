@@ -16,7 +16,9 @@
 //!         blocks: vec![Block::Paragraph {
 //!             id: "b1".into(),
 //!             content: vec![Span::plain("مرحبا بالعالم")],
+//!             style: Default::default(),
 //!         }],
+//!         page: None,
 //!     },
 //!     meta: None,
 //!     layout: None,

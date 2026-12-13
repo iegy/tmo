@@ -526,6 +526,7 @@ impl Numbering {
 // ---------------------------------------------------------------------------
 // Conversion
 
+#[allow(clippy::large_enum_variant)]
 enum Item {
     Block(Block),
     ListItem {
@@ -537,6 +538,7 @@ enum Item {
 
 /// Inline output of a paragraph: text, and blocks found inside it (page
 /// breaks, images, text boxes) that split it.
+#[allow(clippy::large_enum_variant)]
 enum Piece {
     Spans(Vec<Span>),
     Block(Block),
@@ -636,6 +638,7 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images)> 
                 note.insert(
                     0,
                     Block::Paragraph {
+                        style: Default::default(),
                         id,
                         content: vec![marker],
                     },
@@ -644,7 +647,7 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images)> 
         }
         blocks.extend(note);
     }
-    let mut content = Content { blocks };
+    let mut content = Content { page: None, blocks };
     let mut images = Images::new();
     if with_images {
         let media = std::mem::take(&mut conv.media);
@@ -840,16 +843,22 @@ impl<'a, 'i> Conv<'a, 'i> {
                     let text: String = spans.iter().map(|s| s.text.as_str()).collect();
                     let block = match (first_text, kind) {
                         (true, ParaKind::Heading(level)) => Block::Heading {
+                            style: Default::default(),
                             id,
                             level,
                             content: spans,
                         },
                         (_, ParaKind::Code) => Block::Code {
+                            style: Default::default(),
                             id,
                             text,
                             lang: None,
                         },
-                        _ => Block::Paragraph { id, content: spans },
+                        _ => Block::Paragraph {
+                            style: Default::default(),
+                            id,
+                            content: spans,
+                        },
                     };
                     first_text = false;
                     out.push(block);
@@ -884,7 +893,11 @@ impl<'a, 'i> Conv<'a, 'i> {
                     blocks.extend(out);
                 } else {
                     let id = self.id();
-                    items.push(Item::Block(Block::Quote { id, blocks: out }));
+                    items.push(Item::Block(Block::Quote {
+                        style: Default::default(),
+                        id,
+                        blocks: out,
+                    }));
                 }
             }
             ParaKind::Code => {
@@ -1007,7 +1020,7 @@ impl<'a, 'i> Conv<'a, 'i> {
                 "br" => match attr(n, "type") {
                     Some("page") => {
                         let id = self.id();
-                        self.push_block(Block::PageBreak { id });
+                        self.push_block(Block::PageBreak { page: None, id });
                     }
                     Some("column") => self.push_text(" ", fmt),
                     _ => self.push_text("\n", fmt),
@@ -1134,6 +1147,8 @@ impl<'a, 'i> Conv<'a, 'i> {
             self.media.push((id.clone(), part));
         }
         self.push_block(Block::Image {
+            caption: Vec::new(),
+            style: Default::default(),
             id,
             image: 0,
             alt,
@@ -1206,7 +1221,14 @@ impl<'a, 'i> Conv<'a, 'i> {
             }
         }
         let id = self.id();
-        Block::Table { id, rows }
+        Block::Table {
+            border: None,
+            header_rows: 0,
+            style: Default::default(),
+            widths: None,
+            id,
+            rows: tmo_core::model::Cell::rows(rows),
+        }
     }
 
     /// Folds list items into nested lists.
@@ -1247,6 +1269,7 @@ impl<'a, 'i> Conv<'a, 'i> {
                 if ordered.is_some_and(|o| o != ord) {
                     let id = self.id();
                     out.push(Block::List {
+                        style: Default::default(),
                         id,
                         ordered: ordered.unwrap_or(false),
                         items: std::mem::take(&mut current),
@@ -1272,6 +1295,7 @@ impl<'a, 'i> Conv<'a, 'i> {
         if !current.is_empty() {
             let id = self.id();
             out.push(Block::List {
+                style: Default::default(),
                 id,
                 ordered: ordered.unwrap_or(false),
                 items: current,

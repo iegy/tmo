@@ -76,6 +76,9 @@ impl Manifest {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Content {
     pub blocks: Vec<Block>,
+    /// How pages are set up, for layout engines (spec §4.2.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageSetup>,
 }
 
 /// A block of the semantic content tree.
@@ -86,19 +89,38 @@ pub enum Block {
         id: String,
         level: u8,
         content: Vec<Span>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     Paragraph {
         id: String,
         content: Vec<Span>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     List {
         id: String,
         ordered: bool,
         items: Vec<Vec<Block>>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     Table {
         id: String,
-        rows: Vec<Vec<Vec<Block>>>,
+        /// Rows of cells. A cell that a cell above or before it spans is
+        /// left out of its row.
+        rows: Vec<Vec<Cell>>,
+        /// Relative column widths, one per column; equal when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        widths: Option<Vec<u32>>,
+        /// Rows at the top that head the table (repeated on each page).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        header_rows: u32,
+        /// Grid lines; `None` uses the reader's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        border: Option<Border>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     Image {
         id: String,
@@ -109,20 +131,244 @@ pub enum Block {
         /// Preferred width in tu; readers scale it down to fit.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<i32>,
+        /// Text shown under the picture.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<Span>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     Code {
         id: String,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lang: Option<String>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     Quote {
         id: String,
         blocks: Vec<Block>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
     },
     PageBreak {
         id: String,
+        /// A new page setup for the pages from here on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<PageSetup>,
     },
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Horizontal alignment, relative to the text direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    /// The side lines start on: right in Arabic, left in English.
+    Start,
+    End,
+    Center,
+    /// Both sides (the last line of a paragraph at the start).
+    Justify,
+}
+
+/// Vertical alignment in a table cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VAlign {
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// How a block is set (spec §4.2.2). Every field is optional: what is not
+/// given comes from the reader's defaults (or, for `color`, `size` and
+/// `font`, from the block around it). Lengths in tu.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BlockStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    /// Base direction of the block's text, instead of its first strong
+    /// letter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<Direction>,
+    /// Distance between baselines, in percent of the font's own line
+    /// height (100 = single, 150, 200 = double).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_before: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_after: Option<i32>,
+    /// Indent on the side lines start on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent_start: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent_end: Option<i32>,
+    /// Extra indent of the first line; negative for a hanging indent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_line: Option<i32>,
+    /// Text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Shade behind the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Font size in tu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i32>,
+    /// Font family name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+}
+
+impl BlockStyle {
+    pub fn is_empty(&self) -> bool {
+        *self == BlockStyle::default()
+    }
+}
+
+/// Lines around and between table cells.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Border {
+    /// Line width in tu; 0 for no lines.
+    pub width: i32,
+    pub color: String,
+}
+
+/// A table cell: its blocks and how it is set. Stored as a plain list of
+/// blocks when it has no settings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cell {
+    pub blocks: Vec<Block>,
+    /// Columns the cell covers (1 when absent).
+    pub colspan: u32,
+    /// Rows the cell covers (1 when absent).
+    pub rowspan: u32,
+    pub background: Option<String>,
+    pub valign: Option<VAlign>,
+}
+
+impl Cell {
+    pub fn new(blocks: Vec<Block>) -> Self {
+        Cell {
+            blocks,
+            colspan: 1,
+            rowspan: 1,
+            background: None,
+            valign: None,
+        }
+    }
+
+    fn is_plain(&self) -> bool {
+        self.colspan == 1 && self.rowspan == 1 && self.background.is_none() && self.valign.is_none()
+    }
+}
+
+impl Cell {
+    /// Rows of plain cells.
+    pub fn rows(rows: Vec<Vec<Vec<Block>>>) -> Vec<Vec<Cell>> {
+        rows.into_iter()
+            .map(|r| r.into_iter().map(Cell::new).collect())
+            .collect()
+    }
+}
+
+impl From<Vec<Block>> for Cell {
+    fn from(blocks: Vec<Block>) -> Self {
+        Cell::new(blocks)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct CellObject {
+    blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colspan: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rowspan: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    valign: Option<VAlign>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CellForm {
+    Plain(Vec<Block>),
+    Object(CellObject),
+}
+
+impl Serialize for Cell {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        if self.is_plain() {
+            return self.blocks.serialize(s);
+        }
+        CellObject {
+            blocks: self.blocks.clone(),
+            colspan: (self.colspan != 1).then_some(self.colspan),
+            rowspan: (self.rowspan != 1).then_some(self.rowspan),
+            background: self.background.clone(),
+            valign: self.valign,
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Cell {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Ok(match CellForm::deserialize(d)? {
+            CellForm::Plain(blocks) => Cell::new(blocks),
+            CellForm::Object(o) => Cell {
+                blocks: o.blocks,
+                colspan: o.colspan.unwrap_or(1),
+                rowspan: o.rowspan.unwrap_or(1),
+                background: o.background,
+                valign: o.valign,
+            },
+        })
+    }
+}
+
+/// Page margins in tu. `start` is the side lines start on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Margins {
+    pub top: i32,
+    pub bottom: i32,
+    pub start: i32,
+    pub end: i32,
+}
+
+/// How pages are set up (spec §4.2.4). All lengths in tu.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PageSetup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margins: Option<Margins>,
+    /// Text columns (1 when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_gap: Option<i32>,
+    /// Blocks at the top of every page; spans marked `page` and `pages`
+    /// show the page number and the number of pages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub footer: Vec<Block>,
+    /// Page numbers at the foot of pages without a footer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<bool>,
+    /// The number of the first page (1 when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_number: Option<u32>,
 }
 
 /// A run of inline text with formatting marks.
@@ -154,7 +400,25 @@ impl Span {
 #[serde(untagged)]
 pub enum Mark {
     Simple(SimpleMark),
-    Link { link: String },
+    Link {
+        link: String,
+    },
+    /// Text color.
+    Color {
+        color: String,
+    },
+    /// Shade behind the text.
+    Highlight {
+        highlight: String,
+    },
+    /// Font size in tu.
+    Size {
+        size: i32,
+    },
+    /// Font family name.
+    Font {
+        font: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +431,10 @@ pub enum SimpleMark {
     Code,
     Sup,
     Sub,
+    /// The span shows the number of the page it is drawn on.
+    Page,
+    /// The span shows the number of pages.
+    Pages,
 }
 
 impl Block {
@@ -179,7 +447,7 @@ impl Block {
             | Block::Image { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
-            | Block::PageBreak { id } => id,
+            | Block::PageBreak { id, .. } => id,
         }
     }
 
@@ -213,7 +481,7 @@ impl Block {
                         .iter()
                         .map(|cell| {
                             let mut s = String::new();
-                            for b in cell {
+                            for b in &cell.blocks {
                                 b.write_text(&mut s);
                             }
                             s.trim_end().to_string()
@@ -243,7 +511,11 @@ impl Block {
         f(self);
         match self {
             Block::List { items, .. } => items.iter().flatten().for_each(|b| b.visit(f)),
-            Block::Table { rows, .. } => rows.iter().flatten().flatten().for_each(|b| b.visit(f)),
+            Block::Table { rows, .. } => rows
+                .iter()
+                .flatten()
+                .flat_map(|c| &c.blocks)
+                .for_each(|b| b.visit(f)),
             Block::Quote { blocks, .. } => blocks.iter().for_each(|b| b.visit(f)),
             _ => {}
         }
@@ -260,10 +532,24 @@ impl Content {
         out
     }
 
-    /// Calls `f` for every block, depth first.
+    /// Calls `f` for every block, depth first: the body, then the headers
+    /// and footers of the page setups.
     pub fn for_each_block<'a>(&'a self, mut f: impl FnMut(&'a Block)) {
         for b in &self.blocks {
             b.visit(&mut f);
+        }
+        let mut setups: Vec<&'a PageSetup> = self.page.iter().collect();
+        for b in &self.blocks {
+            b.visit(&mut |b: &'a Block| {
+                if let Block::PageBreak { page: Some(p), .. } = b {
+                    setups.push(p);
+                }
+            });
+        }
+        for p in setups {
+            for b in p.header.iter().chain(&p.footer) {
+                b.visit(&mut f);
+            }
         }
     }
 
@@ -290,10 +576,149 @@ impl Content {
                     problem = Some(format!("image `{id}` has no alt text"));
                 }
             }
+            if problem.is_none() {
+                problem = b
+                    .check_settings()
+                    .err()
+                    .map(|e| format!("block `{id}`: {e}"));
+            }
         });
+        if problem.is_none() {
+            if let Some(p) = &self.page {
+                problem = p.check().err().map(|e| format!("page: {e}"));
+            }
+        }
         match problem {
             Some(p) => Err(Error::InvalidDocument(format!("content: {p}"))),
             None => Ok(()),
+        }
+    }
+}
+
+fn check_color(c: &Option<String>, what: &str) -> std::result::Result<(), String> {
+    match c {
+        Some(c) if !is_valid_color(c) => Err(format!("{what} `{c}` is not a color")),
+        _ => Ok(()),
+    }
+}
+
+fn check_positive(n: Option<i32>, what: &str) -> std::result::Result<(), String> {
+    match n {
+        Some(n) if n <= 0 => Err(format!("{what} must be greater than 0")),
+        _ => Ok(()),
+    }
+}
+
+fn check_spans(spans: &[Span]) -> std::result::Result<(), String> {
+    for m in spans.iter().flat_map(|s| &s.marks) {
+        match m {
+            Mark::Color { color } => check_color(&Some(color.clone()), "color")?,
+            Mark::Highlight { highlight } => check_color(&Some(highlight.clone()), "highlight")?,
+            Mark::Size { size } => check_positive(Some(*size), "size")?,
+            Mark::Font { font } if font.trim().is_empty() => {
+                return Err("font must not be empty".into())
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl BlockStyle {
+    fn check(&self) -> std::result::Result<(), String> {
+        check_color(&self.color, "color")?;
+        check_color(&self.background, "background")?;
+        check_positive(self.size, "size")?;
+        check_positive(
+            self.line_height.map(|n| n.min(i32::MAX as u32) as i32),
+            "line_height",
+        )?;
+        for (n, what) in [
+            (self.space_before, "space_before"),
+            (self.space_after, "space_after"),
+            (self.indent_start, "indent_start"),
+            (self.indent_end, "indent_end"),
+        ] {
+            if n.is_some_and(|n| n < 0) {
+                return Err(format!("{what} must not be negative"));
+            }
+        }
+        if self.font.as_ref().is_some_and(|f| f.trim().is_empty()) {
+            return Err("font must not be empty".into());
+        }
+        Ok(())
+    }
+}
+
+impl PageSetup {
+    fn check(&self) -> std::result::Result<(), String> {
+        check_positive(self.width, "width")?;
+        check_positive(self.height, "height")?;
+        if let Some(m) = self.margins {
+            if [m.top, m.bottom, m.start, m.end].iter().any(|&n| n < 0) {
+                return Err("margins must not be negative".into());
+            }
+        }
+        if self.columns == Some(0) {
+            return Err("columns must be at least 1".into());
+        }
+        if self.column_gap.is_some_and(|n| n < 0) {
+            return Err("column_gap must not be negative".into());
+        }
+        Ok(())
+    }
+}
+
+impl Block {
+    /// The block's style, if it can have one.
+    pub fn style(&self) -> Option<&BlockStyle> {
+        match self {
+            Block::Heading { style, .. }
+            | Block::Paragraph { style, .. }
+            | Block::List { style, .. }
+            | Block::Table { style, .. }
+            | Block::Image { style, .. }
+            | Block::Code { style, .. }
+            | Block::Quote { style, .. } => Some(style),
+            Block::PageBreak { .. } => None,
+        }
+    }
+
+    /// The rules of spec §4.2.2–§4.2.4 for one block's settings.
+    fn check_settings(&self) -> std::result::Result<(), String> {
+        if let Some(style) = self.style() {
+            style.check()?;
+        }
+        match self {
+            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
+                check_spans(content)
+            }
+            Block::Image { caption, .. } => check_spans(caption),
+            Block::PageBreak { page: Some(p), .. } => p.check(),
+            Block::Table {
+                rows,
+                widths,
+                border,
+                ..
+            } => {
+                if let Some(b) = border {
+                    if b.width < 0 {
+                        return Err("border width must not be negative".into());
+                    }
+                    check_color(&Some(b.color.clone()), "border color")?;
+                }
+                if widths.as_ref().is_some_and(|w| w.contains(&0)) {
+                    return Err("column widths must be greater than 0".into());
+                }
+                for cell in rows.iter().flatten() {
+                    if cell.colspan == 0 || cell.rowspan == 0 {
+                        return Err("colspan and rowspan must be at least 1".into());
+                    }
+                    check_color(&cell.background, "cell background")?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -375,6 +800,18 @@ pub struct GlyphItem {
     /// `(glyph_index, char_index)` pairs mapping glyphs to the block's text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clusters: Vec<(u32, u32)>,
+    /// Synthetic bold: the outlines are also stroked with a line this wide
+    /// (tu), for fonts without a bold face.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub bold: i32,
+    /// Synthetic italic: the glyphs lean right by this many thousandths of
+    /// their height (200 is about 11 degrees).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub slant: i32,
+}
+
+fn is_zero_i32(n: &i32) -> bool {
+    *n == 0
 }
 
 /// An `IMAG` chunk drawn into a box.

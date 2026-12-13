@@ -13,10 +13,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tmo_core::model::{
-    Block, Direction, GlyphItem, ImageItem, Item, Layout, Mark, Page, Profile, RectItem, SimpleMark,
+    Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout, Margins,
+    Mark, Page, PageSetup, Profile, RectItem, SimpleMark, Span, VAlign,
 };
 use tmo_core::Document;
-use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle};
+use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle, SpanStyle};
 use unicode_bidi::BidiClass;
 
 /// Errors while typesetting.
@@ -120,23 +121,36 @@ impl Default for LayoutOptions {
 /// layout and embedded fonts. `doc`'s content and metadata are kept as is.
 pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Result<Document> {
     doc.content.validate()?;
+    let rtl_doc = doc.manifest.dir == Direction::Rtl;
     let engine = Engine {
         fonts,
         opts,
-        rtl_doc: doc.manifest.dir == Direction::Rtl,
+        rtl_doc,
         images: &doc.images,
+        families: fonts
+            .fonts()
+            .iter()
+            .map(|f| f.family().map(str::to_lowercase))
+            .collect(),
+        page_no: std::cell::Cell::new(None),
     };
-    let mut flow = Flow::paged(opts);
-    engine.blocks(
-        &mut flow,
-        &doc.content.blocks,
-        engine.body_area(),
-        Ctx::default(),
-    )?;
-    let mut pages = flow.pages;
-    if opts.page_numbers {
-        engine.number_pages(&mut pages)?;
+    let base = Setup::new(opts, rtl_doc);
+    let setup = match &doc.content.page {
+        Some(p) => base.apply(p),
+        None => base,
+    };
+    let mut flow = Flow::paged(setup);
+    for block in &doc.content.blocks {
+        let area = flow.body_area();
+        engine.block(&mut flow, block, area, Ctx::default())?;
     }
+    let Flow {
+        mut pages,
+        page_setup,
+        setups,
+        ..
+    } = flow;
+    engine.decorate(&mut pages, &page_setup, &setups)?;
     let mut layout = Layout { pages };
     let fonts_out = embed_fonts(&mut layout, fonts, opts.subset_fonts)?;
 
@@ -213,63 +227,240 @@ fn embed_fonts(
     Ok(out)
 }
 
-/// Where content goes on the pages.
-struct Flow {
-    pages: Vec<Page>,
-    paginate: bool,
+/// Page geometry in effect: the defaults with a document's page setups
+/// applied (spec §4.2.4).
+#[derive(Clone, Debug)]
+struct Setup {
+    width: i32,
+    height: i32,
+    margins: Margins,
+    columns: i32,
+    gap: i32,
+    header: Vec<Block>,
+    footer: Vec<Block>,
+    numbers: bool,
+    first_number: Option<u32>,
+    /// Whether `start` is the right side.
+    rtl: bool,
+}
+
+impl Setup {
+    fn new(opts: &LayoutOptions, rtl: bool) -> Self {
+        let m = opts.margin;
+        Setup {
+            width: opts.page_width,
+            height: opts.page_height,
+            margins: Margins {
+                top: m,
+                bottom: m,
+                start: m,
+                end: m,
+            },
+            columns: 1,
+            gap: opts.base_size * 2,
+            header: Vec::new(),
+            footer: Vec::new(),
+            numbers: opts.page_numbers,
+            first_number: None,
+            rtl,
+        }
+    }
+
+    /// This setup with `p` applied: what `p` leaves out stays as it is.
+    fn apply(&self, p: &PageSetup) -> Self {
+        let pick = |new: &Vec<Block>, old: &Vec<Block>| {
+            if new.is_empty() {
+                old.clone()
+            } else {
+                new.clone()
+            }
+        };
+        Setup {
+            width: p.width.unwrap_or(self.width),
+            height: p.height.unwrap_or(self.height),
+            margins: p.margins.unwrap_or(self.margins),
+            columns: p.columns.map_or(self.columns, |c| c.clamp(1, 16) as i32),
+            gap: p.column_gap.unwrap_or(self.gap),
+            header: pick(&p.header, &self.header),
+            footer: pick(&p.footer, &self.footer),
+            numbers: p.numbers.unwrap_or(self.numbers),
+            first_number: p.first_number,
+            rtl: self.rtl,
+        }
+    }
+
+    fn left(&self) -> i32 {
+        if self.rtl {
+            self.margins.end
+        } else {
+            self.margins.start
+        }
+    }
+
+    fn body_width(&self) -> i32 {
+        (self.width - self.margins.start - self.margins.end).max(1)
+    }
+
+    fn column_width(&self) -> i32 {
+        ((self.body_width() - self.gap * (self.columns - 1)) / self.columns).max(1)
+    }
+
+    /// Left edge of column `c`; columns are filled from the start side.
+    fn column_x(&self, c: i32) -> i32 {
+        let visual = if self.rtl { self.columns - 1 - c } else { c };
+        self.left() + visual * (self.column_width() + self.gap)
+    }
+}
+
+/// One column of one page: where a stretch of the flow goes.
+#[derive(Clone, Copy, Debug)]
+struct Slot {
+    page: usize,
+    /// Left edge of the column on the page.
+    dx: i32,
     top: i32,
     bottom: i32,
+}
+
+/// Where content goes on the pages. Blocks are laid out in coordinates
+/// relative to the current column; [`Flow::push`] moves them into place.
+struct Flow {
+    pages: Vec<Page>,
+    /// The setup of each page, an index into `setups`.
+    page_setup: Vec<usize>,
+    setups: Vec<Setup>,
+    slots: Vec<Slot>,
+    paginate: bool,
+    column: i32,
     y: i32,
-    page_size: (i32, i32),
 }
 
 impl Flow {
-    fn paged(opts: &LayoutOptions) -> Self {
+    fn paged(setup: Setup) -> Self {
         let mut f = Flow {
             pages: Vec::new(),
+            page_setup: Vec::new(),
+            setups: vec![setup],
+            slots: Vec::new(),
             paginate: true,
-            top: opts.margin,
-            bottom: opts.page_height - opts.margin,
-            y: opts.margin,
-            page_size: (opts.page_width, opts.page_height),
+            column: 0,
+            y: 0,
         };
         f.new_page();
         f
     }
 
-    /// An endless single page, for measuring table cells.
+    /// An endless single page, for measuring table cells, headers and
+    /// footers.
     fn unbounded() -> Self {
         Flow {
             pages: vec![Page::default()],
+            page_setup: Vec::new(),
+            setups: Vec::new(),
+            slots: vec![Slot {
+                page: 0,
+                dx: 0,
+                top: 0,
+                bottom: i32::MAX,
+            }],
             paginate: false,
-            top: 0,
-            bottom: i32::MAX,
+            column: 0,
             y: 0,
-            page_size: (0, 0),
         }
     }
 
+    fn setup(&self) -> &Setup {
+        self.setups.last().expect("a paged flow has a setup")
+    }
+
     fn new_page(&mut self) {
-        self.pages.push(Page {
-            width: self.page_size.0,
-            height: self.page_size.1,
+        let s = self.setup();
+        let page = Page {
+            width: s.width,
+            height: s.height,
             items: Vec::new(),
-        });
-        self.y = self.top;
+        };
+        self.pages.push(page);
+        self.page_setup.push(self.setups.len() - 1);
+        self.column = 0;
+        self.open_slot();
     }
 
-    fn at_top(&self) -> bool {
-        self.y == self.top
+    fn open_slot(&mut self) {
+        let s = self.setup();
+        let top = s.margins.top;
+        let slot = Slot {
+            page: self.pages.len() - 1,
+            dx: s.column_x(self.column),
+            top,
+            bottom: (s.height - s.margins.bottom).max(top + 1),
+        };
+        self.slots.push(slot);
+        self.y = top;
     }
 
-    /// Starts a new page unless `h` more fits on this one.
-    fn ensure(&mut self, h: i32) {
-        if self.paginate && self.y + h > self.bottom && !self.at_top() {
+    /// Moves on to the next column, or the next page after the last one.
+    fn next_column(&mut self) {
+        if !self.paginate {
+            return;
+        }
+        if self.column + 1 < self.setup().columns {
+            self.column += 1;
+            self.open_slot();
+        } else {
             self.new_page();
         }
     }
 
-    /// Vertical space; dropped at the top of a page.
+    /// A page break, optionally with a new setup for the pages from here.
+    fn page_break(&mut self, setup: Option<&PageSetup>) {
+        if !self.paginate {
+            return;
+        }
+        let fresh = self.column == 0 && self.at_top() && self.pages_items_empty();
+        if let Some(p) = setup {
+            let s = self.setup().apply(p);
+            self.setups.push(s);
+            if fresh {
+                // Nothing on this page yet: set it up again instead.
+                self.pages.pop();
+                self.page_setup.pop();
+                self.slots.pop();
+            }
+            self.new_page();
+        } else if !fresh {
+            self.new_page();
+        }
+    }
+
+    fn pages_items_empty(&self) -> bool {
+        self.pages.last().is_none_or(|p| p.items.is_empty())
+    }
+
+    fn slot(&self) -> usize {
+        self.slots.len() - 1
+    }
+
+    fn top(&self) -> i32 {
+        self.slots[self.slot()].top
+    }
+
+    fn bottom(&self) -> i32 {
+        self.slots[self.slot()].bottom
+    }
+
+    fn at_top(&self) -> bool {
+        self.y == self.top()
+    }
+
+    /// Moves to the next column unless `h` more fits in this one.
+    fn ensure(&mut self, h: i32) {
+        if self.paginate && self.y + h > self.bottom() && !self.at_top() {
+            self.next_column();
+        }
+    }
+
+    /// Vertical space; dropped at the top of a column.
     fn space(&mut self, h: i32) {
         if !self.at_top() {
             self.y += h;
@@ -277,57 +468,150 @@ impl Flow {
     }
 
     fn push(&mut self, item: Item) {
-        self.pages
-            .last_mut()
-            .expect("flow has a page")
-            .items
-            .push(item);
+        self.push_to(self.slot(), item);
     }
 
-    /// `(page, item index)`: a position to insert backgrounds at later.
+    fn push_to(&mut self, slot: usize, item: Item) {
+        let s = self.slots[slot];
+        self.pages[s.page].items.push(translate(item, s.dx, 0));
+    }
+
+    /// `(slot, item index)`: a position to insert backgrounds at later.
     fn mark(&self) -> (usize, usize) {
-        let p = self.pages.len() - 1;
-        (p, self.pages[p].items.len())
+        let s = self.slot();
+        (s, self.pages[self.slots[s].page].items.len())
+    }
+
+    fn insert_at(&mut self, (slot, at): (usize, usize), item: Item) {
+        let s = self.slots[slot];
+        self.pages[s.page]
+            .items
+            .insert(at, translate(item, s.dx, 0));
+    }
+
+    /// The width of a column, at the left edge of the column.
+    fn body_area(&self) -> Area {
+        Area {
+            x: 0,
+            width: self.setups.last().map_or(i32::MAX / 4, Setup::column_width),
+        }
     }
 }
 
-/// A horizontal slice of the page.
+/// A horizontal slice of the column.
 #[derive(Clone, Copy, Debug)]
 struct Area {
     x: i32,
     width: i32,
 }
 
+impl Area {
+    /// The area without `start` on the start side and `end` on the other.
+    fn inset(self, start: i32, end: i32, rtl: bool) -> Area {
+        let (left, right) = if rtl { (end, start) } else { (start, end) };
+        Area {
+            x: self.x + left,
+            width: (self.width - left - right).max(1),
+        }
+    }
+}
+
 /// Context inherited by nested blocks.
 #[derive(Clone, Copy, Debug, Default)]
-struct Ctx {
+struct Ctx<'d> {
     /// Inside list items and table cells: less space between paragraphs.
     tight: bool,
     /// Inside a quote: muted text color.
     muted: bool,
-    /// Inside a table cell: the table's direction (`true` = RTL), used for
-    /// every paragraph instead of the paragraph's own first strong letter.
+    /// The direction every paragraph is set in, instead of the paragraph's
+    /// own first strong letter (table cells, blocks with `dir`).
     rtl: Option<bool>,
+    color: Option<&'d str>,
+    size: Option<i32>,
+    /// Font stack index to try first.
+    font: Option<usize>,
+    align: Option<Align>,
 }
 
-/// First baseline of a block: `(page, y)`.
+/// First baseline of a block: `(slot, y)`.
 type Baseline = Option<(usize, i32)>;
+
+/// How a run of text is drawn, apart from its shape.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Look {
+    color: Option<String>,
+    highlight: Option<String>,
+    underline: bool,
+    strike: bool,
+    bold: bool,
+    italic: bool,
+}
+
+/// A paragraph's text with its formatting, ready for shaping.
+#[derive(Debug, Default)]
+struct Rich {
+    text: String,
+    isolates: Vec<std::ops::Range<usize>>,
+    spans: Vec<(std::ops::Range<usize>, SpanStyle)>,
+    /// Byte ranges that are not drawn with the default look.
+    looks: Vec<(std::ops::Range<usize>, Look)>,
+}
+
+impl Rich {
+    fn plain(text: &str) -> Rich {
+        Rich {
+            text: text.to_owned(),
+            ..Rich::default()
+        }
+    }
+}
+
+/// How a paragraph is set.
+#[derive(Clone, Copy, Debug)]
+struct TextSet<'a> {
+    size: i32,
+    color: &'a str,
+    align: Align,
+    rtl: Option<bool>,
+    /// Percent of the natural line height.
+    line_height: u32,
+    indent_start: i32,
+    indent_end: i32,
+    first_line: i32,
+    /// Extra room that must fit below the first line.
+    keep: i32,
+}
+
+impl<'a> TextSet<'a> {
+    fn new(size: i32, color: &'a str) -> Self {
+        TextSet {
+            size,
+            color,
+            align: Align::Start,
+            rtl: None,
+            line_height: 100,
+            indent_start: 0,
+            indent_end: 0,
+            first_line: 0,
+            keep: 0,
+        }
+    }
+}
+
+const LINK_COLOR: &str = "#0969DA";
 
 struct Engine<'a> {
     fonts: &'a FontStack,
     opts: &'a LayoutOptions,
     rtl_doc: bool,
     images: &'a BTreeMap<u32, Vec<u8>>,
+    /// Lower-case family name of each font in the stack.
+    families: Vec<Option<String>>,
+    /// While laying out headers and footers: `(page number, pages)`.
+    page_no: std::cell::Cell<Option<(u32, u32)>>,
 }
 
 impl Engine<'_> {
-    fn body_area(&self) -> Area {
-        Area {
-            x: self.opts.margin,
-            width: self.opts.page_width - 2 * self.opts.margin,
-        }
-    }
-
     /// Direction of the first strong character, else the document's.
     fn is_rtl(&self, text: &str) -> bool {
         for c in text.chars() {
@@ -346,15 +630,44 @@ impl Engine<'_> {
         f.ascent(s) + f.descent(s) + f.line_gap(s)
     }
 
-    fn color(&self, ctx: Ctx) -> &str {
-        if ctx.muted {
-            &self.opts.muted_color
-        } else {
-            &self.opts.text_color
+    fn font_index(&self, name: &str) -> Option<usize> {
+        let name = name.trim().to_lowercase();
+        self.families
+            .iter()
+            .position(|f| f.as_deref() == Some(name.as_str()))
+    }
+
+    fn color<'c>(&'c self, ctx: Ctx<'c>) -> &'c str {
+        match ctx.color {
+            Some(c) => c,
+            None if ctx.muted => &self.opts.muted_color,
+            None => &self.opts.text_color,
         }
     }
 
-    fn blocks(&self, flow: &mut Flow, blocks: &[Block], area: Area, ctx: Ctx) -> Result<Baseline> {
+    /// `ctx` with what `style` sets for the blocks inside.
+    fn inherit<'d>(&self, ctx: Ctx<'d>, style: &'d BlockStyle) -> Ctx<'d> {
+        Ctx {
+            rtl: style.dir.map(|d| d == Direction::Rtl).or(ctx.rtl),
+            color: style.color.as_deref().or(ctx.color),
+            size: style.size.or(ctx.size),
+            font: style
+                .font
+                .as_deref()
+                .and_then(|f| self.font_index(f))
+                .or(ctx.font),
+            align: style.align.or(ctx.align),
+            ..ctx
+        }
+    }
+
+    fn blocks<'d>(
+        &self,
+        flow: &mut Flow,
+        blocks: &'d [Block],
+        area: Area,
+        ctx: Ctx<'d>,
+    ) -> Result<Baseline> {
         let mut first = None;
         for b in blocks {
             let baseline = self.block(flow, b, area, ctx)?;
@@ -363,116 +676,410 @@ impl Engine<'_> {
         Ok(first)
     }
 
-    fn block(&self, flow: &mut Flow, block: &Block, area: Area, ctx: Ctx) -> Result<Baseline> {
-        let base = self.opts.base_size;
-        let after = if ctx.tight { base / 4 } else { base * 3 / 4 };
-        match block {
-            Block::Heading { id, level, .. } => {
-                let size = match level {
-                    1 => base * 2,
-                    2 => base * 8 / 5,
-                    3 => base * 13 / 10,
-                    4 => base * 23 / 20,
+    fn block<'d>(
+        &self,
+        flow: &mut Flow,
+        block: &'d Block,
+        area: Area,
+        outer: Ctx<'d>,
+    ) -> Result<Baseline> {
+        let empty = BlockStyle::default();
+        let style = block.style().unwrap_or(&empty);
+        let ctx = self.inherit(outer, style);
+        let base = ctx.size.unwrap_or(self.opts.base_size);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+
+        // Default space before and after each kind of block.
+        let after_para = if outer.tight { base / 4 } else { base * 3 / 4 };
+        let heading_size = |level: u8| {
+            let b = outer.size.unwrap_or(self.opts.base_size);
+            style.size.unwrap_or(match level {
+                1 => b * 2,
+                2 => b * 8 / 5,
+                3 => b * 13 / 10,
+                4 => b * 23 / 20,
+                _ => b,
+            })
+        };
+        let (before, after) = match block {
+            Block::Heading { level, .. } => {
+                let size = heading_size(*level);
+                (size * 3 / 4, size / 3)
+            }
+            Block::Paragraph { .. } => (0, after_para),
+            Block::List { .. } => (0, if outer.tight { 0 } else { base / 2 }),
+            Block::Quote { .. } => (0, base / 4),
+            Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
+            Block::Image { .. } => (0, base * 3 / 4),
+            Block::PageBreak { page, .. } => {
+                flow.page_break(page.as_ref());
+                return Ok(None);
+            }
+        };
+        flow.space(style.space_before.unwrap_or(before));
+
+        // Paragraphs and headings indent their own lines; other blocks
+        // are narrowed.
+        let text_block = matches!(block, Block::Heading { .. } | Block::Paragraph { .. });
+        let mut inner = if text_block {
+            area
+        } else {
+            area.inset(
+                style.indent_start.unwrap_or(0),
+                style.indent_end.unwrap_or(0),
+                rtl,
+            )
+        };
+        let shade = style.background.as_deref();
+        let pad = base / 3;
+        let start = flow.mark();
+        let start_y = flow.y;
+        if shade.is_some() {
+            flow.y += pad;
+            inner = inner.inset(pad, pad, rtl);
+        }
+
+        let first = match block {
+            Block::Heading { id, content, .. } | Block::Paragraph { id, content, .. } => {
+                let size = match block {
+                    Block::Heading { level, .. } => heading_size(*level),
                     _ => base,
                 };
-                let text = block.own_text().unwrap_or_default();
-                let isolates = code_spans(block);
-                flow.space(size * 3 / 4);
-                // Keep the heading with at least two lines of what follows.
-                let keep = 2 * self.body_line_height();
-                let first = self.text(
-                    flow,
-                    Some(id),
-                    &text,
-                    &isolates,
-                    size,
-                    self.color(ctx),
-                    area,
-                    ctx.rtl,
-                    keep,
-                )?;
-                flow.y += size / 3;
-                Ok(first)
+                let rich = self.rich(content, size, ctx.font);
+                let set = TextSet {
+                    align: ctx.align.unwrap_or(Align::Start),
+                    rtl: ctx.rtl,
+                    line_height: style.line_height.unwrap_or(100),
+                    indent_start: style.indent_start.unwrap_or(0),
+                    indent_end: style.indent_end.unwrap_or(0),
+                    first_line: style.first_line.unwrap_or(0),
+                    keep: match block {
+                        // Keep a heading with two lines of what follows.
+                        Block::Heading { .. } => 2 * self.body_line_height(),
+                        _ => 0,
+                    },
+                    ..TextSet::new(size, self.color(ctx))
+                };
+                self.text(flow, Some(id), &rich, &set, inner)?
             }
-            Block::Paragraph { id, .. } => {
-                let text = block.own_text().unwrap_or_default();
-                let isolates = code_spans(block);
-                let first = self.text(
-                    flow,
-                    Some(id),
-                    &text,
-                    &isolates,
-                    base,
-                    self.color(ctx),
-                    area,
-                    ctx.rtl,
-                    0,
-                )?;
-                flow.y += after;
-                Ok(first)
+            Block::List { ordered, items, .. } => self.list(flow, *ordered, items, inner, ctx)?,
+            Block::Quote { blocks, .. } => self.quote(flow, blocks, inner, ctx)?,
+            Block::Code { id, text, .. } => {
+                let size = style.size.unwrap_or(base * 9 / 10);
+                let color = ctx.color.unwrap_or(&self.opts.text_color);
+                self.code(flow, id, text, size, color, shade.is_none(), inner)?
             }
-            Block::List { ordered, items, .. } => self.list(flow, *ordered, items, area, ctx),
-            Block::Quote { blocks, .. } => self.quote(flow, blocks, area, ctx),
-            Block::Code { id, text, .. } => self.code(flow, id, text, area),
-            Block::Table { rows, .. } => self.table(flow, rows, area, ctx),
+            Block::Table {
+                rows,
+                widths,
+                header_rows,
+                border,
+                ..
+            } => self.table(
+                flow,
+                rows,
+                widths.as_deref(),
+                *header_rows as usize,
+                border.as_ref(),
+                inner,
+                ctx,
+            )?,
             Block::Image {
                 id,
                 image,
                 alt,
                 width,
-            } => self.image(flow, id, *image, alt, *width, area),
-            Block::PageBreak { .. } => {
-                if !flow.at_top() {
-                    flow.new_page();
-                }
-                Ok(None)
+                caption,
+                ..
+            } => self.image(flow, id, *image, alt, *width, caption, inner, ctx)?,
+            Block::PageBreak { .. } => None,
+        };
+
+        if let Some(fill) = shade {
+            flow.y += pad;
+            let shade_area = if text_block {
+                area
+            } else {
+                area.inset(
+                    style.indent_start.unwrap_or(0),
+                    style.indent_end.unwrap_or(0),
+                    rtl,
+                )
+            };
+            self.paint_behind(flow, start, start_y, shade_area, fill);
+        }
+        flow.y += style.space_after.unwrap_or(after);
+        Ok(first)
+    }
+
+    /// Paints `fill` behind everything laid out since `start`, column by
+    /// column.
+    fn paint_behind(
+        &self,
+        flow: &mut Flow,
+        start: (usize, usize),
+        start_y: i32,
+        area: Area,
+        fill: &str,
+    ) {
+        let end = flow.slot();
+        // From the last slot back, so the insert positions stay right.
+        for s in (start.0..=end).rev() {
+            let slot = flow.slots[s];
+            let y0 = if s == start.0 { start_y } else { slot.top };
+            let y1 = if s == end { flow.y } else { slot.bottom };
+            if y1 <= y0 {
+                continue;
             }
+            let at = if s == start.0 { start.1 } else { 0 };
+            flow.insert_at(
+                (s, at),
+                Item::Rect(RectItem {
+                    x: area.x,
+                    y: y0,
+                    w: area.width,
+                    h: y1 - y0,
+                    fill: fill.to_owned(),
+                }),
+            );
         }
     }
 
-    /// Shapes `text` and places its lines, breaking pages between lines.
-    /// `keep` is extra room that must fit below the first line.
-    #[allow(clippy::too_many_arguments)]
+    /// The text of `content` with its marks. In headers and footers, spans
+    /// marked `page` and `pages` show the numbers.
+    fn rich(&self, content: &[Span], size: i32, font: Option<usize>) -> Rich {
+        let mut out = Rich::default();
+        let numbers = self.page_no.get();
+        for span in content {
+            let mut look = Look::default();
+            let mut style = SpanStyle {
+                font,
+                ..SpanStyle::default()
+            };
+            let (mut code, mut sup, mut sub, mut link) = (false, false, false, false);
+            let mut text = span.text.as_str();
+            let number;
+            for m in &span.marks {
+                match m {
+                    Mark::Simple(SimpleMark::Bold) => look.bold = true,
+                    Mark::Simple(SimpleMark::Italic) => look.italic = true,
+                    Mark::Simple(SimpleMark::Underline) => look.underline = true,
+                    Mark::Simple(SimpleMark::Strike) => look.strike = true,
+                    Mark::Simple(SimpleMark::Code) => code = true,
+                    Mark::Simple(SimpleMark::Sup) => sup = true,
+                    Mark::Simple(SimpleMark::Sub) => sub = true,
+                    Mark::Simple(SimpleMark::Page) | Mark::Simple(SimpleMark::Pages) => {}
+                    Mark::Link { .. } => link = true,
+                    Mark::Color { color } => look.color = Some(color.clone()),
+                    Mark::Highlight { highlight } => look.highlight = Some(highlight.clone()),
+                    Mark::Size { size } => style.size = *size,
+                    Mark::Font { font } => {
+                        style.font = self.font_index(font).or(style.font);
+                    }
+                }
+            }
+            if let Some((page, pages)) = numbers {
+                let marked = |m: SimpleMark| span.marks.contains(&Mark::Simple(m));
+                if marked(SimpleMark::Page) {
+                    number = page.to_string();
+                    text = &number;
+                } else if marked(SimpleMark::Pages) {
+                    number = pages.to_string();
+                    text = &number;
+                }
+            }
+            if link && look.color.is_none() {
+                look.color = Some(LINK_COLOR.into());
+            }
+            let own = if style.size > 0 { style.size } else { size };
+            if sup || sub {
+                style.size = own * 7 / 10;
+                style.rise = if sup { own * 35 / 100 } else { -own * 15 / 100 };
+            }
+            let range = out.text.len()..out.text.len() + text.len();
+            out.text.push_str(text);
+            if range.is_empty() {
+                continue;
+            }
+            if style != SpanStyle::default() {
+                match out.spans.last_mut() {
+                    Some((r, s)) if r.end == range.start && *s == style => r.end = range.end,
+                    _ => out.spans.push((range.clone(), style)),
+                }
+            }
+            if look != Look::default() {
+                match out.looks.last_mut() {
+                    Some((r, l)) if r.end == range.start && *l == look => r.end = range.end,
+                    _ => out.looks.push((range.clone(), look)),
+                }
+            }
+            if code {
+                // Neighbouring code spans form one isolate.
+                match out.isolates.last_mut() {
+                    Some(last) if last.end == range.start => last.end = range.end,
+                    _ => out.isolates.push(range),
+                }
+            }
+        }
+        out
+    }
+
+    /// Shapes `rich` and places its lines, breaking pages between lines.
     fn text(
         &self,
         flow: &mut Flow,
         block: Option<&str>,
-        text: &str,
-        isolates: &[std::ops::Range<usize>],
-        size: i32,
-        color: &str,
+        rich: &Rich,
+        set: &TextSet,
         area: Area,
-        rtl: Option<bool>,
-        keep: i32,
     ) -> Result<Baseline> {
-        let rtl = rtl.unwrap_or_else(|| self.is_rtl(text));
+        // Headers and footers are drawn on every page: decoration.
+        let block = if self.page_no.get().is_some() {
+            None
+        } else {
+            block
+        };
+        let rtl = set.rtl.unwrap_or_else(|| self.is_rtl(&rich.text));
         let style = ParagraphStyle {
-            size,
+            size: set.size,
             base: if rtl {
                 BaseDirection::Rtl
             } else {
                 BaseDirection::Ltr
             },
             language: None,
-            isolates: isolates.to_vec(),
+            isolates: rich.isolates.clone(),
+            spans: rich.spans.clone(),
         };
-        let para = Paragraph::shape(self.fonts, text, &style)?;
+        let para = Paragraph::shape(self.fonts, &rich.text, &style)?;
+        let mut look_at = vec![0usize; rich.text.len() + 1];
+        let mut looks = vec![Look::default()];
+        for (r, look) in &rich.looks {
+            looks.push(look.clone());
+            look_at[r.clone()].fill(looks.len() - 1);
+        }
+
+        let full = (area.width - set.indent_start - set.indent_end).max(1);
+        let lines = para.break_lines_indented((full - set.first_line).max(1), full);
+        let count = lines.len();
         let mut first = None;
-        for (n, line) in para.break_lines(area.width).iter().enumerate() {
-            flow.ensure(line.height() + if n == 0 { keep } else { 0 });
-            let baseline = flow.y + line.ascent;
-            let x = if rtl {
-                area.x + area.width - line.width
+        for (n, mut line) in lines.into_iter().enumerate() {
+            let natural = line.height();
+            let height = (i64::from(natural) * i64::from(set.line_height) / 100) as i32;
+            flow.ensure(height + if n == 0 { set.keep } else { 0 });
+            let baseline = flow.y + line.ascent + (height - natural) / 2;
+            let indent = set.indent_start + if n == 0 { set.first_line } else { 0 };
+            let (left, right) = if rtl {
+                (area.x + set.indent_end, area.x + area.width - indent)
             } else {
-                area.x
+                (area.x + indent, area.x + area.width - set.indent_end)
             };
-            for run in para.glyph_runs(line) {
-                flow.push(glyph_item(block, run, size, color, x, baseline));
+            let last = n + 1 == count || rich.text[line.range.clone()].ends_with('\n');
+            if set.align == Align::Justify && !last {
+                justify(&mut line, &rich.text, right - left);
             }
-            first = first.or(Some((flow.pages.len() - 1, baseline)));
-            flow.y += line.height();
+            let x = match (set.align, rtl) {
+                (Align::Center, _) => left + (right - left - line.width) / 2,
+                (Align::Start | Align::Justify, false) | (Align::End, true) => left,
+                (Align::Start | Align::Justify, true) | (Align::End, false) => right - line.width,
+            };
+            self.draw_line(
+                flow, block, &para, &line, &looks, &look_at, set, x, baseline,
+            );
+            first = first.or(Some((flow.slot(), baseline)));
+            flow.y += height;
         }
         Ok(first)
+    }
+
+    /// Draws one line: highlights, then the glyphs in runs of one font,
+    /// size and look, then underlines and strike-through lines.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_line(
+        &self,
+        flow: &mut Flow,
+        block: Option<&str>,
+        para: &Paragraph,
+        line: &Line,
+        looks: &[Look],
+        look_at: &[usize],
+        set: &TextSet,
+        x: i32,
+        baseline: i32,
+    ) {
+        let mut groups: Vec<(usize, GlyphItem, i32, i32)> = Vec::new();
+        let mut prev_cluster = None;
+        for g in &line.glyphs {
+            let look = look_at[g.cluster];
+            let new = groups.last().is_none_or(|(l, item, _, _)| {
+                *l != look || item.font != g.font as u32 || item.size != g.size
+            });
+            if new {
+                let l = &looks[look];
+                groups.push((
+                    look,
+                    GlyphItem {
+                        block: block.map(str::to_owned),
+                        font: g.font as u32,
+                        size: g.size,
+                        color: l.color.clone().unwrap_or_else(|| set.color.to_owned()),
+                        x: x + g.x,
+                        y: baseline,
+                        glyphs: Vec::new(),
+                        clusters: Vec::new(),
+                        bold: if l.bold { (g.size * 3 / 100).max(1) } else { 0 },
+                        slant: if l.italic { 200 } else { 0 },
+                    },
+                    g.x,
+                    g.x,
+                ));
+                prev_cluster = None;
+            }
+            let (_, item, lo, hi) = groups.last_mut().expect("a group was just pushed");
+            if block.is_some() && prev_cluster != Some(g.cluster) {
+                item.clusters
+                    .push((item.glyphs.len() as u32, para.char_index(g.cluster) as u32));
+                prev_cluster = Some(g.cluster);
+            }
+            item.glyphs.push((g.id, x + g.x - item.x, g.y));
+            *lo = (*lo).min(g.x);
+            *hi = (*hi).max(g.x + g.advance);
+        }
+
+        let rect = |x0: i32, y: i32, w: i32, h: i32, fill: &str| {
+            Item::Rect(RectItem {
+                x: x0,
+                y,
+                w,
+                h,
+                fill: fill.to_owned(),
+            })
+        };
+        for (look, _, lo, hi) in &groups {
+            if let Some(fill) = &looks[*look].highlight {
+                let top = baseline - line.ascent;
+                flow.push(rect(x + lo, top, hi - lo, line.ascent + line.descent, fill));
+            }
+        }
+        let mut lines = Vec::new();
+        for (look, item, lo, hi) in groups {
+            let l = &looks[look];
+            let thick = (item.size / 18).max(30);
+            if l.underline {
+                let y = baseline + item.size * 12 / 100;
+                lines.push(rect(x + lo, y, hi - lo, thick, &item.color));
+            }
+            if l.strike {
+                let y = baseline - item.size * 30 / 100 - thick / 2;
+                lines.push(rect(x + lo, y, hi - lo, thick, &item.color));
+            }
+            if !item.glyphs.is_empty() {
+                flow.push(Item::Glyphs(item));
+            }
+        }
+        for l in lines {
+            flow.push(l);
+        }
     }
 
     /// Shapes a short decoration (bullet, page number) as one line.
@@ -486,230 +1093,331 @@ impl Engine<'_> {
             },
             language: None,
             isolates: Vec::new(),
+            spans: Vec::new(),
         };
         let para = Paragraph::shape(self.fonts, text, &style)?;
         let line = para.break_lines(i32::MAX).remove(0);
         Ok((para.glyph_runs(&line), line))
     }
 
-    fn list(
+    fn list<'d>(
         &self,
         flow: &mut Flow,
         ordered: bool,
-        items: &[Vec<Block>],
+        items: &'d [Vec<Block>],
         area: Area,
-        ctx: Ctx,
+        ctx: Ctx<'d>,
     ) -> Result<Baseline> {
-        let base = self.opts.base_size;
+        let base = ctx.size.unwrap_or(self.opts.base_size);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
         let indent = base * 2;
         let gap = base / 2;
-        let inner = Area {
-            x: if self.rtl_doc {
-                area.x
-            } else {
-                area.x + indent
-            },
-            width: area.width - indent,
-        };
+        let inner = area.inset(indent, 0, rtl);
         let item_ctx = Ctx { tight: true, ..ctx };
         let mut first = None;
         for (i, item) in items.iter().enumerate() {
-            let Some((page, baseline)) = self.blocks(flow, item, inner, item_ctx)? else {
+            let Some((slot, baseline)) = self.blocks(flow, item, inner, item_ctx)? else {
                 continue;
             };
-            first = first.or(Some((page, baseline)));
+            first = first.or(Some((slot, baseline)));
             let marker = if ordered {
                 format!("{}.", i + 1)
             } else {
                 "•".to_string()
             };
-            let (runs, line) = self.decoration(&marker, base, self.rtl_doc)?;
-            let x = if self.rtl_doc {
+            let (runs, line) = self.decoration(&marker, base, rtl)?;
+            let x = if rtl {
                 area.x + area.width - indent + gap
             } else {
                 area.x + indent - gap - line.width
             };
             for run in runs {
-                let item = glyph_item(None, run, base, self.color(ctx), x, baseline);
-                flow.pages[page].items.push(item);
+                flow.push_to(slot, glyph_item(run, self.color(ctx), x, baseline));
             }
         }
-        flow.space(if ctx.tight { 0 } else { base / 2 });
         Ok(first)
     }
 
-    fn quote(&self, flow: &mut Flow, blocks: &[Block], area: Area, ctx: Ctx) -> Result<Baseline> {
-        let base = self.opts.base_size;
+    fn quote<'d>(
+        &self,
+        flow: &mut Flow,
+        blocks: &'d [Block],
+        area: Area,
+        ctx: Ctx<'d>,
+    ) -> Result<Baseline> {
+        let base = ctx.size.unwrap_or(self.opts.base_size);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
         let bar = 300;
-        let pad = base;
-        let inner = Area {
-            x: if self.rtl_doc {
-                area.x
-            } else {
-                area.x + bar + pad
-            },
-            width: area.width - bar - pad,
-        };
-        let bar_x = if self.rtl_doc {
+        let inner = area.inset(bar + base, 0, rtl);
+        let bar_x = if rtl {
             area.x + area.width - bar
         } else {
             area.x
         };
-        let start = (flow.pages.len() - 1, flow.y);
+        let start = (flow.slot(), flow.y);
         let first = self.blocks(flow, blocks, inner, Ctx { muted: true, ..ctx })?;
-        let end = (flow.pages.len() - 1, flow.y - base * 3 / 4);
-        for p in start.0..=end.0 {
-            let y0 = if p == start.0 { start.1 } else { flow.top };
-            let y1 = if p == end.0 { end.1 } else { flow.bottom };
+        let end = (flow.slot(), flow.y - base * 3 / 4);
+        for s in start.0..=end.0 {
+            let slot = flow.slots[s];
+            let y0 = if s == start.0 { start.1 } else { slot.top };
+            let y1 = if s == end.0 { end.1 } else { slot.bottom };
             if y1 > y0 {
-                flow.pages[p].items.push(Item::Rect(RectItem {
+                let rule = Item::Rect(RectItem {
                     x: bar_x,
                     y: y0,
                     w: bar,
                     h: y1 - y0,
                     fill: self.opts.rule_color.clone(),
-                }));
+                });
+                flow.push_to(s, rule);
             }
         }
-        flow.y += base / 4;
         Ok(first)
     }
 
-    fn code(&self, flow: &mut Flow, id: &str, text: &str, area: Area) -> Result<Baseline> {
+    #[allow(clippy::too_many_arguments)]
+    fn code(
+        &self,
+        flow: &mut Flow,
+        id: &str,
+        text: &str,
+        size: i32,
+        color: &str,
+        shade: bool,
+        area: Area,
+    ) -> Result<Baseline> {
         let base = self.opts.base_size;
-        let pad = base / 2;
-        flow.space(base / 4);
+        let pad = if shade { base / 2 } else { 0 };
         let start = flow.mark();
         let start_y = flow.y;
         flow.y += pad;
-        let inner = Area {
-            x: area.x + pad,
-            width: area.width - 2 * pad,
+        let inner = area.inset(pad, pad, false);
+        let set = TextSet {
+            rtl: Some(false),
+            ..TextSet::new(size, color)
         };
-        let size = base * 9 / 10;
-        let first = self.text(
-            flow,
-            Some(id),
-            text,
-            &[],
-            size,
-            &self.opts.text_color,
-            inner,
-            Some(false),
-            0,
-        )?;
+        let first = self.text(flow, Some(id), &Rich::plain(text), &set, inner)?;
         flow.y += pad;
-        // Shade behind the code, page by page, painted before its glyphs.
-        let end_page = flow.pages.len() - 1;
-        for p in start.0..=end_page {
-            let y0 = if p == start.0 { start_y } else { flow.top };
-            let y1 = if p == end_page { flow.y } else { flow.bottom };
-            let at = if p == start.0 { start.1 } else { 0 };
-            flow.pages[p].items.insert(
-                at,
-                Item::Rect(RectItem {
-                    x: area.x,
-                    y: y0,
-                    w: area.width,
-                    h: y1 - y0,
-                    fill: self.opts.shade_color.clone(),
-                }),
-            );
+        if shade {
+            self.paint_behind(flow, start, start_y, area, &self.opts.shade_color);
         }
-        flow.y += base * 3 / 4;
         Ok(first)
     }
 
-    fn table(
+    #[allow(clippy::too_many_arguments)]
+    fn table<'d>(
         &self,
         flow: &mut Flow,
-        rows: &[Vec<Vec<Block>>],
+        rows: &'d [Vec<Cell>],
+        widths: Option<&[u32]>,
+        header_rows: usize,
+        border: Option<&Border>,
         area: Area,
-        ctx: Ctx,
+        ctx: Ctx<'d>,
     ) -> Result<Baseline> {
-        let cols = rows.iter().map(Vec::len).max().unwrap_or(0) as i32;
+        let grid = Grid::place(rows);
+        let cols = grid.cols;
         if cols == 0 {
             return Ok(None);
         }
-        let base = self.opts.base_size;
+        let n_rows = rows.len();
+        let base = ctx.size.unwrap_or(self.opts.base_size);
         let pad = base / 3;
-        let border = 50;
-        let col_w = area.width / cols;
-        let table_w = col_w * cols;
-        let line = |x, y, w, h| {
-            Item::Rect(RectItem {
-                x,
-                y,
-                w,
-                h,
-                fill: self.opts.rule_color.clone(),
-            })
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+        let (line_w, line_color) = match border {
+            Some(b) => (b.width, b.color.as_str()),
+            None => (50, self.opts.rule_color.as_str()),
         };
-        flow.space(base / 4);
+
+        // Column edges from the relative widths.
+        let given: Vec<u64> = widths
+            .unwrap_or_default()
+            .iter()
+            .map(|&w| u64::from(w.max(1)))
+            .collect();
+        let mean = if given.is_empty() {
+            1
+        } else {
+            (given.iter().sum::<u64>() / given.len() as u64).max(1)
+        };
+        let weights: Vec<u64> = (0..cols)
+            .map(|c| given.get(c).copied().unwrap_or(mean))
+            .collect();
+        let total: u64 = weights.iter().sum();
+        let mut edges = vec![0i32];
+        let mut acc = 0u64;
+        for w in &weights {
+            acc += w;
+            edges.push((acc * area.width.max(0) as u64 / total) as i32);
+        }
+        let table_w = edges[cols];
+
+        // Lay out each cell on its own endless page to measure it.
+        let cell_ctx = Ctx {
+            tight: true,
+            rtl: Some(rtl),
+            ..ctx
+        };
+        let mut laid = Vec::with_capacity(grid.cells.len());
+        for p in &grid.cells {
+            let mut f = Flow::unbounded();
+            let w = edges[p.col + p.cols] - edges[p.col] - 2 * pad;
+            let cell_area = Area {
+                x: 0,
+                width: w.max(1),
+            };
+            self.blocks(&mut f, &p.cell.blocks, cell_area, cell_ctx)?;
+            let h = (f.y - base / 4).max(0);
+            laid.push((f.pages.remove(0).items, h));
+        }
+        let mut row_h = vec![2 * pad; n_rows];
+        for (p, (_, h)) in grid.cells.iter().zip(&laid) {
+            if p.rows == 1 {
+                row_h[p.row] = row_h[p.row].max(h + 2 * pad);
+            }
+        }
+        for (p, (_, h)) in grid.cells.iter().zip(&laid) {
+            if p.rows > 1 {
+                let have: i32 = row_h[p.row..p.row + p.rows].iter().sum();
+                if h + 2 * pad > have {
+                    row_h[p.row + p.rows - 1] += h + 2 * pad - have;
+                }
+            }
+        }
+
+        // Rows joined by a cell that spans them stay on one page.
+        let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut r = 0;
+        while r < n_rows {
+            let mut end = r + 1;
+            let mut i = r;
+            while i < end {
+                for p in grid.cells.iter().filter(|p| p.row == i) {
+                    end = end.max(p.row + p.rows);
+                }
+                i += 1;
+            }
+            groups.push(r..end);
+            r = end;
+        }
+        let header_rows = header_rows.min(n_rows);
+        let shaded = |row: usize| {
+            if header_rows > 0 {
+                row < header_rows
+            } else {
+                row == 0
+            }
+        };
+
         let mut first = None;
-        for (r, row) in rows.iter().enumerate() {
-            // Lay out each cell on its own endless page to measure it.
-            let mut cells = Vec::new();
-            for cell in row {
-                let mut f = Flow::unbounded();
-                let cell_area = Area {
-                    x: 0,
-                    width: col_w - 2 * pad,
-                };
-                let cell_ctx = Ctx {
-                    tight: true,
-                    rtl: Some(self.rtl_doc),
-                    ..ctx
-                };
-                self.blocks(&mut f, cell, cell_area, cell_ctx)?;
-                let h = (f.y - base / 4).max(0);
-                cells.push((f.pages.remove(0).items, h));
-            }
-            let row_h = cells.iter().map(|c| c.1).max().unwrap_or(0) + 2 * pad;
-            flow.ensure(row_h);
+        let draw = |flow: &mut Flow, g: &std::ops::Range<usize>, first: &mut Baseline| {
             let y0 = flow.y;
-            if r == 0 {
-                flow.push(Item::Rect(RectItem {
-                    x: area.x,
-                    y: y0,
-                    w: table_w,
-                    h: row_h,
-                    fill: self.opts.shade_color.clone(),
-                }));
-            }
-            for (c, (items, _)) in cells.into_iter().enumerate() {
-                let visual = if self.rtl_doc {
-                    cols - 1 - c as i32
-                } else {
-                    c as i32
+            let group_h: i32 = row_h[g.clone()].iter().sum();
+            for (p, (items, h)) in grid.cells.iter().zip(&laid) {
+                if !g.contains(&p.row) {
+                    continue;
+                }
+                // Edges are logical; RTL tables start on the right.
+                let cw = edges[p.col + p.cols] - edges[p.col];
+                let cx = area.x
+                    + if rtl {
+                        table_w - edges[p.col + p.cols]
+                    } else {
+                        edges[p.col]
+                    };
+                let cy = y0 + row_h[g.start..p.row].iter().sum::<i32>();
+                let ch: i32 = row_h[p.row..p.row + p.rows].iter().sum();
+                let fill = p
+                    .cell
+                    .background
+                    .as_deref()
+                    .or(shaded(p.row).then_some(self.opts.shade_color.as_str()));
+                if let Some(fill) = fill {
+                    flow.push(Item::Rect(RectItem {
+                        x: cx,
+                        y: cy,
+                        w: cw,
+                        h: ch,
+                        fill: fill.to_owned(),
+                    }));
+                }
+                let free = ch - 2 * pad - h;
+                let dy = match p.cell.valign {
+                    Some(VAlign::Middle) => free / 2,
+                    Some(VAlign::Bottom) => free,
+                    _ => 0,
                 };
-                let dx = area.x + visual * col_w + pad;
-                let dy = y0 + pad;
                 for item in items {
-                    let item = translate(item, dx, dy);
-                    if let (None, Item::Glyphs(g)) = (&first, &item) {
-                        first = Some((flow.pages.len() - 1, g.y));
+                    let item = translate(item.clone(), cx + pad, cy + pad + dy);
+                    if let (None, Item::Glyphs(gl)) = (&*first, &item) {
+                        *first = Some((flow.slot(), gl.y));
                     }
                     flow.push(item);
                 }
+                if line_w > 0 {
+                    for (x, y, w, h) in [(cx, cy, cw, line_w), (cx, cy, line_w, ch)] {
+                        flow.push(Item::Rect(RectItem {
+                            x,
+                            y,
+                            w,
+                            h,
+                            fill: line_color.to_owned(),
+                        }));
+                    }
+                }
             }
-            // Grid: line above the row, side lines, and line below the last row.
-            flow.push(line(area.x, y0, table_w, border));
-            for c in 0..=cols {
-                flow.push(line(area.x + c * col_w, y0, border, row_h));
+            if line_w > 0 {
+                flow.push(Item::Rect(RectItem {
+                    x: area.x + table_w,
+                    y: y0,
+                    w: line_w,
+                    h: group_h,
+                    fill: line_color.to_owned(),
+                }));
             }
-            flow.y += row_h;
-            if r + 1 == rows.len() || flow.paginate && flow.y + border > flow.bottom {
-                flow.push(line(area.x, flow.y, table_w, border));
+            flow.y += group_h;
+        };
+        let bottom_line = |flow: &mut Flow| {
+            if line_w > 0 {
+                flow.push(Item::Rect(RectItem {
+                    x: area.x,
+                    y: flow.y,
+                    w: table_w + line_w,
+                    h: line_w,
+                    fill: line_color.to_owned(),
+                }));
             }
+        };
+        let heads: Vec<_> = groups
+            .iter()
+            .filter(|g| g.end <= header_rows)
+            .cloned()
+            .collect();
+        let mut drawn_here = false;
+        for g in &groups {
+            let h: i32 = row_h[g.clone()].iter().sum();
+            if flow.paginate && flow.y + h > flow.bottom() && !flow.at_top() {
+                if drawn_here {
+                    bottom_line(flow);
+                }
+                flow.next_column();
+                if g.start >= header_rows {
+                    for head in &heads {
+                        draw(flow, head, &mut first);
+                    }
+                }
+            }
+            draw(flow, g, &mut first);
+            drawn_here = true;
         }
-        flow.y += base * 3 / 4;
+        bottom_line(flow);
         Ok(first)
     }
 
-    /// Images are not embedded yet: draw a box with the alt text.
     /// An image at its natural size (96 pixels per inch) or its preferred
-    /// width, scaled down to fit the area and the page, centred.
+    /// width, scaled down to fit the area and the page, centred unless the
+    /// block says otherwise, with its caption under it.
+    #[allow(clippy::too_many_arguments)]
     fn image(
         &self,
         flow: &mut Flow,
@@ -717,41 +1425,65 @@ impl Engine<'_> {
         image: u32,
         alt: &str,
         width: Option<i32>,
+        caption: &[Span],
         area: Area,
+        ctx: Ctx,
     ) -> Result<Baseline> {
+        let base = ctx.size.unwrap_or(self.opts.base_size);
         let info = self
             .images
             .get(&image)
             .and_then(|d| tmo_core::image::image_info(d));
-        let Some(info) = info else {
-            return self.image_placeholder(flow, alt, area);
-        };
-        let (iw, ih) = (i64::from(info.width), i64::from(info.height));
-        // 1 px = 1/96 in = 75 tu.
-        let mut w = width.map_or(iw * 75, i64::from).min(i64::from(area.width));
-        let mut h = w * ih / iw;
-        if flow.paginate {
-            let max_h = i64::from(flow.bottom - flow.top);
-            if h > max_h {
-                h = max_h;
-                w = h * iw / ih;
+        match info {
+            None => self.image_placeholder(flow, alt, area)?,
+            Some(info) => {
+                let (iw, ih) = (i64::from(info.width), i64::from(info.height));
+                // 1 px = 1/96 in = 75 tu.
+                let mut w = width.map_or(iw * 75, i64::from).min(i64::from(area.width));
+                let mut h = w * ih / iw;
+                if flow.paginate {
+                    let max_h = i64::from(flow.bottom() - flow.top());
+                    if h > max_h {
+                        h = max_h;
+                        w = h * iw / ih;
+                    }
+                }
+                let (w, h) = (w.max(1) as i32, h.max(1) as i32);
+                flow.ensure(h);
+                let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+                let x = match (ctx.align, rtl) {
+                    (Some(Align::Start), false) | (Some(Align::End), true) => area.x,
+                    (Some(Align::Start), true) | (Some(Align::End), false) => {
+                        area.x + area.width - w
+                    }
+                    _ => area.x + (area.width - w) / 2,
+                };
+                flow.push(Item::Image(ImageItem {
+                    block: Some(id.to_string()),
+                    image,
+                    x,
+                    y: flow.y,
+                    w,
+                    h,
+                }));
+                flow.y += h;
             }
         }
-        let (w, h) = (w.max(1) as i32, h.max(1) as i32);
-        flow.ensure(h);
-        flow.push(Item::Image(ImageItem {
-            block: Some(id.to_string()),
-            image,
-            x: area.x + (area.width - w) / 2,
-            y: flow.y,
-            w,
-            h,
-        }));
-        flow.y += h + self.opts.base_size * 3 / 4;
+        if !caption.is_empty() {
+            flow.y += base / 3;
+            let size = base * 9 / 10;
+            let rich = self.rich(caption, size, ctx.font);
+            let set = TextSet {
+                align: ctx.align.unwrap_or(Align::Center),
+                rtl: ctx.rtl,
+                ..TextSet::new(size, ctx.color.unwrap_or(&self.opts.muted_color))
+            };
+            self.text(flow, None, &rich, &set, area)?;
+        }
         Ok(None)
     }
 
-    fn image_placeholder(&self, flow: &mut Flow, alt: &str, area: Area) -> Result<Baseline> {
+    fn image_placeholder(&self, flow: &mut Flow, alt: &str, area: Area) -> Result<()> {
         let base = self.opts.base_size;
         let h = base * 6;
         flow.ensure(h);
@@ -769,65 +1501,164 @@ impl Engine<'_> {
         let x = area.x + (area.width - line.width) / 2;
         let baseline = y0 + (h + line.ascent - line.descent) / 2;
         for run in runs {
-            flow.push(glyph_item(
-                None,
-                run,
-                size,
-                &self.opts.muted_color,
-                x,
-                baseline,
-            ));
+            flow.push(glyph_item(run, &self.opts.muted_color, x, baseline));
         }
-        flow.y += h + base * 3 / 4;
-        Ok(None)
+        flow.y += h;
+        Ok(())
     }
 
-    fn number_pages(&self, pages: &mut [Page]) -> Result<()> {
-        let size = self.opts.base_size * 9 / 10;
+    /// Headers, footers and page numbers, once the number of pages is known.
+    fn decorate(&self, pages: &mut [Page], page_setup: &[usize], setups: &[Setup]) -> Result<()> {
+        let total = pages.len() as u32;
+        let mut number = 0u32;
+        let mut prev = None;
         for (i, page) in pages.iter_mut().enumerate() {
-            let (runs, line) = self.decoration(&(i + 1).to_string(), size, false)?;
+            let si = page_setup[i];
+            let s = &setups[si];
+            number = match (prev != Some(si), s.first_number) {
+                (true, Some(n)) => n,
+                _ => number + 1,
+            };
+            prev = Some(si);
+            self.page_no.set(Some((number, total)));
+            let result = self.decorate_page(page, s, number);
+            self.page_no.set(None);
+            result?;
+        }
+        Ok(())
+    }
+
+    fn decorate_page(&self, page: &mut Page, s: &Setup, number: u32) -> Result<()> {
+        let base = self.opts.base_size;
+        let place = |page: &mut Page, blocks: &[Block], top: i32, room: i32| -> Result<()> {
+            let mut f = Flow::unbounded();
+            let area = Area {
+                x: 0,
+                width: s.body_width(),
+            };
+            let ctx = Ctx {
+                tight: true,
+                ..Ctx::default()
+            };
+            self.blocks(&mut f, blocks, area, ctx)?;
+            let h = (f.y - base / 4).max(0);
+            let y = top + ((room - h) / 2).max(0);
+            for item in f.pages.remove(0).items {
+                page.items.push(translate(item, s.left(), y));
+            }
+            Ok(())
+        };
+        if !s.header.is_empty() {
+            place(page, &s.header, 0, s.margins.top)?;
+        }
+        if !s.footer.is_empty() {
+            let bottom = s.margins.bottom;
+            place(page, &s.footer, s.height - bottom, bottom)?;
+        } else if s.numbers {
+            let size = base * 9 / 10;
+            let (runs, line) = self.decoration(&number.to_string(), size, false)?;
             let x = (page.width - line.width) / 2;
-            let baseline = page.height - self.opts.margin / 2;
+            let baseline = page.height - s.margins.bottom / 2;
             for run in runs {
-                page.items.push(glyph_item(
-                    None,
-                    run,
-                    size,
-                    &self.opts.muted_color,
-                    x,
-                    baseline,
-                ));
+                let item = glyph_item(run, &self.opts.muted_color, x, baseline);
+                page.items.push(item);
             }
         }
         Ok(())
     }
 }
 
-fn glyph_item(
-    block: Option<&str>,
-    run: GlyphRun,
-    size: i32,
-    color: &str,
-    line_x: i32,
-    baseline: i32,
-) -> Item {
+/// Spreads the room left on a line over its spaces.
+fn justify(line: &mut Line, text: &str, width: i32) {
+    let extra = width - line.width;
+    let is_space = |cluster: usize| {
+        text[cluster..]
+            .chars()
+            .next()
+            .is_some_and(|c| c == ' ' || c == '\u{a0}')
+    };
+    let spaces = line.glyphs.iter().filter(|g| is_space(g.cluster)).count() as i32;
+    if extra <= 0 || spaces == 0 {
+        return;
+    }
+    let (mut shift, mut seen) = (0, 0);
+    for g in &mut line.glyphs {
+        g.x += shift;
+        if is_space(g.cluster) {
+            seen += 1;
+            shift = extra * seen / spaces;
+        }
+    }
+    line.width += extra;
+}
+
+/// A table's cells on the grid of rows and columns.
+struct Grid<'d> {
+    cells: Vec<Placed<'d>>,
+    cols: usize,
+}
+
+struct Placed<'d> {
+    cell: &'d Cell,
+    row: usize,
+    col: usize,
+    rows: usize,
+    cols: usize,
+}
+
+impl<'d> Grid<'d> {
+    /// Each cell goes in the first column of its row that no cell above or
+    /// before it covers.
+    fn place(rows: &'d [Vec<Cell>]) -> Self {
+        const MAX_COLS: usize = 1000;
+        let mut taken: Vec<Vec<bool>> = vec![Vec::new(); rows.len()];
+        let mut cells = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let mut c = 0;
+            for cell in row {
+                while taken[r].get(c).copied().unwrap_or(false) {
+                    c += 1;
+                }
+                if c >= MAX_COLS {
+                    break;
+                }
+                let span_c = (cell.colspan.max(1) as usize).min(MAX_COLS - c);
+                let span_r = (cell.rowspan.max(1) as usize).min(rows.len() - r);
+                for t in &mut taken[r..r + span_r] {
+                    if t.len() < c + span_c {
+                        t.resize(c + span_c, false);
+                    }
+                    t[c..c + span_c].fill(true);
+                }
+                cells.push(Placed {
+                    cell,
+                    row: r,
+                    col: c,
+                    rows: span_r,
+                    cols: span_c,
+                });
+                c += span_c;
+            }
+        }
+        let cols = taken.iter().map(Vec::len).max().unwrap_or(0);
+        Grid { cells, cols }
+    }
+}
+
+/// A decoration run: no block, no clusters.
+fn glyph_item(run: GlyphRun, color: &str, line_x: i32, baseline: i32) -> Item {
     Item::Glyphs(GlyphItem {
-        block: block.map(str::to_owned),
+        block: None,
         // Font stack index for now; `embed_fonts` turns it into a FONT id.
         font: run.font as u32,
-        size,
+        size: run.size,
         color: color.to_owned(),
         x: line_x + run.x,
         y: baseline,
         glyphs: run.glyphs,
-        clusters: match block {
-            Some(_) => run
-                .clusters
-                .into_iter()
-                .map(|(g, c)| (g as u32, c as u32))
-                .collect(),
-            None => Vec::new(),
-        },
+        clusters: Vec::new(),
+        bold: 0,
+        slant: 0,
     })
 }
 
@@ -849,33 +1680,4 @@ fn translate(item: Item, dx: i32, dy: i32) -> Item {
             Item::Rect(r)
         }
     }
-}
-
-/// Byte ranges of a heading's or paragraph's inline code in its text. Each
-/// is laid out as a directional isolate (spec §4.2), so `.tmo` in an Arabic
-/// sentence reads `.tmo`, not `tmo.`.
-fn code_spans(block: &Block) -> Vec<std::ops::Range<usize>> {
-    let content = match block {
-        Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
-        _ => return Vec::new(),
-    };
-    let code = |s: &tmo_core::model::Span| {
-        s.marks
-            .iter()
-            .any(|m| matches!(m, Mark::Simple(SimpleMark::Code)))
-    };
-    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
-    let mut pos = 0;
-    for span in content {
-        let end = pos + span.text.len();
-        if code(span) && end > pos {
-            // Neighbouring code spans form one isolate.
-            match out.last_mut() {
-                Some(last) if last.end == pos => last.end = end,
-                _ => out.push(pos..end),
-            }
-        }
-        pos = end;
-    }
-    out
 }

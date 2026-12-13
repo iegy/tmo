@@ -267,7 +267,7 @@ impl Tree {
                     let tr = self.add("TR", Some(t), w);
                     for cell in row {
                         let td = self.add("TD", Some(tr), w);
-                        self.blocks(cell, td, w);
+                        self.blocks(&cell.blocks, td, w);
                     }
                 }
             }
@@ -557,6 +557,8 @@ fn alpha_key(a: f64) -> u8 {
 fn fill(out: &mut String, color: &str, page: &mut PageOut) {
     let (r, g, b, a) = rgba(color);
     let _ = writeln!(out, "{} {} {} rg", num(r), num(g), num(b));
+    // The same color for strokes, used by synthetic bold.
+    let _ = writeln!(out, "{} {} {} RG", num(r), num(g), num(b));
     if a < 1.0 {
         let k = alpha_key(a);
         page.alphas.insert(k);
@@ -590,6 +592,7 @@ fn text_object(
     runs.sort_by_key(|g| g.x + g.glyphs.first().map_or(0, |&(_, gx, _)| gx));
     out.push_str("q\nBT\n");
     let mut color = String::new();
+    let mut bold = 0;
     // Shapes to draw after the text object: (color, drawing operators).
     let mut after: Vec<(String, String)> = Vec::new();
     for g in runs {
@@ -618,11 +621,23 @@ fn text_object(
         let size = pt(g.size);
         let upem = face.units_per_em() as f64;
         let x0 = pt(g.x + g.glyphs.first().map_or(0, |&(_, gx, _)| gx));
+        // Synthetic bold: fill and stroke the outlines.
+        if g.bold != bold {
+            match g.bold {
+                0 => out.push_str("0 Tr\n"),
+                w => {
+                    let _ = writeln!(out, "{} w 1 j 2 Tr", num(pt(w)));
+                }
+            }
+            bold = g.bold;
+        }
+        let slant = f64::from(g.slant) / 1000.0;
         let _ = writeln!(
             out,
-            "/F{} {} Tf\n0 Ts\n1 0 0 1 {} {} Tm",
+            "/F{} {} Tf\n0 Ts\n1 0 {} 1 {} {} Tm",
             g.font,
             num(size),
+            num6(slant),
             num(x0),
             num(pt(height - g.y))
         );
@@ -642,8 +657,9 @@ fn text_object(
                 page.xobjects.insert((g.font, gid));
                 let _ = write!(
                     shapes,
-                    "q\n{} 0 0 {} {} {} cm\n/G{}_{gid} Do\nQ\n",
+                    "q\n{} 0 {} {} {} {} cm\n/G{}_{gid} Do\nQ\n",
                     num6(k),
+                    num6(k * slant),
                     num6(k),
                     num(pt(g.x + gx)),
                     num(pt(height - g.y - gy)),

@@ -14,6 +14,7 @@ fn sample_doc() -> Document {
                     id: "b1".into(),
                     level: 1,
                     content: vec![Span::plain("تقرير الربع الأول")],
+                    style: Default::default(),
                 },
                 Block::Paragraph {
                     id: "b2".into(),
@@ -22,8 +23,10 @@ fn sample_doc() -> Document {
                         Span::with("12%", Mark::Simple(SimpleMark::Bold)),
                         Span::plain(" مقارنة بـ Q4."),
                     ],
+                    style: Default::default(),
                 },
             ],
+            page: None,
         },
         meta: Some(Metadata {
             title: Some("تقرير".into()),
@@ -224,6 +227,8 @@ fn document_validation() {
         image: 0,
         alt: "  ".into(),
         width: None,
+        caption: Vec::new(),
+        style: Default::default(),
     });
     assert!(doc.to_bytes().is_err(), "images need alt text");
 
@@ -242,6 +247,8 @@ fn document_validation() {
             image,
             alt: "شعار".into(),
             width: Some(20000),
+            caption: Vec::new(),
+            style: Default::default(),
         });
         if let Some(d) = data {
             doc.images.insert(1, d);
@@ -275,9 +282,10 @@ fn document_validation() {
     );
 
     let mut doc = sample_doc();
-    doc.content
-        .blocks
-        .push(Block::PageBreak { id: "b1".into() });
+    doc.content.blocks.push(Block::PageBreak {
+        id: "b1".into(),
+        page: None,
+    });
     assert!(doc.to_bytes().is_err(), "ids must be unique");
 
     // A container without CONT is not a document.

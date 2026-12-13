@@ -14,22 +14,27 @@ fn fixed() -> Document {
     let mut doc = Document::new(
         Manifest::new("ar", Direction::Rtl),
         Content {
+            page: None,
             blocks: vec![
                 Block::Heading {
+                    style: Default::default(),
                     id: "h".into(),
                     level: 1,
                     content: vec![Span::plain("تقرير مشروع TMO")],
                 },
                 Block::Paragraph {
+                    style: Default::default(),
                     id: "p".into(),
                     content: vec![Span::plain(
                         "نص عربي ثابت مع English وأرقام 2026، يتكرر حتى ينقسم. ".repeat(6),
                     )],
                 },
                 Block::List {
+                    style: Default::default(),
                     id: "l".into(),
                     ordered: false,
                     items: vec![vec![Block::Paragraph {
+                        style: Default::default(),
                         id: "li".into(),
                         content: vec![Span::plain("عنصر")],
                     }]],
@@ -219,13 +224,18 @@ fn images_become_tagged_xobjects() {
             .unwrap();
     let blocks = (1..=4)
         .map(|n| Block::Image {
+            caption: Vec::new(),
+            style: Default::default(),
             id: format!("i{n}"),
             image: n,
             alt: format!("صورة {n}"),
             width: Some(3000),
         })
         .collect();
-    let mut doc = Document::new(Manifest::new("ar", Direction::Rtl), Content { blocks });
+    let mut doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content { page: None, blocks },
+    );
     doc.images = [(1, png), (2, jpg.clone()), (3, webp), (4, broken)].into();
     let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
     let pdf = to_pdf(&fixed, &PdfOptions::default()).unwrap();
