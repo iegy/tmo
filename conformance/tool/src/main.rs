@@ -64,6 +64,7 @@ struct Raw {
     header_crc: Option<u32>,
     chunks: Vec<Chunk>,
     table_magic: [u8; 4],
+    revision: u32,
     table_crc: Option<u32>,
     end: [u8; 8],
     /// Added to the trailer's table offset.
@@ -80,6 +81,7 @@ impl Raw {
             header_crc: None,
             chunks,
             table_magic: *b"TBL1",
+            revision: 1,
             table_crc: None,
             end: END,
             table_shift: 0,
@@ -102,7 +104,7 @@ impl Raw {
         let table_at = out.len();
         let mut t = Vec::new();
         t.extend_from_slice(&self.table_magic);
-        t.extend_from_slice(&1u32.to_le_bytes());
+        t.extend_from_slice(&self.revision.to_le_bytes());
         t.extend_from_slice(&0u64.to_le_bytes());
         t.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         for (c, at) in self.chunks.iter().zip(offsets) {
@@ -563,6 +565,15 @@ fn generate() -> Suite {
     );
 
     let mut raw = reflow();
+    raw.revision = 2;
+    s.reject(
+        "revision-chain-broken",
+        "§2.2",
+        "The only table says it is revision 2, with no previous table.",
+        raw.bytes(),
+    );
+
+    let mut raw = reflow();
     raw.flags = 1;
     s.reject(
         "reserved-header-flags",
@@ -812,6 +823,17 @@ fn generate() -> Suite {
         "unknown-block-type",
         "§4.2",
         "A block type that 0.1 does not define.",
+        Raw::new(chunks).bytes(),
+    );
+
+    let mut chunks = reflow_chunks();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][1]["content"][0]["marks"] = json!(["blink"])
+    });
+    s.reject(
+        "unknown-mark",
+        "§4.2",
+        "A mark that 1.0 does not define.",
         Raw::new(chunks).bytes(),
     );
 

@@ -182,6 +182,13 @@
     "description": "Version 2.1: a major version the reader does not support."
   },
   {
+    "file": "invalid/revision-chain-broken.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.2",
+    "description": "The only table says it is revision 2, with no previous table."
+  },
+  {
     "file": "invalid/reserved-header-flags.tmo",
     "expect": "reject",
     "level": "MUST",
@@ -362,6 +369,13 @@
     "level": "MUST",
     "section": "§4.2",
     "description": "A block type that 0.1 does not define."
+  },
+  {
+    "file": "invalid/unknown-mark.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A mark that 1.0 does not define."
   },
   {
     "file": "invalid/fixed-without-layout.tmo",

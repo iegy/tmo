@@ -7,6 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+**Specification 1.0, release candidate 1** (`spec/tmo-spec-v1.0-rc1.md`).
+The file layout is that of 0.1, so every 0.1 file is a 1.0 file. The text
+now states the rules that 0.1 left implicit and the reference reader
+already enforced, sets a policy for minor versions, and makes the
+conformance suite part of what conformance means. The suite gains two
+files (62).
+
 ## v0.3.1
 
 <div dir="rtl">
