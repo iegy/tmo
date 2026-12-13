@@ -2267,6 +2267,36 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
         })
         .collect();
 
+    // How far apart lines of a paragraph are: 1.75 em covers single and
+    // one-and-a-half spacing; where the body is set wider (double spacing),
+    // the usual distance between its lines, with room for a little more.
+    let mut pitches: HashMap<i64, usize> = HashMap::new();
+    let mut prev: Option<(usize, f64)> = None;
+    for r in &rows {
+        let RowKind::Text(l) = &r.kind else {
+            prev = None;
+            continue;
+        };
+        if (l.size - body).abs() >= 0.15 * body || l.column.is_some() {
+            prev = None;
+            continue;
+        }
+        if let Some((page, y)) = prev {
+            let gap = l.y - y;
+            if page == r.page && gap > 0.5 * body && gap < 4.0 * body {
+                *pitches
+                    .entry((gap / body * 20.0).round() as i64)
+                    .or_default() += 1;
+            }
+        }
+        prev = Some((r.page, l.y));
+    }
+    let pitch = pitches
+        .into_iter()
+        .max_by_key(|&(p, n)| (n, -p))
+        .map_or(0.0, |(p, _)| p as f64 / 20.0);
+    let line_gap = 1.75f64.max(pitch * 1.12);
+
     let mut ids = Ids(0);
     let mut out: Vec<Block> = Vec::new();
 
@@ -2321,7 +2351,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             full && !ends_sentence()
         } else if page == last_page {
             let gap = l.y - last.y;
-            gap > 0.0 && gap <= 1.75 * last.size.max(l.size) && full
+            gap > 0.0 && gap <= line_gap * last.size.max(l.size) && full
         } else {
             // Over a page break: only if the last line was full and did not
             // end a sentence.
@@ -2445,7 +2475,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 let aligned = (start(&line, page_width) - *text_start).abs() <= 1.2 * line.size;
                 let gap_ok = row.page == *page
                     && line.y > last.y
-                    && line.y - last.y <= 1.75 * last.size.max(line.size);
+                    && line.y - last.y <= line_gap * last.size.max(line.size);
                 if aligned && gap_ok && (line.size - last.size).abs() <= 0.12 * last.size {
                     if let Some(it) = items.last_mut() {
                         join(&mut it.text, &text);
@@ -2459,8 +2489,12 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
                 last,
                 page,
             } => {
+                // A first-line indent moves where the line starts but not
+                // where it ends; centred lines move both.
+                let far = |l: &Line| if l.rtl { l.x0 } else { l.x1 };
                 let indented = start(&line, page_width)
-                    > start(last, pages.get(*page).map_or(0.0, |p| p.width)) + line.size;
+                    > start(last, pages.get(*page).map_or(0.0, |p| p.width)) + line.size
+                    && (far(&line) - far(last)).abs() <= 0.5 * line.size;
                 // A first-line indent starts a paragraph (unless the text
                 // moved on to the next column).
                 let below = line.y > last.y;
@@ -2547,6 +2581,50 @@ mod tests {
             .bytes(),
         );
         out
+    }
+
+    #[test]
+    fn centred_double_spaced_lines_make_paragraphs() {
+        // Lines centred on the page, 2.8 em apart, paragraphs a little
+        // further apart: each line starts somewhere else, and that is not
+        // a first-line indent.
+        let (size, pitch, para) = (6.0, 16.8, 20.0);
+        let paragraphs = [
+            vec![
+                "one two three four five six seven eight",
+                "nine ten eleven twelve thirteen four",
+                "fifteen sixteen seventeen eighteen ni",
+                "the end of it.",
+            ],
+            vec![
+                "another one two three four five six se",
+                "seven eight nine ten eleven twelve th",
+                "the end too.",
+            ],
+        ];
+        let mut content = String::new();
+        let mut y = 280.0;
+        for lines in &paragraphs {
+            for l in lines {
+                let width = l.len() as f64 * 0.5 * size;
+                content += &format!(
+                    "BT /F1 {size} Tf 1 0 0 1 {:.1} {y:.1} Tm ({l}) Tj ET\n",
+                    150.0 - width / 2.0
+                );
+                y -= pitch;
+            }
+            y -= para - pitch;
+        }
+        let content = to_content(&tiny_pdf(&content)).unwrap();
+        let texts: Vec<String> = content
+            .blocks
+            .iter()
+            .filter_map(|b| b.own_text())
+            .map(|t| t.to_string())
+            .collect();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        assert!(texts[0].starts_with("one two") && texts[0].ends_with("the end of it."));
+        assert!(texts[1].starts_with("another") && texts[1].ends_with("the end too."));
     }
 
     #[test]

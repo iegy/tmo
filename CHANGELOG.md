@@ -7,6 +7,30 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.3.3
+
+<div dir="rtl">
+
+- **تحويل PDF لـ tmo:** كتب كتير معمولة بـ LibreOffice كانت بتطلع فيها حروف إنجليزي مالهاش لازمة (G وZ وu)، وتشكيل على الحرف الغلط، وعلامات تنصيص وأقواس مقلوبة، وكل سطر فقرة لوحده. اتصلّحوا كلهم: البرنامج بقى يقرا النص الحقيقي اللي الملف حافظه لكل حرف عليه تشكيل، ويعرف اتجاه علامات التنصيص من الملف نفسه، ويجمع سطور الفقرة حتى لو الكلام متوسّط في الصفحة أو المسافة بين السطور كبيرة.
+
+</div>
+
+**PDF import reads /ActualText.** LibreOffice gives a letter and its
+marks as one run with /ActualText, draws the mark as a glyph its font
+maps to nothing (which came through as a stray Latin letter) and maps the
+letter to whatever marks it first carried. The run's text now stands for
+all its glyphs.
+
+**Quotes and brackets as the PDF gives them.** Brackets in Arabic lines
+were always mirrored back, which reversed them in PDFs that give the
+characters typed rather than the shapes drawn. Each document is now
+judged by which way its Arabic lines start.
+
+**Paragraphs in centred and double-spaced text.** The distance between a
+paragraph's lines is now measured from the document, and a line that
+starts further in is a first-line indent only if it ends where the line
+before it does.
+
 ## v0.3.2
 
 <div dir="rtl">
