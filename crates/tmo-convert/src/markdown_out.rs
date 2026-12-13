@@ -4,7 +4,12 @@
 //! TMO content to Markdown: the inverse of `markdown::to_content` for
 //! everything Markdown can say.
 
+use std::collections::BTreeMap;
+
 use tmo_core::model::{Block, Content, Mark, SimpleMark, Span};
+
+/// How an image is referred to: `IMAG` id → file name.
+type Names<'a> = &'a dyn Fn(u32) -> String;
 
 /// Writes a content tree as Markdown that `markdown::to_content` reads back
 /// to the same blocks. What Markdown cannot say is simplified: underline,
@@ -17,17 +22,47 @@ use tmo_core::model::{Block, Content, Mark, SimpleMark, Span};
 /// assert_eq!(md, "# عنوان\n\nفقرة **مهمة**.\n");
 /// ```
 pub fn from_content(content: &Content) -> String {
-    let mut out = blocks(&content.blocks);
+    write(content, &|n| format!("image-{n}"))
+}
+
+/// Writes a document's content as Markdown, and its images as files named
+/// the way the Markdown refers to them (`image-1.png`, ...). Each image
+/// comes with the width of the first block showing it, if it has one.
+pub fn from_document(doc: &tmo_core::Document) -> (String, BTreeMap<String, crate::Image>) {
+    let name = |n: u32| {
+        let ext = doc
+            .images
+            .get(&n)
+            .and_then(|d| tmo_core::image::image_info(d))
+            .map_or("bin", |i| i.format.extension());
+        format!("image-{n}.{ext}")
+    };
+    let mut files = BTreeMap::new();
+    doc.content.for_each_block(|b| {
+        if let Block::Image { image, width, .. } = b {
+            if let Some(data) = doc.images.get(image) {
+                files.entry(name(*image)).or_insert_with(|| crate::Image {
+                    data: data.clone(),
+                    width: *width,
+                });
+            }
+        }
+    });
+    (write(&doc.content, &name), files)
+}
+
+fn write(content: &Content, names: Names) -> String {
+    let mut out = blocks(&content.blocks, names);
     if !out.is_empty() {
         out.push('\n');
     }
     out
 }
 
-fn blocks(list: &[Block]) -> String {
+fn blocks(list: &[Block], names: Names) -> String {
     let mut parts: Vec<String> = Vec::new();
     for b in list {
-        let s = block(b);
+        let s = block(b, names);
         if s.is_empty() {
             continue;
         }
@@ -36,7 +71,7 @@ fn blocks(list: &[Block]) -> String {
     parts.join("\n\n")
 }
 
-fn block(b: &Block) -> String {
+fn block(b: &Block, names: Names) -> String {
     match b {
         Block::Heading { level, content, .. } => {
             let text = inline(content).replace('\n', " ");
@@ -47,9 +82,16 @@ fn block(b: &Block) -> String {
             )
         }
         Block::Paragraph { content, .. } => paragraph(content),
-        Block::List { ordered, items, .. } => list(*ordered, items),
+        Block::List { ordered, items, .. } => list(*ordered, items, names),
         Block::Table { rows, .. } => table(rows),
-        Block::Image { alt, .. } => format!("![{}]()", escape(alt)),
+        Block::Image { alt, image, .. } => {
+            if *image == 0 {
+                format!("![{}]()", escape(alt))
+            } else {
+                let src = names(*image).replace(['<', '>'], "");
+                format!("![{}](<{src}>)", escape(alt))
+            }
+        }
         Block::Code { text, lang, .. } => {
             let mut fence = "```".to_string();
             while text.contains(&fence) {
@@ -57,7 +99,7 @@ fn block(b: &Block) -> String {
             }
             format!("{fence}{}\n{text}\n{fence}", lang.as_deref().unwrap_or(""))
         }
-        Block::Quote { blocks: inner, .. } => blocks(inner)
+        Block::Quote { blocks: inner, .. } => blocks(inner, names)
             .lines()
             .map(|l| {
                 if l.is_empty() {
@@ -83,7 +125,7 @@ fn paragraph(content: &[Span]) -> String {
     lines.join("\\\n")
 }
 
-fn list(ordered: bool, items: &[Vec<Block>]) -> String {
+fn list(ordered: bool, items: &[Vec<Block>], names: Names) -> String {
     let mut out = Vec::new();
     for (n, item) in items.iter().enumerate() {
         let marker = if ordered {
@@ -96,7 +138,7 @@ fn list(ordered: bool, items: &[Vec<Block>]) -> String {
         // tight; other blocks in an item are separated by a blank line.
         let mut body = String::new();
         for b in item {
-            let s = block(b);
+            let s = block(b, names);
             if s.is_empty() {
                 continue;
             }

@@ -12,8 +12,22 @@ const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relatio
 /// A minimal .docx: the document body plus optional extra parts, wired up
 /// with relationships.
 fn build(body: &str, extra: &[(&str, &str, String)]) -> Vec<u8> {
+    build_with_media(body, extra, &[])
+}
+
+/// [`build`], plus binary media parts: (relationship id, target under
+/// word/, bytes).
+fn build_with_media(
+    body: &str,
+    extra: &[(&str, &str, String)],
+    media: &[(&str, &str, &[u8])],
+) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default();
+    for (_, target, bytes) in media {
+        zip.start_file(format!("word/{target}"), opts).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
     let mut put = |name: &str, text: &str| {
         zip.start_file(name, opts).unwrap();
         zip.write_all(text.as_bytes()).unwrap();
@@ -40,6 +54,11 @@ fn build(body: &str, extra: &[(&str, &str, String)]) -> Vec<u8> {
             r#"<Relationship Id="x{i}" Type="{REL}/{kind}" Target="{target}"/>"#
         ));
         put(&format!("word/{target}"), text);
+    }
+    for (id, target, _) in media {
+        rels.push_str(&format!(
+            r#"<Relationship Id="{id}" Type="{REL}/image" Target="{target}"/>"#
+        ));
     }
     put(
         "word/_rels/document.xml.rels",
@@ -517,4 +536,77 @@ fn markdown_round_trip_of_imported_word() {
     let c = docx::to_content(bytes).unwrap();
     let back = markdown::to_content(&markdown::from_content(&c));
     assert_eq!(shape(&back), shape(&c));
+}
+
+/// A 4×2 red PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x7f, 0xa8, 0x7d,
+    0x63, 0x00, 0x00, 0x00, 0x12, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x38, 0x21, 0x27, 0xf7,
+    0x1f, 0x19, 0x33, 0xa0, 0x0b, 0x00, 0x00, 0x0f, 0x35, 0x10, 0x19, 0x9b, 0xa8, 0x07, 0xf4, 0x00,
+    0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn pictures_are_carried_over_with_their_width() {
+    let pic = |id: &str, cx: u64, descr: &str| {
+        p(&format!(
+            r#"<w:r><w:drawing><wp:inline><wp:extent cx="{cx}" cy="1"/><wp:docPr id="1" name="p" descr="{descr}"/><a:graphic><a:graphicData><a:blip r:embed="{id}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+        ))
+    };
+    let body = [
+        pic("logo", 1_800_000, "شعار"),    // 5 cm
+        pic("logo", 914_400, "مرة تانية"), // 1 inch: same picture again
+        pic("bad", 914_400, "مش صورة"),
+        pic("gone", 914_400, "مش موجودة"),
+    ]
+    .concat();
+    let media: &[(&str, &str, &[u8])] = &[
+        ("logo", "media/image1.png", PNG),
+        ("bad", "media/image2.gif", b"GIF89a"),
+    ];
+    let bytes = build_with_media(&body, &[], media);
+
+    let doc = docx::to_document(&bytes, &DocOptions::default()).unwrap();
+    assert_eq!(doc.images.len(), 1, "the same picture is stored once");
+    assert_eq!(doc.images[&1], PNG);
+    let images: Vec<(u32, &str, Option<i32>)> = doc
+        .content
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Image {
+                image, alt, width, ..
+            } => Some((*image, alt.as_str(), *width)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        images,
+        [
+            (1, "شعار", Some(14_173)),
+            (1, "مرة تانية", Some(7_200)),
+            // The size Word gave is kept, for when the picture is added.
+            (0, "مش صورة", Some(7_200)),
+            (0, "مش موجودة", Some(7_200)),
+        ]
+    );
+    doc.validate().unwrap();
+    let file = doc.to_bytes().unwrap();
+    let back = tmo_core::Document::from_file(&tmo_core::TmoFile::parse(file).unwrap()).unwrap();
+    assert_eq!(back.images, doc.images);
+
+    // Content only: no pictures are read.
+    let c = docx::to_content(&bytes).unwrap();
+    assert!(c
+        .blocks
+        .iter()
+        .all(|b| matches!(b, Block::Image { image: 0, .. })));
+
+    // Writing it back to Markdown names the files.
+    let (md, files) = markdown::from_document(&doc);
+    assert!(md.contains("![شعار](<image-1.png>)"), "{md}");
+    assert!(md.contains("![مش صورة]()"), "{md}");
+    assert_eq!(files["image-1.png"].data, PNG);
+    assert_eq!(files["image-1.png"].width, Some(14_173));
 }

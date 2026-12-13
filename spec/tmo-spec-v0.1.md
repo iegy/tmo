@@ -221,6 +221,15 @@ work, which PDF does not guarantee.
 Writers MUST give every `image` block an `alt` text. Readers MAY use `alt`
 for screen readers and for reflow mode.
 
+An `image` block's `image` is the `id` of an `IMAG` chunk (§4.5), or `0`
+when the picture is not in the file (a converter could not find or read
+it). Readers show the `alt` text in place of image `0`. Any other id MUST
+name an `IMAG` chunk of the file. An `image` block MAY have a `width`: the
+preferred width in tu (> 0), for example the size the picture had in the
+document it was converted from. Without one, a layout engine SHOULD use
+the picture's natural size at 96 pixels per inch (1 px = 75 tu). Either
+way it is scaled down to fit the text width and the page.
+
 ### 4.3 `LAYT`: fixed layout
 
 Coordinates are integers in **TMO units (tu)**: 1 tu = 1/100 point =
@@ -263,7 +272,10 @@ The origin is the **top-left** corner of the page, y grows downward.
     index (Unicode scalar values) in the block's text. Selection and copy
     use this map. The text itself always comes from `CONT`.
 - `font` is the `id` of a `FONT` chunk. Writers SHOULD number fonts from 1.
-- `image` items draw an `IMAG` chunk scaled into the given box.
+- `image` items draw an `IMAG` chunk scaled into the given box (`x`, `y`
+  is its top-left corner; `w`, `h` ≥ 0). The `image` MUST name an `IMAG`
+  chunk of the file. Readers SHOULD expose the block's `alt` text to
+  assistive technology.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
   General vector paths are planned for 0.2.
 - Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB.
@@ -281,7 +293,15 @@ shape text again. A fixed document MUST embed every font its
 ### 4.5 `IMAG`: images
 
 The payload is a PNG, JPEG or WebP file, recognized by its own magic bytes.
-Readers MUST support PNG and JPEG. WebP support is RECOMMENDED.
+Readers MUST support PNG and JPEG. WebP support is RECOMMENDED. Ids start
+at 1 (`0` means "no picture", §4.2).
+
+Writers SHOULD store images with `encoding = 0` (stored): these formats
+are already compressed. To bound the memory a reader needs to decode one,
+an image MUST NOT be wider or taller than 16384 pixels or have more than
+64,000,000 pixels; readers MUST reject larger images, and SHOULD check the
+size from the file's header before decoding it. A reader that fails to
+decode an image MUST still show the rest of the page.
 
 ### 4.6 `meta`: metadata
 

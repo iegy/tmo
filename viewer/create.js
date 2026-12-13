@@ -37,6 +37,8 @@ const state = {
   bytes: null, // the latest built file
   pages: 0,
   timer: 0,
+  // Images the text can show: name → { data: Uint8Array, width }.
+  images: new Map(),
 };
 
 // ---------------------------------------------------------------- start
@@ -47,6 +49,7 @@ async function start() {
     await init();
     state.defaultFont = await fetchFont();
     state.builder = new TmoBuilder(state.defaultFont, undefined);
+    await restoreImages();
   } catch (e) {
     setStatus(`تعذّر تحميل محرك الصفحات: ${e.message || e}`, true);
     return;
@@ -103,7 +106,8 @@ function drawPages(doc) {
       sheet.setAttribute("aria-label", `صفحة ${n(i + 1)}`);
       box.append(sheet);
     }
-    // The SVG comes from our own renderer: paths, rects and validated colours.
+    // The SVG comes from our own renderer: paths, rects, validated colours,
+    // and images as data: URIs with escaped alt text.
     sheet.innerHTML = doc.pageSvg(i);
     const svg = sheet.firstElementChild;
     svg.removeAttribute("width");
@@ -278,6 +282,7 @@ $("fontFile").addEventListener("change", async (e) => {
     const b = new TmoBuilder(state.defaultFont, data);
     state.builder.free();
     state.builder = b;
+    feedImages();
     state.userFont = data;
     $("fontName").textContent = file.name.replace(/\.(ttf|otf)$/i, "");
     $("fontReset").hidden = false;
@@ -291,6 +296,7 @@ $("fontReset").addEventListener("click", () => {
   const b = new TmoBuilder(state.defaultFont, undefined);
   state.builder.free();
   state.builder = b;
+  feedImages();
   state.userFont = null;
   $("fontName").textContent = "Noto Naskh";
   $("fontReset").hidden = true;
@@ -321,6 +327,12 @@ async function loadWord(file) {
   const current = $("src").value.trim();
   if (current && current !== STARTER.trim()
       && !confirm("النص اللي في المحرر هيتبدّل بمحتوى ملف Word. نكمّل؟")) return;
+  state.images.clear();
+  for (const img of doc.images) {
+    const data = Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0));
+    state.images.set(img.name, { data, width: img.width });
+  }
+  feedImages();
   $("src").value = doc.markdown;
   // The title field stays empty when the first heading already says it.
   $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
@@ -329,9 +341,12 @@ async function loadWord(file) {
   $("src").scrollTop = 0;
   saveDraft();
   rebuild();
-  toast(doc.images
-    ? `اتنقل محتوى «${file.name}». الصور (${n(doc.images)}) لسه مش بتتنقل، فمكانها هيظهر وصفها.`
-    : `اتنقل محتوى «${file.name}». راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.`, 5000);
+  saveImages();
+  const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
+  const lost = doc.missing
+    ? ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`
+    : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
+  toast(`اتنقل محتوى «${file.name}»${pics}.${lost}`, 5000);
 }
 
 $("wordBtn").addEventListener("click", () => $("wordFile").click());
@@ -356,7 +371,10 @@ writeArea.addEventListener("drop", async (e) => {
   writeArea.classList.remove("dropping");
   if (!file) return;
   e.preventDefault();
-  if (/\.docx$/i.test(file.name)) {
+  const pictures = [...e.dataTransfer.files].filter(isPicture);
+  if (pictures.length) {
+    addPictures(pictures);
+  } else if (/\.docx$/i.test(file.name)) {
     loadWord(file);
   } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
     const text = await file.text();
@@ -367,9 +385,131 @@ writeArea.addEventListener("drop", async (e) => {
     saveDraft();
     rebuild();
   } else {
-    toast("اسحب ملف Word ‎(.docx)‎ أو ملف Markdown ‎(.md)‎");
+    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو ملف Markdown ‎(.md)‎");
   }
 });
+
+// --------------------------------------------------------------- images
+
+const PICTURE = /^image\/(png|jpeg|webp)$/;
+const isPicture = (file) => PICTURE.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name);
+
+// Gives the builder every image (after it is created or replaced).
+function feedImages() {
+  if (!state.builder) return;
+  for (const [name, img] of state.images) state.builder.setImage(name, img.data, img.width || 0);
+}
+
+// A name the Markdown can use as is: no spaces or brackets, not taken.
+function pictureName(fileName) {
+  const dot = fileName.lastIndexOf(".");
+  const ext = dot > 0 ? fileName.slice(dot + 1).toLowerCase().replace("jpeg", "jpg") : "png";
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName)
+    .replace(/[\s()<>\[\]\\]+/g, "-").replace(/^-+|-+$/g, "") || "صورة";
+  let name = `${stem}.${ext}`;
+  for (let i = 2; state.images.has(name); i++) name = `${stem}-${i}.${ext}`;
+  return name;
+}
+
+async function addPictures(files) {
+  if (!state.builder) return;
+  const added = [];
+  for (const file of files) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const name = pictureName(file.name || "صورة.png");
+    if (!state.builder.setImage(name, data, 0)) {
+      toast(`«${file.name}» مش صورة PNG أو JPEG أو WebP، أو أكبر من المسموح`, 5000);
+      continue;
+    }
+    state.images.set(name, { data, width: 0 });
+    added.push(name);
+  }
+  if (!added.length) return;
+  // Each picture becomes its own line, with the description selected so it
+  // can be typed over right away.
+  // They go after the line the caret is on, never in the middle of it (or
+  // over a selection, such as the description of the previous picture).
+  const editor = $("src");
+  const end = editor.value.indexOf("\n", editor.selectionEnd);
+  const lineEnd = end < 0 ? editor.value.length : end;
+  editor.setSelectionRange(lineEnd, lineEnd);
+  const text = added.map((name) => `![وصف الصورة](${name})`).join("\n\n");
+  block(text);
+  const at = editor.value.lastIndexOf(`![وصف الصورة](${added[added.length - 1]})`);
+  if (at >= 0) editor.setSelectionRange(at + 2, at + 2 + "وصف الصورة".length);
+  saveImages();
+  toast("اكتب وصف للصورة مكان «وصف الصورة»: ده اللي بيتقري لمكفوفي البصر وبيظهر لو الصورة مفتحتش", 6000);
+}
+
+$("imageFile").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  addPictures(files);
+});
+
+// Pasting a picture (a screenshot, say) adds it too.
+$("src").addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter(isPicture);
+  if (!files.length) return;
+  e.preventDefault();
+  addPictures(files.map((f, i) => (f.name && f.name !== "image.png")
+    ? f : new File([f], `صورة-ملصقة-${Date.now()}-${i}.png`, { type: f.type })));
+});
+
+// Images are kept with the draft in IndexedDB (they are too big for
+// localStorage). Only the ones the text still uses are saved.
+const DB = { name: "tmo-create", store: "images" };
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB.name, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DB.store);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveImages() {
+  try {
+    const text = $("src").value;
+    const db = await openDb();
+    const tx = db.transaction(DB.store, "readwrite");
+    const store = tx.objectStore(DB.store);
+    store.clear();
+    for (const [name, img] of state.images) {
+      if (text.includes(`(${name})`) || text.includes(`(<${name}>)`)) store.put(img, name);
+    }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Private mode or no IndexedDB: images last until the page is closed.
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveImages();
+});
+
+async function restoreImages() {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(DB.store, "readonly");
+    const store = tx.objectStore(DB.store);
+    const [keys, values] = await Promise.all([store.getAllKeys(), store.getAll()].map((r) =>
+      new Promise((resolve, reject) => {
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      })));
+    keys.forEach((k, i) => state.images.set(k, values[i]));
+    db.close();
+  } catch {
+    // Nothing kept.
+  }
+  feedImages();
+}
 
 // ----------------------------------------------------------- formatting
 
@@ -415,6 +555,7 @@ const FORMATS = {
   code: () => block("```\nكود هنا\n```"),
   table: () => block("| العمود الأول | العمود الثاني |\n|---|---|\n| خانة | خانة |"),
   link: () => wrap("[", "](https://)", "نص الرابط"),
+  image: () => $("imageFile").click(),
 };
 document.querySelectorAll("[data-fmt]").forEach((b) =>
   b.addEventListener("click", () => FORMATS[b.dataset.fmt]()));
@@ -455,6 +596,6 @@ function toast(text, ms = 2600) {
 }
 
 // Exposed for automated tests.
-window.tmoCreate = { state, rebuild, loadWord };
+window.tmoCreate = { state, rebuild, loadWord, addPictures };
 
 start();

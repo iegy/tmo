@@ -133,12 +133,52 @@ fn page(doc: &Document, index: usize) -> Result<&Page> {
 pub fn page_to_svg(doc: &Document, index: usize) -> Result<String> {
     let page = page(doc, index)?;
     let faces = faces(doc)?;
-    Ok(svg_page(page, &faces))
+    Ok(svg_page(page, &faces, &images(doc)))
+}
+
+/// Each image as a `data:` URI with its alt text, by `IMAG` id.
+fn images(doc: &Document) -> BTreeMap<u32, (String, String)> {
+    let mut alts: HashMap<u32, String> = HashMap::new();
+    doc.content.for_each_block(|b| {
+        if let tmo_core::model::Block::Image { image, alt, .. } = b {
+            alts.entry(*image).or_insert_with(|| alt.clone());
+        }
+    });
+    doc.images
+        .iter()
+        .filter_map(|(&id, data)| {
+            let info = tmo_core::image::image_info(data)?;
+            let uri = format!("data:{};base64,{}", info.format.mime(), base64(data));
+            Some((id, (uri, alts.remove(&id).unwrap_or_default())))
+        })
+        .collect()
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if i <= c.len() {
+                out.push(T[(n >> shift & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Each glyph outline is written once per page in `<defs>` and drawn with
 /// `<use>`, which keeps text-heavy pages small.
-fn svg_page(page: &Page, faces: &BTreeMap<u32, Face<'_>>) -> String {
+fn svg_page(
+    page: &Page,
+    faces: &BTreeMap<u32, Face<'_>>,
+    images: &BTreeMap<u32, (String, String)>,
+) -> String {
     let (w, h) = (pt(page.width), pt(page.height));
     let mut defs = String::new();
     let mut body = String::with_capacity(32 * 1024);
@@ -201,8 +241,20 @@ fn svg_page(page: &Page, faces: &BTreeMap<u32, Face<'_>>) -> String {
                     );
                 }
             }
-            // Images are not part of 0.1 layouts yet.
-            Item::Image(_) => {}
+            Item::Image(i) => {
+                let Some((uri, alt)) = images.get(&i.image) else {
+                    continue;
+                };
+                let _ = writeln!(
+                    body,
+                    r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" href="{uri}" role="img" aria-label="{}"/>"#,
+                    num(pt(i.x), 2),
+                    num(pt(i.y), 2),
+                    num(pt(i.w), 2),
+                    num(pt(i.h), 2),
+                    escape(alt)
+                );
+            }
         }
     }
 
@@ -226,6 +278,7 @@ fn svg_page(page: &Page, faces: &BTreeMap<u32, Face<'_>>) -> String {
 pub fn document_to_html(doc: &Document) -> Result<String> {
     let layout = doc.layout.as_ref().ok_or(RenderError::NotFixed)?;
     let faces = faces(doc)?;
+    let images = images(doc);
     let title = doc
         .meta
         .as_ref()
@@ -242,7 +295,7 @@ pub fn document_to_html(doc: &Document) -> Result<String> {
         escape(&title)
     );
     for page in &layout.pages {
-        out.push_str(&svg_page(page, &faces));
+        out.push_str(&svg_page(page, &faces, &images));
     }
     out.push_str("</body></html>\n");
     Ok(out)

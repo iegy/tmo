@@ -12,7 +12,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tmo_core::model::{Block, Direction, GlyphItem, Item, Layout, Page, Profile, RectItem};
+use tmo_core::model::{
+    Block, Direction, GlyphItem, ImageItem, Item, Layout, Page, Profile, RectItem,
+};
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle};
 use unicode_bidi::BidiClass;
@@ -91,6 +93,7 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
         fonts,
         opts,
         rtl_doc: doc.manifest.dir == Direction::Rtl,
+        images: &doc.images,
     };
     let mut flow = Flow::paged(opts);
     engine.blocks(
@@ -116,6 +119,7 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
         meta: doc.meta.clone(),
         layout: Some(layout),
         fonts: fonts_out,
+        images: doc.images.clone(),
     };
     out.validate()?;
     Ok(out)
@@ -282,6 +286,7 @@ struct Engine<'a> {
     fonts: &'a FontStack,
     opts: &'a LayoutOptions,
     rtl_doc: bool,
+    images: &'a BTreeMap<u32, Vec<u8>>,
 }
 
 impl Engine<'_> {
@@ -375,7 +380,12 @@ impl Engine<'_> {
             Block::Quote { blocks, .. } => self.quote(flow, blocks, area, ctx),
             Block::Code { id, text, .. } => self.code(flow, id, text, area),
             Block::Table { rows, .. } => self.table(flow, rows, area, ctx),
-            Block::Image { alt, .. } => self.image_placeholder(flow, alt, area),
+            Block::Image {
+                id,
+                image,
+                alt,
+                width,
+            } => self.image(flow, id, *image, alt, *width, area),
             Block::PageBreak { .. } => {
                 if !flow.at_top() {
                     flow.new_page();
@@ -659,6 +669,49 @@ impl Engine<'_> {
     }
 
     /// Images are not embedded yet: draw a box with the alt text.
+    /// An image at its natural size (96 pixels per inch) or its preferred
+    /// width, scaled down to fit the area and the page, centred.
+    fn image(
+        &self,
+        flow: &mut Flow,
+        id: &str,
+        image: u32,
+        alt: &str,
+        width: Option<i32>,
+        area: Area,
+    ) -> Result<Baseline> {
+        let info = self
+            .images
+            .get(&image)
+            .and_then(|d| tmo_core::image::image_info(d));
+        let Some(info) = info else {
+            return self.image_placeholder(flow, alt, area);
+        };
+        let (iw, ih) = (i64::from(info.width), i64::from(info.height));
+        // 1 px = 1/96 in = 75 tu.
+        let mut w = width.map_or(iw * 75, i64::from).min(i64::from(area.width));
+        let mut h = w * ih / iw;
+        if flow.paginate {
+            let max_h = i64::from(flow.bottom - flow.top);
+            if h > max_h {
+                h = max_h;
+                w = h * iw / ih;
+            }
+        }
+        let (w, h) = (w.max(1) as i32, h.max(1) as i32);
+        flow.ensure(h);
+        flow.push(Item::Image(ImageItem {
+            block: Some(id.to_string()),
+            image,
+            x: area.x + (area.width - w) / 2,
+            y: flow.y,
+            w,
+            h,
+        }));
+        flow.y += h + self.opts.base_size * 3 / 4;
+        Ok(None)
+    }
+
     fn image_placeholder(&self, flow: &mut Flow, alt: &str, area: Area) -> Result<Baseline> {
         let base = self.opts.base_size;
         let h = base * 6;

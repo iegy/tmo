@@ -528,6 +528,7 @@ struct PageOut {
     parents: Vec<usize>,
     alphas: BTreeSet<u8>,
     fonts: BTreeSet<u32>,
+    images: BTreeSet<u32>,
 }
 
 fn alpha_key(a: f64) -> u8 {
@@ -753,6 +754,7 @@ fn page_content(
         parents: Vec::new(),
         alphas: BTreeSet::new(),
         fonts: BTreeSet::new(),
+        images: BTreeSet::new(),
     };
     // Runs of the same line are drawn together inside one marked-content
     // sequence.
@@ -825,12 +827,185 @@ fn page_content(
                 text_object(&mut out, runs, height, &mut page, cx);
                 out.push_str("EMC\n");
             }
-            // Images are not part of 0.1 layouts yet.
-            Item::Image(_) => {}
+            Item::Image(img) => {
+                let elem = img
+                    .block
+                    .as_ref()
+                    .and_then(|b| tree.by_block.get(b))
+                    .copied();
+                match elem {
+                    Some(elem) => {
+                        let mcid = page.parents.len() as u32;
+                        page.parents.push(elem);
+                        tree.elems[elem].kids.push(Kid::Mcr {
+                            page: page_index,
+                            mcid,
+                        });
+                        let _ = writeln!(out, "/Figure << /MCID {mcid} >> BDC");
+                    }
+                    None => out.push_str("/Artifact BMC\n"),
+                }
+                page.images.insert(img.image);
+                let _ = writeln!(
+                    out,
+                    "q {} 0 0 {} {} {} cm /Im{} Do Q\nEMC",
+                    num(pt(img.w)),
+                    num(pt(img.h)),
+                    num(pt(img.x)),
+                    num(pt(height - img.y - img.h)),
+                    img.image
+                );
+            }
         }
     }
     page.content = out;
     page
+}
+
+// ---------------------------------------------------------------------------
+// Images
+// ---------------------------------------------------------------------------
+
+/// Pixels decoded from a PNG or WebP file: gray or RGB, plus alpha.
+struct Pixels {
+    width: u32,
+    height: u32,
+    /// 1 (gray) or 3 (RGB) bytes per pixel.
+    channels: u8,
+    color: Vec<u8>,
+    alpha: Option<Vec<u8>>,
+}
+
+/// Splits interleaved pixels into colour and alpha (dropped when opaque).
+fn split_alpha(width: u32, height: u32, data: Vec<u8>, channels: u8, has_alpha: bool) -> Pixels {
+    if !has_alpha {
+        return Pixels {
+            width,
+            height,
+            channels,
+            color: data,
+            alpha: None,
+        };
+    }
+    let step = channels as usize + 1;
+    let mut color = Vec::with_capacity(data.len() / step * channels as usize);
+    let mut alpha = Vec::with_capacity(data.len() / step);
+    for px in data.chunks_exact(step) {
+        color.extend_from_slice(&px[..channels as usize]);
+        alpha.push(px[channels as usize]);
+    }
+    let opaque = alpha.iter().all(|&a| a == 255);
+    Pixels {
+        width,
+        height,
+        channels,
+        color,
+        alpha: (!opaque).then_some(alpha),
+    }
+}
+
+/// The decoders get a memory budget derived from the size limits that
+/// document validation already enforces.
+const DECODE_LIMIT: usize = (tmo_core::image::MAX_PIXELS as usize) * 4 + (1 << 20);
+
+fn decode_png(data: &[u8]) -> Option<Pixels> {
+    let limits = png::Limits {
+        bytes: DECODE_LIMIT,
+    };
+    let mut dec = png::Decoder::new_with_limits(std::io::Cursor::new(data), limits);
+    // Palette, low bit depths and tRNS become 8-bit gray/RGB with alpha.
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    let (channels, alpha) = match info.color_type {
+        png::ColorType::Grayscale => (1, false),
+        png::ColorType::GrayscaleAlpha => (1, true),
+        png::ColorType::Rgb => (3, false),
+        png::ColorType::Rgba => (3, true),
+        png::ColorType::Indexed => return None,
+    };
+    Some(split_alpha(info.width, info.height, buf, channels, alpha))
+}
+
+fn decode_webp(data: &[u8]) -> Option<Pixels> {
+    let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
+    dec.set_memory_limit(DECODE_LIMIT);
+    let (width, height) = dec.dimensions();
+    let alpha = dec.has_alpha();
+    let mut buf = vec![0; dec.output_buffer_size()?];
+    dec.read_image(&mut buf).ok()?;
+    Some(split_alpha(width, height, buf, 3, alpha))
+}
+
+/// Writes an image XObject (and its soft mask). JPEG data is embedded as
+/// is; PNG and WebP are decoded and stored losslessly. An image that does
+/// not decode becomes a light grey pixel, so the page still opens.
+fn write_image(w: &mut Writer, obj: u32, data: &[u8]) {
+    use tmo_core::image::{image_info, ImageFormat};
+    let info = image_info(data);
+    if let Some(i) = info.filter(|i| i.format == ImageFormat::Jpeg) {
+        let (space, decode) = match i.components {
+            1 => ("/DeviceGray", ""),
+            // Adobe-style CMYK JPEGs store inverted values.
+            4 => ("/DeviceCMYK", " /Decode [1 0 1 0 1 0 1 0]"),
+            _ => ("/DeviceRGB", ""),
+        };
+        w.stream(
+            obj,
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {space} \
+                 /BitsPerComponent 8{decode} /Filter /DCTDecode",
+                i.width, i.height
+            ),
+            data,
+            false,
+        );
+        return;
+    }
+    let pixels = match info.map(|i| i.format) {
+        Some(ImageFormat::Png) => decode_png(data),
+        Some(ImageFormat::Webp) => decode_webp(data),
+        _ => None,
+    };
+    let p = pixels.unwrap_or(Pixels {
+        width: 1,
+        height: 1,
+        channels: 1,
+        color: vec![0xE0],
+        alpha: None,
+    });
+    let smask = p.alpha.as_ref().map(|alpha| {
+        let m = w.alloc();
+        w.stream(
+            m,
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {} /Height {} \
+                 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                p.width, p.height
+            ),
+            alpha,
+            true,
+        );
+        m
+    });
+    let space = if p.channels == 1 {
+        "/DeviceGray"
+    } else {
+        "/DeviceRGB"
+    };
+    let mask = smask.map_or(String::new(), |m| format!(" /SMask {m} 0 R"));
+    w.stream(
+        obj,
+        &format!(
+            "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {space} \
+             /BitsPerComponent 8{mask}",
+            p.width, p.height
+        ),
+        &p.color,
+        true,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -964,6 +1139,7 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
             )
         })
         .collect();
+    let image_objs: BTreeMap<u32, u32> = doc.images.keys().map(|&id| (id, w.alloc())).collect();
     let page_objs: Vec<(u32, u32)> = layout
         .pages
         .iter()
@@ -1000,10 +1176,15 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
             }
         }
         res.push_str(" >>");
-        if !out.xobjects.is_empty() {
+        if !out.xobjects.is_empty() || !out.images.is_empty() {
             res.push_str(" /XObject <<");
             for (f, g) in &out.xobjects {
                 let _ = write!(res, " /G{f}_{g} {} 0 R", shapes[&(*f, *g)]);
+            }
+            for id in &out.images {
+                if let Some(obj) = image_objs.get(id) {
+                    let _ = write!(res, " /Im{id} {obj} 0 R");
+                }
             }
             res.push_str(" >>");
         }
@@ -1044,6 +1225,10 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
 
     for (&(font, gid), &obj) in &shapes {
         write_shape(&mut w, obj, &faces[&font], gid);
+    }
+
+    for (id, &obj) in &image_objs {
+        write_image(&mut w, obj, &doc.images[id]);
     }
 
     // Fonts.

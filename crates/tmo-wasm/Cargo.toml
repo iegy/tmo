@@ -27,6 +27,7 @@ tmo-text = { workspace = true, optional = true }
 wasm-bindgen = "0.2.117"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = { version = "0.22", optional = true }
 
 # Random numbers for encryption come from the browser's crypto API.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -35,7 +36,7 @@ getrandom = { version = "0.2", features = ["js"], optional = true }
 [features]
 # The create page's module: typesetting and encryption. The viewer's module
 # leaves them out, which keeps it about three times smaller.
-create = ["dep:tmo-convert", "dep:tmo-layout", "dep:tmo-text", "dep:getrandom", "tmo-sign/write"]
+create = ["dep:base64", "dep:tmo-convert", "dep:tmo-layout", "dep:tmo-text", "dep:getrandom", "tmo-sign/write"]
 
 [[test]]
 name = "create"

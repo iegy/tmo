@@ -346,6 +346,7 @@ fn sample(out: PathBuf) -> Res {
         }),
         layout: None,
         fonts: Default::default(),
+        images: Default::default(),
     };
     std::fs::write(&out, doc.to_bytes()?)?;
     println!("wrote {}", out.display());
@@ -466,7 +467,22 @@ fn build(
                 input.display()
             )
         })?;
-        tmo_convert::markdown::to_document(&markdown, &opts)
+        // Images are files next to the Markdown file; web addresses are
+        // not fetched.
+        let base = input.parent().map(PathBuf::from).unwrap_or_default();
+        let mut skipped = Vec::new();
+        let doc = tmo_convert::markdown::to_document_with_images(&markdown, &opts, |src| {
+            let local = !src.contains("://") && !src.starts_with("data:") && !src.is_empty();
+            let data = local.then(|| std::fs::read(base.join(src)).ok()).flatten();
+            if data.is_none() {
+                skipped.push(src.to_string());
+            }
+            data.map(Into::into)
+        });
+        for src in skipped {
+            eprintln!("note: image `{src}` was not found or is not a local file; its alt text is shown instead");
+        }
+        doc
     };
 
     if !reflow {

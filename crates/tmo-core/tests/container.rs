@@ -31,6 +31,7 @@ fn sample_doc() -> Document {
         }),
         layout: None,
         fonts: Default::default(),
+        images: Default::default(),
     }
 }
 
@@ -220,10 +221,58 @@ fn document_validation() {
     let mut doc = sample_doc();
     doc.content.blocks.push(Block::Image {
         id: "b3".into(),
-        image: 1,
+        image: 0,
         alt: "  ".into(),
+        width: None,
     });
     assert!(doc.to_bytes().is_err(), "images need alt text");
+
+    // Images: a known format within the limits, referenced ids must exist.
+    let png = |w: u32, h: u32| {
+        let mut d = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        d.extend(w.to_be_bytes());
+        d.extend(h.to_be_bytes());
+        d.extend([8, 6, 0, 0, 0]);
+        d
+    };
+    let with_image = |image: u32, data: Option<Vec<u8>>| {
+        let mut doc = sample_doc();
+        doc.content.blocks.push(Block::Image {
+            id: "img".into(),
+            image,
+            alt: "شعار".into(),
+            width: Some(20000),
+        });
+        if let Some(d) = data {
+            doc.images.insert(1, d);
+        }
+        doc
+    };
+    let ok = with_image(1, Some(png(64, 32)));
+    let bytes = ok.to_bytes().unwrap();
+    let f = TmoFile::parse(bytes).unwrap();
+    let entry = f.entry(ChunkType::IMAG, 1).unwrap();
+    assert_eq!(
+        entry.encoding,
+        tmo_core::Encoding::Stored,
+        "images are not recompressed"
+    );
+    assert_eq!(Document::from_file(&f).unwrap(), ok);
+    assert!(
+        with_image(0, None).to_bytes().is_ok(),
+        "0 means not available"
+    );
+    assert!(with_image(1, None).to_bytes().is_err(), "missing image");
+    assert!(
+        with_image(1, Some(b"GIF89a....".to_vec()))
+            .to_bytes()
+            .is_err(),
+        "format"
+    );
+    assert!(
+        with_image(1, Some(png(20000, 20000))).to_bytes().is_err(),
+        "size limit"
+    );
 
     let mut doc = sample_doc();
     doc.content

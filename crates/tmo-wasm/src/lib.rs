@@ -270,6 +270,8 @@ impl TmoDocument {
 #[wasm_bindgen]
 pub struct TmoBuilder {
     fonts: tmo_text::FontStack,
+    /// Images the Markdown can show, by the name it uses: `![alt](name)`.
+    images: std::collections::HashMap<String, tmo_convert::Image>,
 }
 
 #[cfg(feature = "create")]
@@ -286,7 +288,27 @@ impl TmoBuilder {
         fonts.push(tmo_text::Font::from_bytes(default_font, 0)?);
         Ok(TmoBuilder {
             fonts: tmo_text::FontStack::new(fonts)?,
+            images: Default::default(),
         })
+    }
+
+    /// Makes an image available as `![alt](name)`. `width` is a preferred
+    /// width in tu, or 0. Returns false (and keeps nothing) unless the bytes
+    /// are a PNG, JPEG or WebP file within the size limits.
+    #[wasm_bindgen(js_name = setImage)]
+    pub fn set_image(&mut self, name: &str, data: Vec<u8>, width: i32) -> bool {
+        let ok = tmo_core::image::image_info(&data).is_some_and(|i| i.within_limits());
+        if ok {
+            let width = (width > 0).then_some(width);
+            self.images
+                .insert(name.to_owned(), tmo_convert::Image { data, width });
+        }
+        ok
+    }
+
+    #[wasm_bindgen(js_name = removeImage)]
+    pub fn remove_image(&mut self, name: &str) {
+        self.images.remove(name);
     }
 
     /// Builds a `.tmo` file. `paper` is `a4` or `letter`; `dir` is `auto`,
@@ -314,7 +336,9 @@ impl TmoBuilder {
                 vec![author.trim().to_owned()]
             },
         };
-        let doc = tmo_convert::markdown::to_document(markdown, &opts);
+        let doc = tmo_convert::markdown::to_document_with_images(markdown, &opts, |src| {
+            self.images.get(src).cloned()
+        });
         let layout = match paper {
             "letter" => tmo_layout::LayoutOptions::letter(),
             _ => tmo_layout::LayoutOptions::a4(),
@@ -333,8 +357,22 @@ pub struct WordImport {
     pub author: String,
     /// `rtl` or `ltr`.
     pub dir: &'static str,
-    /// Images, which arrive as placeholders.
-    pub images: usize,
+    /// The pictures the Markdown refers to by name.
+    pub images: Vec<WordImage>,
+    /// Pictures in formats documents cannot hold (only their alt text
+    /// remains).
+    pub missing: usize,
+}
+
+/// A picture from a Word document.
+#[cfg(feature = "create")]
+#[derive(Serialize)]
+pub struct WordImage {
+    pub name: String,
+    /// The file, base64.
+    pub data: String,
+    /// Width in tu as set in Word, or 0.
+    pub width: i32,
 }
 
 /// Reads a Word (.docx) file for the editor. On failure the error is a
@@ -348,29 +386,33 @@ pub fn word_import(bytes: &[u8]) -> Result<WordImport, &'static str> {
         DocxError::NotZip(_) => "notzip",
         _ => "invalid",
     })?;
-    fn images(blocks: &[tmo_core::model::Block]) -> usize {
-        use tmo_core::model::Block;
-        blocks
-            .iter()
-            .map(|b| match b {
-                Block::Image { .. } => 1,
-                Block::List { items, .. } => items.iter().map(|i| images(i)).sum(),
-                Block::Table { rows, .. } => rows.iter().flatten().map(|c| images(c)).sum(),
-                Block::Quote { blocks, .. } => images(blocks),
-                _ => 0,
-            })
-            .sum()
-    }
+    use base64::Engine;
+    let mut missing = 0;
+    doc.content.for_each_block(|b| {
+        if let tmo_core::model::Block::Image { image: 0, .. } = b {
+            missing += 1;
+        }
+    });
+    let (markdown, files) = tmo_convert::markdown::from_document(&doc);
+    let images = files
+        .into_iter()
+        .map(|(name, img)| WordImage {
+            name,
+            data: base64::engine::general_purpose::STANDARD.encode(&img.data),
+            width: img.width.unwrap_or(0),
+        })
+        .collect();
     let meta = doc.meta.clone().unwrap_or_default();
     Ok(WordImport {
-        markdown: tmo_convert::markdown::from_content(&doc.content),
+        markdown,
         title: meta.title.unwrap_or_default(),
         author: meta.authors.join("، "),
         dir: match doc.manifest.dir {
             Direction::Rtl => "rtl",
             Direction::Ltr => "ltr",
         },
-        images: images(&doc.content.blocks),
+        images,
+        missing,
     })
 }
 

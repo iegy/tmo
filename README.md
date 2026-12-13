@@ -36,11 +36,11 @@
 - [x] **المرحلة 2:** تقسيم الصفحات (`tmo-layout`)، ودمج الخطوط بالحروف المستخدمة بس، ورسم الصفحات من الملف لوحده (`tmo-render`)، والتحويل من Markdown (`tmo-convert`)
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
-- [ ] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)؛ لسه: HTML، وPDF، والنماذج والتعليقات
+- [ ] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)، ✅ الصور (PNG وJPEG وWebP)؛ لسه: HTML، وPDF، والنماذج والتعليقات
 
 ## إزاي تعمل ملف .tmo؟
 
-**من المتصفح، من غير ما تثبّت حاجة:** افتح [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html)، واكتب مستندك، أو دوس «استيراد من Word» وافتح ملف `.docx` عندك. هتشوف الصفحات وهي بتتكوّن جنبك وأنت بتكتب، وبعدها تنزّله `.tmo` أو PDF، أو نسخة مقفولة بكلمة سر. كل ده بيحصل جوه المتصفح، والنص مبيترفعش لأي مكان.
+**من المتصفح، من غير ما تثبّت حاجة:** افتح [iegy.net/Mega/create.html](https://iegy.net/Mega/create.html)، واكتب مستندك، أو دوس «استيراد من Word» وافتح ملف `.docx` عندك، وضيف صور بزرار «صورة» أو بالسحب أو اللصق. هتشوف الصفحات وهي بتتكوّن جنبك وأنت بتكتب، وبعدها تنزّله `.tmo` أو PDF، أو نسخة مقفولة بكلمة سر. كل ده بيحصل جوه المتصفح، والنص مبيترفعش لأي مكان.
 
 **من سطر الأوامر:** نزّل أداة `tmo` الجاهزة لجهازك (ويندوز، ماك، لينكس) من [صفحة الإصدارات](https://github.com/iegy/Mega/releases/latest)، وبعدين:
 
@@ -96,7 +96,9 @@ cargo build --release
 ./target/release/tmo inspect demo.tmo    # show revisions and chunks
 
 # Markdown or Word -> fixed .tmo with an embedded font subset (Noto Naskh
-# Arabic is built in; --font adds your own fonts in front of it), then view it
+# Arabic is built in; --font adds your own fonts in front of it), then view it.
+# Pictures come along: from the .docx, or local files a Markdown file names
+# (![description](picture.png), next to the .md).
 ./target/release/tmo build examples/report-ar.md -o report.tmo
 ./target/release/tmo build some-report.docx -o some-report.tmo
 ./target/release/tmo render report.tmo -o report.html          # all pages

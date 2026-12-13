@@ -149,3 +149,61 @@ fn outline_lists_headings_with_their_page() {
     assert_eq!(o[0].page, 0);
     assert!(o[0].top > 0);
 }
+
+#[test]
+fn images_are_drawn_with_their_description() {
+    // A 4×2 PNG.
+    let png = include_bytes!("../../tmo-pdf/tests/data/tiny.png").to_vec();
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let mut doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            blocks: vec![Block::Image {
+                id: "i".into(),
+                image: 1,
+                alt: "شعار \"TMO\" <الرسمي>".into(),
+                width: None,
+            }],
+        },
+    );
+    doc.images.insert(1, png.clone());
+    let doc = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let svg = page_to_svg(&doc, 0).unwrap();
+    let start = svg.find("<image ").expect("an <image> element");
+    let tag = &svg[start..start + svg[start..].find("/>").unwrap()];
+    assert!(
+        tag.contains("width=\"3\" height=\"1.5\""),
+        "4×2 px at 96 dpi is 3×1.5 pt: {tag}"
+    );
+    assert!(tag.contains("role=\"img\""));
+    assert!(
+        tag.contains("aria-label=\"شعار &quot;TMO&quot; &lt;الرسمي&gt;\""),
+        "{tag}"
+    );
+    use base64_check::encode;
+    assert!(tag.contains(&format!("href=\"data:image/png;base64,{}\"", encode(&png))));
+}
+
+/// A plain base64 encoder, to check the renderer's.
+mod base64_check {
+    pub fn encode(data: &[u8]) -> String {
+        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in data.chunks(3) {
+            let n = c
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+            for i in 0..4 {
+                out.push(if i <= c.len() {
+                    T[(n >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    }
+}

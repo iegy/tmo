@@ -72,6 +72,7 @@
       <button data-fmt="table" title="جدول">جدول</button>
       <button data-fmt="code" title="كود">كود</button>
       <button data-fmt="link" title="رابط">رابط</button>
+      <button data-fmt="image" title="صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)">صورة</button>
       <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
     </div>
     <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)"></textarea>
@@ -104,6 +105,7 @@
   </form>
 </dialog>
 
+<input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
 <input type="file" id="wordFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf" hidden>
 <div class="toast" id="toast" role="status" hidden></div>

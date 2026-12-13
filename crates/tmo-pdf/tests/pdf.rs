@@ -202,3 +202,60 @@ fn reflow_documents_are_refused() {
         Err(PdfError::NotFixed)
     ));
 }
+
+#[test]
+fn images_become_tagged_xobjects() {
+    let png = include_bytes!("data/tiny.png").to_vec();
+    let jpg = include_bytes!("data/tiny.jpg").to_vec();
+    let webp = include_bytes!("data/tiny.webp").to_vec();
+    // A PNG whose header is fine but whose pixels are not.
+    let mut broken = png[..33].to_vec();
+    broken.extend(b"\0\0\0\x04IDATjunk\0\0\0\0");
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let blocks = (1..=4)
+        .map(|n| Block::Image {
+            id: format!("i{n}"),
+            image: n,
+            alt: format!("صورة {n}"),
+            width: Some(3000),
+        })
+        .collect();
+    let mut doc = Document::new(Manifest::new("ar", Direction::Rtl), Content { blocks });
+    doc.images = [(1, png), (2, jpg.clone()), (3, webp), (4, broken)].into();
+    let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let pdf = to_pdf(&fixed, &PdfOptions::default()).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+
+    for n in 1..=4 {
+        assert!(
+            text.contains(&format!("/Im{n} ")),
+            "image {n} in the resources"
+        );
+    }
+    assert_eq!(
+        text.matches("/Subtype /Image").count(),
+        6,
+        "4 images + 2 masks"
+    );
+    assert_eq!(text.matches("/SMask").count(), 2, "PNG and WebP keep alpha");
+    assert!(text.contains("/DCTDecode"), "JPEG is embedded as is");
+    assert!(find(&pdf, &jpg).is_some());
+    assert!(text.contains("/Width 4 /Height 2"));
+    assert!(text.contains("/Width 3 /Height 2"));
+    assert!(
+        text.contains("/Width 1 /Height 1"),
+        "a broken image becomes a grey pixel"
+    );
+
+    // Each is drawn inside a /Figure with its description.
+    let page = streams(&pdf)
+        .into_iter()
+        .find(|s| find(s, b"/Im1 Do").is_some())
+        .unwrap();
+    let page = String::from_utf8_lossy(&page);
+    assert_eq!(page.matches("/Figure <<").count(), 4);
+    assert!(text.contains("/S /Figure"));
+    assert!(text.contains(&format!("/Alt <FEFF{}>", hex16("صورة 1"))));
+}

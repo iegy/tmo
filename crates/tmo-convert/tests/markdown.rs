@@ -124,3 +124,55 @@ fn writing_markdown_round_trips() {
          ````md\n```\nكود فيه سياج\n```\n````\n\n![وصف [الصورة]](x.png)\n",
     );
 }
+
+#[test]
+fn images_are_loaded_once_and_round_trip() {
+    use tmo_convert::{markdown, DocOptions, Image};
+    let png = include_bytes!("../../tmo-pdf/tests/data/tiny.png").to_vec();
+    let md = "![شعار](logo.png)\n\n![مرة تانية](logo.png)\n\n![عريض](<wide.png>)\n\n![مش موجودة](gone.png)\n\n![مش صورة](notes.txt)\n";
+    let mut asked = Vec::new();
+    let doc = markdown::to_document_with_images(md, &DocOptions::default(), |url| {
+        asked.push(url.to_string());
+        match url {
+            "logo.png" => Some(png.clone().into()),
+            "wide.png" => Some(Image {
+                data: png.clone(),
+                width: Some(20_000),
+            }),
+            "notes.txt" => Some(b"hello".to_vec().into()),
+            _ => None,
+        }
+    });
+    assert_eq!(asked, ["logo.png", "wide.png", "gone.png", "notes.txt"]);
+    assert_eq!(doc.images.len(), 2);
+    let images: Vec<(u32, Option<i32>)> = doc
+        .content
+        .blocks
+        .iter()
+        .map(|b| match b {
+            Block::Image { image, width, .. } => (*image, *width),
+            _ => panic!("{b:?}"),
+        })
+        .collect();
+    assert_eq!(
+        images,
+        [
+            (1, None),
+            (1, None),
+            (2, Some(20_000)),
+            (0, None),
+            (0, None)
+        ]
+    );
+    doc.validate().unwrap();
+
+    // And back: one file per image, with its width.
+    let (out, files) = markdown::from_document(&doc);
+    assert_eq!(files.len(), 2);
+    assert_eq!(files["image-2.png"].width, Some(20_000));
+    let again = markdown::to_document_with_images(&out, &DocOptions::default(), |url| {
+        files.get(url).cloned()
+    });
+    assert_eq!(again.content, doc.content);
+    assert_eq!(again.images, doc.images);
+}

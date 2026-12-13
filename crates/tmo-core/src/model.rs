@@ -102,8 +102,13 @@ pub enum Block {
     },
     Image {
         id: String,
+        /// Id of an `IMAG` chunk, from 1; 0 when the image is not available
+        /// and only `alt` can be shown.
         image: u32,
         alt: String,
+        /// Preferred width in tu; readers scale it down to fit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<i32>,
     },
     Code {
         id: String,

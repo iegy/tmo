@@ -18,6 +18,9 @@ tmo-render.workspace = true
 ttf-parser = "0.25"
 miniz_oxide = "0.8"
 thiserror = "2"
+# Decoding PNG and WebP images into raw pixels (JPEG goes in as is).
+png = "0.18"
+image-webp = "0.2"
 
 [dev-dependencies]
 tmo-text.workspace = true

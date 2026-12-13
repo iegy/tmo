@@ -67,15 +67,17 @@ type Result<T> = std::result::Result<T, DocxError>;
 
 /// Converts a Word document to a TMO content tree.
 pub fn to_content(bytes: &[u8]) -> Result<Content> {
-    Ok(read(bytes)?.0)
+    Ok(read(bytes, false)?.0)
 }
 
 /// Converts a Word document to a reflow-only TMO document. Options left
 /// empty are taken from the document: direction, language, title, authors.
 /// Typeset it with `tmo_layout::typeset` for fixed pages.
 pub fn to_document(bytes: &[u8], opts: &DocOptions) -> Result<tmo_core::Document> {
-    let (content, defaults) = read(bytes)?;
-    Ok(crate::document(content, opts, defaults))
+    let (content, defaults, images) = read(bytes, true)?;
+    let mut doc = crate::document(content, opts, defaults);
+    doc.images = images;
+    Ok(doc)
 }
 
 /// True if the bytes look like a Word file: a ZIP package (as every
@@ -107,6 +109,18 @@ impl<'b> Package<'b> {
 
     /// A part as text, or `None` if the package does not have it.
     fn part(&mut self, name: &str) -> Result<Option<String>> {
+        let Some(raw) = self.part_bytes(name)? else {
+            return Ok(None);
+        };
+        let text = match raw.strip_prefix(b"\xEF\xBB\xBF") {
+            Some(rest) => String::from_utf8_lossy(rest).into_owned(),
+            None => String::from_utf8_lossy(&raw).into_owned(),
+        };
+        Ok(Some(text))
+    }
+
+    /// A part's bytes, or `None` if the package does not have it.
+    fn part_bytes(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
         let name = name.trim_start_matches('/');
         let mut file = match self.zip.by_name(name) {
             Ok(f) => f,
@@ -121,11 +135,7 @@ impl<'b> Package<'b> {
         if raw.len() as u64 > MAX_PART {
             return Err(DocxError::TooLarge(name.to_string()));
         }
-        let text = match raw.strip_prefix(b"\xEF\xBB\xBF") {
-            Some(rest) => String::from_utf8_lossy(rest).into_owned(),
-            None => String::from_utf8_lossy(&raw).into_owned(),
-        };
-        Ok(Some(text))
+        Ok(Some(raw))
     }
 }
 
@@ -551,9 +561,16 @@ struct Conv<'a, 'i> {
     marks: Vec<Mark>,
     fields: Vec<Field>,
     bidi: (u32, u32),
+    /// Image blocks and the package parts holding their pictures.
+    media: Vec<(String, String)>,
 }
 
-fn read(bytes: &[u8]) -> Result<(Content, Defaults)> {
+type Images = std::collections::BTreeMap<u32, Vec<u8>>;
+
+/// The content, what the document says about itself, and (with
+/// `with_images`) the pictures, numbered from 1. Without them, image blocks
+/// keep image 0 and show their alt text.
+fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images)> {
     let mut pkg = Package::open(bytes)?;
     let root_rels = rels(&mut pkg, "")?;
     let main = rel_of_kind(&root_rels, "/officeDocument")
@@ -600,6 +617,7 @@ fn read(bytes: &[u8]) -> Result<(Content, Defaults)> {
         marks: Vec::new(),
         fields: Vec::new(),
         bidi: (0, 0),
+        media: Vec::new(),
         styles,
     };
     let body = child(doc.root_element(), "body")
@@ -626,7 +644,18 @@ fn read(bytes: &[u8]) -> Result<(Content, Defaults)> {
         }
         blocks.extend(note);
     }
-    let content = Content { blocks };
+    let mut content = Content { blocks };
+    let mut images = Images::new();
+    if with_images {
+        let media = std::mem::take(&mut conv.media);
+        images = crate::attach_images(&mut content, media, |part| {
+            pkg.part_bytes(part)
+                .ok()
+                .flatten()
+                .filter(|d| crate::usable_image(d))
+                .map(crate::Image::from)
+        });
+    }
 
     let (rtl, ltr) = conv.bidi;
     let dir = if rtl > ltr {
@@ -649,7 +678,7 @@ fn read(bytes: &[u8]) -> Result<(Content, Defaults)> {
         lang_ltr: language.or_else(|| conv.styles.lang.clone()),
         meta,
     };
-    Ok((content, defaults))
+    Ok((content, defaults, images))
 }
 
 fn parse_opt<'t>(name: &str, text: &'t Option<String>) -> Result<Option<roxmltree::Document<'t>>> {
@@ -1081,8 +1110,35 @@ impl<'a, 'i> Conv<'a, 'i> {
             .unwrap_or("image")
             .trim()
             .to_string();
+        // The picture: DrawingML `a:blip r:embed`, or VML `v:imagedata r:id`.
+        let part = n
+            .descendants()
+            .find_map(|d| match d.tag_name().name() {
+                "blip" => attr(d, "embed"),
+                "imagedata" => attr(d, "id"),
+                _ => None,
+            })
+            .and_then(|rid| self.rels.get(rid))
+            .filter(|r| !r.external)
+            .map(|r| r.target.clone());
+        // Its size on the page, in EMU (914400 per inch; 127 per tu).
+        let width = n
+            .descendants()
+            .find(|d| is(d, "extent"))
+            .and_then(|e| attr(e, "cx"))
+            .and_then(|cx| cx.parse::<i64>().ok())
+            .map(|cx| (cx / 127).clamp(0, i64::from(i32::MAX)) as i32)
+            .filter(|w| *w > 0);
         let id = self.id();
-        self.push_block(Block::Image { id, image: 0, alt });
+        if let Some(part) = part {
+            self.media.push((id.clone(), part));
+        }
+        self.push_block(Block::Image {
+            id,
+            image: 0,
+            alt,
+            width,
+        });
     }
 
     fn note(&mut self, id: &str, foot: bool, fmt: &RunFmt) {

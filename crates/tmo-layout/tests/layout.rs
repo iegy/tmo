@@ -250,3 +250,80 @@ fn letter_paper_and_empty_documents() {
     assert_eq!(pages.len(), 1);
     assert_eq!((pages[0].width, pages[0].height), LayoutOptions::LETTER);
 }
+
+/// The start of a PNG file: enough for its size to be read.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    data.extend(width.to_be_bytes());
+    data.extend(height.to_be_bytes());
+    data.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    data
+}
+
+fn image(id: &str, image: u32, width: Option<i32>) -> Block {
+    Block::Image {
+        id: id.into(),
+        image,
+        alt: "وصف".into(),
+        width,
+    }
+}
+
+#[test]
+fn images_keep_their_shape_fit_the_page_and_are_centred() {
+    let mut src = doc(
+        Direction::Rtl,
+        vec![
+            image("natural", 1, None),
+            image("wide", 1, Some(1_000_000)),
+            image("tall", 2, None),
+            image("missing", 0, None),
+        ],
+    );
+    src.images.insert(1, png_header(400, 200));
+    src.images.insert(2, png_header(100, 10_000));
+    let opts = LayoutOptions::a4();
+    let fixed = typeset(&src, &fonts(), &opts).unwrap();
+    fixed.validate().unwrap();
+    assert_eq!(fixed.images, src.images, "images are carried over");
+
+    let area_w = opts.page_width - 2 * opts.margin;
+    let content_h = opts.page_height - 2 * opts.margin;
+    let pages = &fixed.layout.as_ref().unwrap().pages;
+    let items: Vec<(usize, &ImageItem)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(n, p)| {
+            p.items.iter().filter_map(move |i| match i {
+                Item::Image(im) => Some((n, im)),
+                _ => None,
+            })
+        })
+        .collect();
+    assert_eq!(items.len(), 3, "the missing image becomes a placeholder");
+
+    // 400 px at 96 dpi = 30000 tu, centred.
+    let (_, natural) = items[0];
+    assert_eq!((natural.w, natural.h), (30_000, 15_000));
+    assert_eq!(natural.x, opts.margin + (area_w - 30_000) / 2);
+    assert_eq!(natural.block.as_deref(), Some("natural"));
+
+    // Wider than the page: shrunk to the text width.
+    let (_, wide) = items[1];
+    assert_eq!((wide.x, wide.w, wide.h), (opts.margin, area_w, area_w / 2));
+
+    // Taller than a page: shrunk to one page, on a page of its own.
+    let (page, tall) = items[2];
+    assert_eq!(page, 1);
+    assert_eq!((tall.y, tall.h), (opts.margin, content_h));
+    assert_eq!(tall.w, content_h / 100);
+
+    // The placeholder is a shaded box with the description in it.
+    let last = &pages[pages.len() - 1].items;
+    assert!(last
+        .iter()
+        .any(|i| matches!(i, Item::Rect(r) if r.w == area_w)));
+    assert!(glyph_items(&fixed)
+        .iter()
+        .any(|(n, g)| *n == pages.len() - 1 && g.block.is_none()));
+}

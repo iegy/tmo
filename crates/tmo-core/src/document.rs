@@ -6,8 +6,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::chunk::ChunkType;
+use crate::chunk::Encoding;
 use crate::error::{Error, Result};
-use crate::model::{is_valid_color, Content, Item, Layout, Manifest, Metadata, Profile};
+use crate::model::{is_valid_color, Block, Content, Item, Layout, Manifest, Metadata, Profile};
 use crate::reader::TmoFile;
 use crate::writer::Writer;
 
@@ -22,6 +23,8 @@ pub struct Document {
     pub layout: Option<Layout>,
     /// `FONT` chunks by id: complete or subset OpenType files.
     pub fonts: BTreeMap<u32, Vec<u8>>,
+    /// `IMAG` chunks by id: PNG, JPEG or WebP files.
+    pub images: BTreeMap<u32, Vec<u8>>,
 }
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T> {
@@ -37,6 +40,7 @@ impl Document {
             meta: None,
             layout: None,
             fonts: BTreeMap::new(),
+            images: BTreeMap::new(),
         }
     }
 
@@ -57,12 +61,17 @@ impl Document {
         for e in file.entries().iter().filter(|e| e.ty == ChunkType::FONT) {
             fonts.insert(e.id, file.decode(e)?);
         }
+        let mut images = BTreeMap::new();
+        for e in file.entries().iter().filter(|e| e.ty == ChunkType::IMAG) {
+            images.insert(e.id, file.decode(e)?);
+        }
         let doc = Document {
             manifest,
             content,
             meta,
             layout,
             fonts,
+            images,
         };
         doc.validate_against(file)?;
         Ok(doc)
@@ -73,6 +82,37 @@ impl Document {
     pub fn validate(&self) -> Result<()> {
         self.manifest.validate()?;
         self.content.validate()?;
+        for (&id, data) in &self.images {
+            if id == 0 {
+                return invalid("image ids start at 1");
+            }
+            match crate::image::image_info(data) {
+                None => return invalid(format!("image {id} is not a PNG, JPEG or WebP file")),
+                Some(info) if !info.within_limits() => {
+                    return invalid(format!(
+                        "image {id} is {}x{} pixels, over the limit",
+                        info.width, info.height
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        let mut missing = None;
+        self.content.for_each_block(|b| {
+            if let Block::Image {
+                id, image, width, ..
+            } = b
+            {
+                if *image != 0 && !self.images.contains_key(image) {
+                    missing.get_or_insert(format!("block `{id}` refers to missing image {image}"));
+                } else if width.is_some_and(|w| w <= 0) {
+                    missing.get_or_insert(format!("block `{id}` has a width of zero or less"));
+                }
+            }
+        });
+        if let Some(m) = missing {
+            return invalid(m);
+        }
 
         let layout = match (self.manifest.profile, &self.layout) {
             (Profile::Fixed, Some(layout)) => layout,
@@ -147,7 +187,12 @@ impl Document {
                                 return invalid(format!("page {page_no}: unknown block `{block}`"));
                             }
                         }
-                        return invalid("images are not supported yet");
+                        if !self.images.contains_key(&i.image) {
+                            return invalid(format!("page {page_no}: missing image {}", i.image));
+                        }
+                        if i.w < 0 || i.h < 0 {
+                            return invalid(format!("page {page_no}: bad image box"));
+                        }
                     }
                     Item::Rect(r) => {
                         if !is_valid_color(&r.fill) || r.w < 0 || r.h < 0 {
@@ -189,6 +234,10 @@ impl Document {
         }
         for (&id, data) in &self.fonts {
             w.add_chunk_auto(ChunkType::FONT, id, data)?;
+        }
+        // Image files are compressed already.
+        for (&id, data) in &self.images {
+            w.add_chunk(ChunkType::IMAG, id, data, Encoding::Stored)?;
         }
         w.finish()
     }

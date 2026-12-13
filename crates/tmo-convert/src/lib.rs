@@ -20,6 +20,11 @@ pub mod markdown {
     /// assert_eq!(content.plain_text(), "عنوان\nفقرة مهمة.\n");
     /// ```
     pub fn to_content(markdown: &str) -> Content {
+        parse(markdown).0
+    }
+
+    /// The content, and the source of each image block: `(block id, url)`.
+    fn parse(markdown: &str) -> (Content, Vec<(String, String)>) {
         let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
         let mut b = Builder::default();
         b.stack.push(Frame::Blocks(Vec::new()));
@@ -27,10 +32,11 @@ pub mod markdown {
             b.event(event);
         }
         b.flush_inline();
-        match b.stack.pop() {
+        let content = match b.stack.pop() {
             Some(Frame::Blocks(blocks)) => Content { blocks },
             _ => Content::default(),
-        }
+        };
+        (content, b.image_srcs)
     }
 
     /// A container being filled.
@@ -61,6 +67,8 @@ pub mod markdown {
         pending: Option<Pending>,
         code: Option<(String, Option<String>)>,
         image_alt: Option<String>,
+        image_src: String,
+        image_srcs: Vec<(String, String)>,
         next_id: u32,
     }
 
@@ -173,7 +181,8 @@ pub mod markdown {
                 Tag::Link { dest_url, .. } => self.marks.push(Mark::Link {
                     link: dest_url.to_string(),
                 }),
-                Tag::Image { .. } => {
+                Tag::Image { dest_url, .. } => {
+                    self.image_src = dest_url.to_string();
                     // Images are blocks in TMO: end the paragraph around them.
                     let resume = self.pending.is_some();
                     self.flush_inline();
@@ -206,7 +215,14 @@ pub mod markdown {
                         alt
                     };
                     let resume = self.pending.take();
-                    self.push_block(Block::Image { id, image: 0, alt });
+                    self.image_srcs
+                        .push((id.clone(), std::mem::take(&mut self.image_src)));
+                    self.push_block(Block::Image {
+                        id,
+                        image: 0,
+                        alt,
+                        width: None,
+                    });
                     self.pending = resume;
                 }
                 TagEnd::CodeBlock => {
@@ -274,13 +290,31 @@ pub mod markdown {
         }
     }
 
-    pub use crate::markdown_out::from_content;
-    pub use crate::DocOptions;
+    pub use crate::markdown_out::{from_content, from_document};
+    pub use crate::{DocOptions, Image};
 
     /// Converts Markdown to a reflow-only TMO document with a manifest and
     /// metadata. Typeset it with `tmo_layout::typeset` for fixed pages.
     pub fn to_document(markdown: &str, opts: &DocOptions) -> tmo_core::Document {
         crate::document(to_content(markdown), opts, crate::Defaults::default())
+    }
+
+    /// Like [`to_document`], with images: `load` gets each image's URL as
+    /// written (`![alt](url)`) and returns the file's bytes, or `None` to
+    /// leave the image out and show its alt text. Only PNG, JPEG and WebP
+    /// files within the size limits are kept. Each URL is loaded once.
+    pub fn to_document_with_images(
+        markdown: &str,
+        opts: &DocOptions,
+        mut load: impl FnMut(&str) -> Option<Image>,
+    ) -> tmo_core::Document {
+        let (mut content, srcs) = parse(markdown);
+        let images = crate::attach_images(&mut content, srcs, |url| {
+            load(url).filter(|i| crate::usable_image(&i.data))
+        });
+        let mut doc = crate::document(content, opts, crate::Defaults::default());
+        doc.images = images;
+        doc
     }
 }
 
@@ -289,6 +323,72 @@ pub mod docx;
 mod markdown_out;
 
 use tmo_core::model::{Block, Content, Direction, Manifest, Metadata};
+
+/// Whether `data` is an image a document can hold.
+pub(crate) fn usable_image(data: &[u8]) -> bool {
+    tmo_core::image::image_info(data).is_some_and(|i| i.within_limits())
+}
+
+/// An image file for a document, with an optional preferred width in tu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub data: Vec<u8>,
+    pub width: Option<i32>,
+}
+
+impl From<Vec<u8>> for Image {
+    fn from(data: Vec<u8>) -> Self {
+        Image { data, width: None }
+    }
+}
+
+/// Numbers images from 1 (one id per distinct source) and points image
+/// blocks at them; an image's width fills in blocks that have none. `srcs`
+/// pairs block ids with sources; `load` returns the image of a source, or
+/// `None` to leave the block without one.
+pub(crate) fn attach_images(
+    content: &mut Content,
+    srcs: Vec<(String, String)>,
+    mut load: impl FnMut(&str) -> Option<Image>,
+) -> std::collections::BTreeMap<u32, Vec<u8>> {
+    use std::collections::{BTreeMap, HashMap};
+    let mut images = BTreeMap::new();
+    let mut by_src: HashMap<String, Option<(u32, Option<i32>)>> = HashMap::new();
+    let mut by_block: HashMap<String, (u32, Option<i32>)> = HashMap::new();
+    for (block, src) in srcs {
+        let found = *by_src.entry(src.clone()).or_insert_with(|| {
+            let img = load(&src)?;
+            let id = images.len() as u32 + 1;
+            images.insert(id, img.data);
+            Some((id, img.width))
+        });
+        if let Some(found) = found {
+            by_block.insert(block, found);
+        }
+    }
+    fn walk(blocks: &mut [Block], ids: &HashMap<String, (u32, Option<i32>)>) {
+        for b in blocks {
+            match b {
+                Block::Image {
+                    id, image, width, ..
+                } => {
+                    if let Some(&(n, w)) = ids.get(id.as_str()) {
+                        *image = n;
+                        if width.is_none() {
+                            *width = w.filter(|w| *w > 0);
+                        }
+                    }
+                }
+                Block::List { items, .. } => items.iter_mut().for_each(|i| walk(i, ids)),
+                Block::Table { rows, .. } => rows.iter_mut().flatten().for_each(|c| walk(c, ids)),
+                Block::Quote { blocks, .. } => walk(blocks, ids),
+                _ => {}
+            }
+        }
+    }
+    walk(&mut content.blocks, &by_block);
+    images
+}
 
 /// Options for the `to_document` functions. Every field left empty is
 /// taken from the source document, or guessed.

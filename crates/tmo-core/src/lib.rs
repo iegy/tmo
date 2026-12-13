@@ -21,6 +21,7 @@
 //!     meta: None,
 //!     layout: None,
 //!     fonts: Default::default(),
+//!     images: Default::default(),
 //! };
 //! let bytes = doc.to_bytes()?;
 //! let file = TmoFile::parse(bytes)?;
@@ -32,6 +33,7 @@ pub mod chunk;
 pub mod document;
 pub mod error;
 pub mod format;
+pub mod image;
 pub mod model;
 pub mod reader;
 pub mod writer;
