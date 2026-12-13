@@ -131,6 +131,41 @@ enum Command {
         #[arg(long)]
         password_stdin: bool,
     },
+    /// Attach files to a document, as a new revision (signatures over
+    /// earlier revisions stay valid). Readers only ever offer attached files
+    /// for saving; nothing is opened or run.
+    Attach {
+        file: PathBuf,
+        /// Files to attach.
+        #[arg(required = true)]
+        attachments: Vec<PathBuf>,
+        /// A note on what the files are.
+        #[arg(long)]
+        description: Option<String>,
+        /// Write here instead of changing FILE.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// List the attached files.
+    Attachments { file: PathBuf },
+    /// Save an attached file.
+    Extract {
+        file: PathBuf,
+        /// The attached file's name.
+        name: String,
+        /// Where to save it (default: its own name, in this folder).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Remove an attached file, as a new revision.
+    Detach {
+        file: PathBuf,
+        name: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// List the comments and highlights readers added.
+    Notes { file: PathBuf },
     /// Show the header, revisions and chunks of a file.
     Inspect { file: PathBuf },
     /// Verify every checksum and the document rules. Exit code 1 on failure.
@@ -185,6 +220,16 @@ fn main() -> ExitCode {
     }
     let cli = Cli::parse();
     let result = match cli.command {
+        Command::Attach {
+            file,
+            attachments,
+            description,
+            out,
+        } => attach(file, attachments, description, out),
+        Command::Attachments { file } => attachments(file),
+        Command::Extract { file, name, out } => extract(file, name, out),
+        Command::Detach { file, name, out } => detach(file, name, out),
+        Command::Notes { file } => notes(file),
         Command::Inspect { file } => inspect(file),
         Command::Validate { file } => validate(file),
         Command::Text { file } => text(file),
@@ -475,6 +520,122 @@ fn open_plain(path: &PathBuf) -> Result<TmoFile, Box<dyn std::error::Error>> {
     Ok(file)
 }
 
+fn attach(
+    path: PathBuf,
+    files: Vec<PathBuf>,
+    description: Option<String>,
+    out: Option<PathBuf>,
+) -> Res {
+    let file = open_plain(&path)?;
+    let mut doc = Document::from_file(&file)?;
+    for f in files {
+        let name = f
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| format!("{} is not a file", f.display()))?;
+        let mut a = tmo_core::Attachment::new(name.clone(), std::fs::read(&f)?);
+        a.description = description.clone();
+        // A file of the same name is replaced.
+        let id = doc
+            .attachments
+            .iter()
+            .find(|(_, a)| a.name.eq_ignore_ascii_case(&name))
+            .map(|(&id, _)| id)
+            .unwrap_or_else(|| doc.attachments.keys().last().map_or(1, |k| k + 1));
+        println!("attached {name} ({} bytes, {})", a.data.len(), a.mime);
+        doc.attachments.insert(id, a);
+    }
+    let bytes = doc.write_extras(file.into_bytes())?;
+    let out = out.unwrap_or(path);
+    std::fs::write(&out, bytes)?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
+fn attachments(path: PathBuf) -> Res {
+    let doc = Document::from_file(&open_plain(&path)?)?;
+    if doc.attachments.is_empty() {
+        println!("no attached files");
+    }
+    for a in doc.attachments.values() {
+        print!("{}\t{} bytes\t{}", a.name, a.data.len(), a.mime);
+        if let Some(d) = &a.description {
+            print!("\t{d}");
+        }
+        println!();
+    }
+    Ok(())
+}
+
+fn extract(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
+    let doc = Document::from_file(&open_plain(&path)?)?;
+    let a = doc
+        .attachments
+        .values()
+        .find(|a| a.name == name)
+        .ok_or_else(|| format!("no attached file named {name} (see `tmo attachments`)"))?;
+    // The name was checked to have no folders in it.
+    let out = out.unwrap_or_else(|| PathBuf::from(&a.name));
+    if out.exists() {
+        return Err(format!(
+            "{} exists already: choose another name with -o",
+            out.display()
+        )
+        .into());
+    }
+    std::fs::write(&out, &a.data)?;
+    println!("saved {}", out.display());
+    Ok(())
+}
+
+fn detach(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
+    let file = open_plain(&path)?;
+    let mut doc = Document::from_file(&file)?;
+    let before = doc.attachments.len();
+    doc.attachments.retain(|_, a| a.name != name);
+    if doc.attachments.len() == before {
+        return Err(format!("no attached file named {name}").into());
+    }
+    let bytes = doc.write_extras(file.into_bytes())?;
+    let out = out.unwrap_or(path);
+    std::fs::write(&out, bytes)?;
+    println!("removed {name}; wrote {}", out.display());
+    Ok(())
+}
+
+fn notes(path: PathBuf) -> Res {
+    let doc = Document::from_file(&open_plain(&path)?)?;
+    if doc.annotations.is_empty() {
+        println!("no comments or highlights");
+    }
+    let mut texts = std::collections::HashMap::new();
+    doc.content.for_each_block(|b| {
+        if let Some(t) = b.own_text() {
+            texts.insert(b.id().to_string(), t);
+        }
+    });
+    for a in &doc.annotations {
+        let quoted = match (a.range, texts.get(&a.block)) {
+            (Some([s, e]), Some(t)) => {
+                let q: String = t.chars().skip(s as usize).take((e - s) as usize).collect();
+                format!(" «{q}»")
+            }
+            _ => String::new(),
+        };
+        let who = a.author.as_deref().unwrap_or("?");
+        let reply = a
+            .reply_to
+            .as_deref()
+            .map(|r| format!(" (reply to {r})"))
+            .unwrap_or_default();
+        println!(
+            "[{}] {:?} on {}{quoted} by {who}{reply}: {}",
+            a.id, a.kind, a.block, a.text
+        );
+    }
+    Ok(())
+}
+
 fn text(path: PathBuf) -> Res {
     let file = open_plain(&path)?;
     let doc = Document::from_file(&file)?;
@@ -529,6 +690,8 @@ fn sample(out: PathBuf) -> Res {
         layout: None,
         fonts: Default::default(),
         images: Default::default(),
+        attachments: Default::default(),
+        annotations: Default::default(),
     };
     std::fs::write(&out, doc.to_bytes()?)?;
     println!("wrote {}", out.display());

@@ -441,6 +441,48 @@
     "description": "Glyph runs drawn in synthetic bold and italic."
   },
   {
+    "file": "valid/attachments-and-annotations.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.7",
+    "description": "An attached file, a highlight and a reply to it."
+  },
+  {
+    "file": "invalid/bad-attachment-name.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.7",
+    "description": "An attached file whose name has a folder in it."
+  },
+  {
+    "file": "invalid/bad-attachment-disguised.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.7",
+    "description": "An attached file whose name hides its extension with U+202E."
+  },
+  {
+    "file": "invalid/attachment-without-file.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.7",
+    "description": "An attachment listed with no file chunk."
+  },
+  {
+    "file": "invalid/bad-annotation-range.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.8",
+    "description": "An annotation whose range runs past its block's text."
+  },
+  {
+    "file": "invalid/annotation-on-missing-block.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.8",
+    "description": "An annotation on a block that does not exist."
+  },
+  {
     "file": "invalid/fixed-without-layout.tmo",
     "expect": "reject",
     "level": "MUST",

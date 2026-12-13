@@ -964,6 +964,78 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Attached files and annotations (§4.7, §4.8).
+    let extras = || {
+        let mut chunks = reflow_chunks();
+        chunks.push(json_chunk(
+            "atch",
+            &json!({"files": [{"id": 1, "name": "الأرقام.csv", "mime": "text/csv",
+                "description": "الأرقام الأصلية"}]}),
+        ));
+        chunks.push(chunk("file", 1, &b"a,b\n1,2\n"[..]));
+        chunks.push(json_chunk(
+            "anno",
+            &json!({"annotations": [
+                {"id": "n1", "kind": "highlight", "block": "b2", "range": [0, 4],
+                 "text": "مهم", "author": "محمد", "date": "2026-12-13T10:00:00Z",
+                 "color": "#FFF176"},
+                {"id": "n2", "block": "b2", "text": "موافق", "reply_to": "n1"}
+            ]}),
+        ));
+        chunks
+    };
+    s.accept(
+        "attachments-and-annotations",
+        "§4.7",
+        "An attached file, a highlight and a reply to it.",
+        Raw::new(extras()).bytes(),
+    );
+    let bad_extras: [Breaker; 5] = [
+        (
+            "bad-attachment-name",
+            "§4.7",
+            "An attached file whose name has a folder in it.",
+            |c| c["files"][0]["name"] = json!("../run.sh"),
+        ),
+        (
+            "bad-attachment-disguised",
+            "§4.7",
+            "An attached file whose name hides its extension with U+202E.",
+            |c| c["files"][0]["name"] = json!("report\u{202E}fdp.exe"),
+        ),
+        (
+            "attachment-without-file",
+            "§4.7",
+            "An attachment listed with no file chunk.",
+            |c| c["files"][0]["id"] = json!(7),
+        ),
+        (
+            "bad-annotation-range",
+            "§4.8",
+            "An annotation whose range runs past its block's text.",
+            |_| {},
+        ),
+        (
+            "annotation-on-missing-block",
+            "§4.8",
+            "An annotation on a block that does not exist.",
+            |_| {},
+        ),
+    ];
+    for (name, section, description, edit) in bad_extras {
+        let mut chunks = extras();
+        match name {
+            "bad-annotation-range" => edit_json(&mut chunks, "anno", |a| {
+                a["annotations"][0]["range"] = json!([0, 100000])
+            }),
+            "annotation-on-missing-block" => edit_json(&mut chunks, "anno", |a| {
+                a["annotations"][0]["block"] = json!("nope")
+            }),
+            _ => edit_json(&mut chunks, "atch", edit),
+        }
+        s.reject(name, section, description, Raw::new(chunks).bytes());
+    }
+
     let mut chunks = reflow_chunks();
     edit_json(&mut chunks, "MANI", |m| {
         m["profile"] = json!("fixed");

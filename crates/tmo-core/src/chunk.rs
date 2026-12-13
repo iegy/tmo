@@ -26,11 +26,15 @@ impl ChunkType {
     pub const ANNO: ChunkType = ChunkType(*b"anno");
     pub const FORM: ChunkType = ChunkType(*b"form");
     pub const SIGN: ChunkType = ChunkType(*b"sign");
+    /// What the attached files are (spec §4.7).
+    pub const ATCH: ChunkType = ChunkType(*b"atch");
+    /// An attached file's bytes.
+    pub const FILE: ChunkType = ChunkType(*b"file");
     /// Encryption parameters and wrapped keys (spec §7.2).
     pub const LOCK: ChunkType = ChunkType(*b"LOCK");
 
     /// Chunk types defined by spec 0.1.
-    pub const KNOWN: [ChunkType; 10] = [
+    pub const KNOWN: [ChunkType; 12] = [
         Self::MANI,
         Self::CONT,
         Self::LAYT,
@@ -41,6 +45,8 @@ impl ChunkType {
         Self::FORM,
         Self::SIGN,
         Self::LOCK,
+        Self::ATCH,
+        Self::FILE,
     ];
 
     /// Builds a chunk type, checking that it is four ASCII letters.

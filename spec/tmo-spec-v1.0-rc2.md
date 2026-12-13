@@ -168,8 +168,10 @@ letter** carries meaning:
 | `FONT` | critical | 0..n | One embedded font per chunk; `id` = font id (§4.4) |
 | `IMAG` | critical | 0..n | One image per chunk; `id` = image id (§4.5) |
 | `meta` | ancillary | 0 or 1 | Document metadata (§4.6) |
-| `anno` | ancillary | 0 or 1 | Annotations and comments (reserved, 0.2) |
+| `anno` | ancillary | 0 or 1 | Annotations: comments and highlights (§4.8) |
 | `form` | ancillary | 0 or 1 | Form fields (reserved, 0.2) |
+| `atch` | ancillary | 0 or 1 | The list of attached files (§4.7) |
+| `file` | ancillary | 0..n | One attached file per chunk; `id` = file id (§4.7) |
 | `sign` | ancillary | 0..n | Digital signatures (§7.1) |
 | `LOCK` | critical | 0 or 1 | Encryption key slots (§7.2) |
 
@@ -493,6 +495,67 @@ decode an image MUST still show the rest of the page.
 
 All fields are optional. Unknown fields MUST be preserved by editors.
 
+### 4.7 `atch` and `file`: attached files
+
+A document may carry other files: the spreadsheet behind a table, the
+source of a drawing. Each file's bytes are one `file` chunk, with ids from
+1. The `atch` chunk (id 0) says what they are:
+
+```json
+{
+  "files": [
+    { "id": 1, "name": "الأرقام.csv", "mime": "text/csv",
+      "description": "الأرقام الأصلية للجدول" }
+  ]
+}
+```
+
+- `name` is a file name with no folder: it is not empty, has at most 255
+  characters, is not `.` or `..`, and has no control characters, no `/`,
+  `\` or `:`, and no bidirectional embedding or override characters
+  (U+202A–U+202E, U+2066–U+2069), which could disguise its extension.
+  No two names in a document are the same ignoring case.
+- `mime` is a media type, `type/subtype`. `description` is optional.
+- Every listed `id` has a `file` chunk; a `file` chunk that is not listed
+  is ignored.
+
+Readers MUST only offer attached files for saving, at the user's request,
+under their `name`. They MUST NOT open, run or show them by themselves
+(§5). Attachments are ancillary: a reader that ignores them shows the
+document the same way.
+
+### 4.8 `anno`: annotations
+
+Comments and marks that readers add on top of the document. They live
+outside `CONT`, so adding them (in a new revision, §6) changes neither the
+content nor anything signed before (§7.1).
+
+```json
+{
+  "annotations": [
+    { "id": "n1", "kind": "highlight", "block": "p3", "range": [12, 30],
+      "text": "رقم مهم", "author": "محمد", "date": "2026-12-13T10:00:00Z",
+      "color": "#FFF176" },
+    { "id": "n2", "block": "p3", "text": "موافق", "reply_to": "n1" }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique, not empty. |
+| `kind` | `note` (default), `highlight`, `underline` or `strike`. |
+| `block` | Id of the block it is on; MUST exist. |
+| `range` | Characters `[start, end)` of the block's text (counted as in `clusters`, §4.3); `start < end ≤` the text's length. The whole block when absent. |
+| `text` | The comment, plain text. |
+| `author`, `date` | Who and when (ISO 8601). |
+| `color` | `#RRGGBB` or `#RRGGBBAA`. |
+| `reply_to` | Id of another annotation this one answers. |
+
+Readers show annotations over the page or the text and MAY hide them; they
+are never part of the document's text, so copying and searching ignore
+them. Exporters may map them to the target format's own annotations.
+
 ## 5. Security requirements
 
 These are not options. They define the format.
@@ -508,6 +571,8 @@ These are not options. They define the format.
    lengths.
 4. A reader MUST treat every offset and length as untrusted and check it
    against the file size before reading.
+5. Attached files (§4.7) are data. A reader MUST NOT open or run them; it
+   may only save them where the user chooses.
 
 ## 6. Incremental updates (revisions)
 
@@ -684,3 +749,5 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
   `caption` (§4.2), and page setups for the document and at page breaks
   (§4.2.3).
 - `bold` and `slant` on `glyphs` items (§4.3).
+- Attached files: `atch` and `file` chunks (§4.7).
+- Annotations: the `anno` chunk, reserved until now, is defined (§4.8).

@@ -165,6 +165,8 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
         layout: Some(layout),
         fonts: fonts_out,
         images: doc.images.clone(),
+        attachments: doc.attachments.clone(),
+        annotations: doc.annotations.clone(),
     };
     out.validate()?;
     Ok(out)

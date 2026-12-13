@@ -1140,6 +1140,130 @@ fn pdf_date(s: &str) -> Option<String> {
     (digits.len() >= 8).then(|| format!("D:{digits}"))
 }
 
+/// A PDF name for any text: characters outside the regular ones as #xx.
+fn pdf_name(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._+".contains(&b) {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "#{b:02X}");
+        }
+    }
+    out
+}
+
+/// `[r g b]` for a `#RRGGBB` color.
+fn rgb_array(color: &str) -> String {
+    let hex = color.trim_start_matches('#');
+    let c = |i: usize| {
+        u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64 / 255.0
+    };
+    format!("[{} {} {}]", num(c(0)), num(c(2)), num(c(4)))
+}
+
+/// Writes the document's annotations as PDF annotations; returns the
+/// objects on each page.
+fn annotations(
+    doc: &Document,
+    layout: &tmo_core::model::Layout,
+    page_objs: &[(u32, u32)],
+    w: &mut Writer,
+) -> Vec<Vec<u32>> {
+    use tmo_core::AnnotationKind;
+    let mut per_page: Vec<Vec<u32>> = vec![Vec::new(); layout.pages.len()];
+    let objs: HashMap<&str, u32> = doc
+        .annotations
+        .iter()
+        .map(|a| (a.id.as_str(), w.alloc()))
+        .collect();
+    // Where each annotation went, for replies.
+    let mut placed: HashMap<&str, (usize, [f64; 4])> = HashMap::new();
+    let mut ordered: Vec<&tmo_core::Annotation> = doc.annotations.iter().collect();
+    // Answers after what they answer.
+    ordered.sort_by_key(|a| a.reply_to.is_some());
+    for a in ordered {
+        let obj = objs[a.id.as_str()];
+        let (page, rect, boxes) = match a.reply_to.as_deref().and_then(|r| placed.get(r)) {
+            Some(&(page, rect)) => (page, rect, Vec::new()),
+            None => {
+                let boxes = tmo_core::extras::text_boxes(layout, &a.block, a.range);
+                let Some(first) = boxes.first() else { continue };
+                let page = first.page;
+                let h = layout.pages[page].height;
+                let on_page: Vec<_> = boxes.iter().filter(|b| b.page == page).collect();
+                let x0 = on_page.iter().map(|b| b.x).min().unwrap_or(0);
+                let x1 = on_page.iter().map(|b| b.x + b.w).max().unwrap_or(0);
+                let y0 = on_page.iter().map(|b| b.y).min().unwrap_or(0);
+                let y1 = on_page.iter().map(|b| b.y + b.h).max().unwrap_or(0);
+                let rect = [pt(x0), pt(h - y1), pt(x1), pt(h - y0)];
+                let quads: Vec<[f64; 8]> = on_page
+                    .iter()
+                    .map(|b| {
+                        let (l, r) = (pt(b.x), pt(b.x + b.w));
+                        let (t, bo) = (pt(h - b.y), pt(h - b.y - b.h));
+                        [l, t, r, t, l, bo, r, bo]
+                    })
+                    .collect();
+                (page, rect, quads)
+            }
+        };
+        placed.insert(a.id.as_str(), (page, rect));
+        let subtype = match (a.kind, a.reply_to.is_some()) {
+            (_, true) | (AnnotationKind::Note, _) => "Text",
+            (AnnotationKind::Highlight, _) => "Highlight",
+            (AnnotationKind::Underline, _) => "Underline",
+            (AnnotationKind::Strike, _) => "StrikeOut",
+        };
+        let color = a.color.clone().unwrap_or_else(|| {
+            if a.kind == AnnotationKind::Note {
+                "#FFD54F".into()
+            } else {
+                "#FFF176".into()
+            }
+        });
+        let r = if subtype == "Text" {
+            // A note icon at the end of the text's first line.
+            let x = rect[2];
+            [x, rect[3] - 18.0, x + 18.0, rect[3]]
+        } else {
+            rect
+        };
+        let mut d = format!(
+            "<< /Type /Annot /Subtype /{subtype} /Rect [{} {} {} {}] /P {} 0 R /NM {} /C {} /F 4",
+            num(r[0]),
+            num(r[1]),
+            num(r[2]),
+            num(r[3]),
+            page_objs[page].0,
+            text(&a.id),
+            rgb_array(&color)
+        );
+        if !a.text.is_empty() {
+            let _ = write!(d, " /Contents {}", text(&a.text));
+        }
+        if let Some(author) = &a.author {
+            let _ = write!(d, " /T {}", text(author));
+        }
+        if let Some(date) = a.date.as_deref().and_then(pdf_date) {
+            let _ = write!(d, " /M ({date})");
+        }
+        if subtype == "Text" {
+            d.push_str(" /Name /Comment");
+        } else {
+            let q: Vec<String> = boxes.iter().flatten().map(|v| num(*v)).collect();
+            let _ = write!(d, " /QuadPoints [{}]", q.join(" "));
+        }
+        if let Some(parent) = a.reply_to.as_deref().and_then(|r| objs.get(r)) {
+            let _ = write!(d, " /IRT {parent} 0 R /RT /R");
+        }
+        d.push_str(" >>");
+        w.obj(obj, &d);
+        per_page[page].push(obj);
+    }
+    per_page
+}
+
 /// Exports a fixed document to PDF.
 pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     let layout = doc.layout.as_ref().ok_or(PdfError::NotFixed)?;
@@ -1187,6 +1311,10 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     };
     let root_elem = tree.add("Document", None, &mut w);
     tree.blocks(&doc.content.blocks, root_elem, &mut w);
+
+    // Annotations: readers' comments and highlights, on the pages their
+    // text is on.
+    let annots = annotations(doc, layout, &page_objs, &mut w);
 
     // Pages.
     let texts = texts(doc);
@@ -1236,9 +1364,16 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
             page_obj,
             &format!(
                 "<< /Type /Page /Parent {pages_root} 0 R /MediaBox [0 0 {} {}] \
-                 /Resources {res} /Contents {content_obj} 0 R /StructParents {i} /Tabs /S >>",
+                 /Resources {res} /Contents {content_obj} 0 R /StructParents {i} /Tabs /S{} >>",
                 num(pt(page.width)),
-                num(pt(page.height))
+                num(pt(page.height)),
+                match annots.get(i) {
+                    Some(a) if !a.is_empty() => {
+                        let refs: Vec<String> = a.iter().map(|o| format!("{o} 0 R")).collect();
+                        format!(" /Annots [{}]", refs.join(" "))
+                    }
+                    _ => String::new(),
+                }
             ),
         );
         w.stream(content_obj, "", out.content.as_bytes(), true);
@@ -1329,14 +1464,36 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
         Some(root)
     };
 
-    // The original .tmo, attached.
-    let attachment = opts.attach.map(|(name, bytes)| {
+    // The original .tmo and the document's own attached files. Nothing is
+    // set to open by itself.
+    let mut files: Vec<(String, String, String, &[u8], &str)> = Vec::new();
+    if let Some((name, bytes)) = opts.attach {
+        files.push((
+            name.to_owned(),
+            "application/x-tmo".into(),
+            "The original TMO document".into(),
+            bytes,
+            "/Source",
+        ));
+    }
+    for a in doc.attachments.values() {
+        files.push((
+            a.name.clone(),
+            a.mime.clone(),
+            a.description.clone().unwrap_or_default(),
+            &a.data,
+            "/Supplement",
+        ));
+    }
+    let mut specs: Vec<(String, u32)> = Vec::new();
+    for (name, mime, desc, bytes, rel) in files {
         let file = w.alloc();
         let spec = w.alloc();
         w.stream(
             file,
             &format!(
-                "/Type /EmbeddedFile /Subtype /application#2Fx-tmo /Params << /Size {} >>",
+                "/Type /EmbeddedFile /Subtype /{} /Params << /Size {} >>",
+                pdf_name(&mime),
                 bytes.len()
             ),
             bytes,
@@ -1346,22 +1503,26 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
             .collect();
-        let ascii = if ascii.is_empty() {
-            "document.tmo".into()
+        let ascii = if ascii.is_empty() || ascii.starts_with('.') {
+            format!("file{spec}")
         } else {
             ascii
         };
-        w.obj(
-            spec,
-            &format!(
-                "<< /Type /Filespec /F ({ascii}) /UF {} /EF << /F {file} 0 R >> \
-                 /Desc {} /AFRelationship /Source >>",
-                text(name),
-                text("The original TMO document")
-            ),
+        let mut d = format!(
+            "<< /Type /Filespec /F ({ascii}) /UF {} /EF << /F {file} 0 R >> /AFRelationship {rel}",
+            text(&name)
         );
-        (spec, name.to_owned())
-    });
+        if !desc.is_empty() {
+            let _ = write!(d, " /Desc {}", text(&desc));
+        }
+        d.push_str(" >>");
+        w.obj(spec, &d);
+        specs.push((name, spec));
+    }
+    // The name tree is sorted by name (by UTF-16 code units, as PDF
+    // compares strings).
+    specs.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+    specs.dedup_by(|a, b| a.0 == b.0);
 
     // Document information.
     let meta = doc.meta.clone().unwrap_or_default();
@@ -1410,11 +1571,17 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     if let Some(root) = outline_root {
         let _ = write!(c, " /Outlines {root} 0 R /PageMode /UseOutlines");
     }
-    if let Some((spec, name)) = &attachment {
+    if !specs.is_empty() {
+        let names: Vec<String> = specs
+            .iter()
+            .map(|(n, o)| format!("{} {o} 0 R", text(n)))
+            .collect();
+        let refs: Vec<String> = specs.iter().map(|(_, o)| format!("{o} 0 R")).collect();
         let _ = write!(
             c,
-            " /Names << /EmbeddedFiles << /Names [{} {spec} 0 R] >> >> /AF [{spec} 0 R]",
-            text(name)
+            " /Names << /EmbeddedFiles << /Names [{}] >> >> /AF [{}]",
+            names.join(" "),
+            refs.join(" ")
         );
     }
     c.push_str(" >>");

@@ -272,3 +272,44 @@ fn images_become_tagged_xobjects() {
     assert!(text.contains("/S /Figure"));
     assert!(text.contains(&format!("/Alt <FEFF{}>", hex16("صورة 1"))));
 }
+
+#[test]
+fn attached_files_and_annotations_are_kept() {
+    let mut doc = fixed();
+    doc.attachments.insert(
+        1,
+        tmo_core::Attachment::new("بيانات.csv", b"a,b\n1,2\n".to_vec()),
+    );
+    doc.annotations = vec![
+        tmo_core::Annotation {
+            id: "n1".into(),
+            kind: tmo_core::AnnotationKind::Highlight,
+            block: "p".into(),
+            range: Some([0, 7]),
+            text: "مهم".into(),
+            author: Some("محمد".into()),
+            ..Default::default()
+        },
+        tmo_core::Annotation {
+            id: "n2".into(),
+            block: "p".into(),
+            text: "موافق".into(),
+            reply_to: Some("n1".into()),
+            ..Default::default()
+        },
+    ];
+    let pdf = to_pdf(&doc, &PdfOptions::default()).unwrap();
+    assert!(find(&pdf, b"/EmbeddedFiles").is_some());
+    assert!(find(&pdf, b"/Subtype /text#2Fcsv").is_some());
+    assert!(find(&pdf, b"a,b\n1,2\n").is_some());
+    assert!(find(&pdf, b"/AFRelationship /Supplement").is_some());
+    assert!(find(&pdf, b"/Subtype /Highlight").is_some());
+    assert!(find(&pdf, b"/QuadPoints [").is_some());
+    assert!(find(&pdf, b"/IRT ").is_some());
+    assert!(find(&pdf, format!("/Contents <FEFF{}>", hex16("مهم")).as_bytes()).is_some());
+    assert!(find(&pdf, b"/Annots [").is_some());
+    // Nothing set to open or run.
+    assert!(find(&pdf, b"/OpenAction").is_none());
+    assert!(find(&pdf, b"/JavaScript").is_none());
+    assert!(find(&pdf, b"/Launch").is_none());
+}

@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, HashMap};
 use crate::chunk::ChunkType;
 use crate::chunk::Encoding;
 use crate::error::{Error, Result};
+use crate::extras::{
+    validate_annotations, validate_attachments, Annotation, AnnotationList, Attachment,
+    AttachmentEntry, AttachmentList,
+};
 use crate::model::{is_valid_color, Block, Content, Item, Layout, Manifest, Metadata, Profile};
 use crate::reader::TmoFile;
 use crate::writer::Writer;
@@ -25,6 +29,10 @@ pub struct Document {
     pub fonts: BTreeMap<u32, Vec<u8>>,
     /// `IMAG` chunks by id: PNG, JPEG or WebP files.
     pub images: BTreeMap<u32, Vec<u8>>,
+    /// Attached files by `file` chunk id, from 1.
+    pub attachments: BTreeMap<u32, Attachment>,
+    /// The `anno` chunk: readers' comments and marks.
+    pub annotations: Vec<Annotation>,
 }
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T> {
@@ -41,6 +49,8 @@ impl Document {
             layout: None,
             fonts: BTreeMap::new(),
             images: BTreeMap::new(),
+            attachments: BTreeMap::new(),
+            annotations: Vec::new(),
         }
     }
 
@@ -65,6 +75,29 @@ impl Document {
         for e in file.entries().iter().filter(|e| e.ty == ChunkType::IMAG) {
             images.insert(e.id, file.decode(e)?);
         }
+        let mut attachments = BTreeMap::new();
+        if file.has(ChunkType::ATCH, 0) {
+            let list: AttachmentList = serde_json::from_slice(&json(ChunkType::ATCH)?)?;
+            for e in list.files {
+                if !file.has(ChunkType::FILE, e.id) {
+                    return invalid(format!("attachment {} has no `file` chunk", e.id));
+                }
+                let data = file.read_chunk(ChunkType::FILE, e.id)?;
+                let a = Attachment {
+                    name: e.name,
+                    mime: e.mime,
+                    description: e.description,
+                    data,
+                };
+                if attachments.insert(e.id, a).is_some() {
+                    return invalid(format!("attachment {} is listed twice", e.id));
+                }
+            }
+        }
+        let annotations = match file.has(ChunkType::ANNO, 0) {
+            true => serde_json::from_slice::<AnnotationList>(&json(ChunkType::ANNO)?)?.annotations,
+            false => Vec::new(),
+        };
         let doc = Document {
             manifest,
             content,
@@ -72,6 +105,8 @@ impl Document {
             layout,
             fonts,
             images,
+            attachments,
+            annotations,
         };
         doc.validate_against(file)?;
         Ok(doc)
@@ -82,6 +117,8 @@ impl Document {
     pub fn validate(&self) -> Result<()> {
         self.manifest.validate()?;
         self.content.validate()?;
+        validate_attachments(&self.attachments)?;
+        validate_annotations(&self.annotations, &self.content)?;
         for (&id, data) in &self.images {
             if id == 0 {
                 return invalid("image ids start at 1");
@@ -220,6 +257,72 @@ impl Document {
         Ok(())
     }
 
+    /// Writes the document's attachments and annotations into `existing`
+    /// (the file it was read from) as a new revision. Nothing else changes,
+    /// so earlier revisions and their signatures stay valid. Attached files
+    /// that did not change are not written again.
+    pub fn write_extras(&self, existing: Vec<u8>) -> Result<Vec<u8>> {
+        validate_attachments(&self.attachments)?;
+        validate_annotations(&self.annotations, &self.content)?;
+        let file = TmoFile::parse(existing)?;
+        if file.has(ChunkType::LOCK, 0) {
+            return invalid("the file is encrypted: decrypt it first");
+        }
+        let mut keep = Vec::new();
+        for e in file.entries().iter().filter(|e| e.ty == ChunkType::FILE) {
+            let same = self
+                .attachments
+                .get(&e.id)
+                .is_some_and(|a| file.decode(e).is_ok_and(|d| d == a.data));
+            if same {
+                keep.push(e.id);
+            }
+        }
+        let old: Vec<(ChunkType, u32)> = file
+            .entries()
+            .iter()
+            .filter(|e| matches!(e.ty, ChunkType::ATCH | ChunkType::ANNO | ChunkType::FILE))
+            .map(|e| (e.ty, e.id))
+            .collect();
+        let mut w = Writer::update(file.into_bytes())?;
+        for (ty, id) in old {
+            if !(ty == ChunkType::FILE && keep.contains(&id)) {
+                w.remove_chunk(ty, id);
+            }
+        }
+        if !self.attachments.is_empty() {
+            let list = self.attachment_list();
+            w.add_chunk_auto(ChunkType::ATCH, 0, &serde_json::to_vec(&list)?)?;
+            for (&id, a) in &self.attachments {
+                if !keep.contains(&id) {
+                    w.add_chunk_auto(ChunkType::FILE, id, &a.data)?;
+                }
+            }
+        }
+        if !self.annotations.is_empty() {
+            let list = AnnotationList {
+                annotations: self.annotations.clone(),
+            };
+            w.add_chunk_auto(ChunkType::ANNO, 0, &serde_json::to_vec(&list)?)?;
+        }
+        w.finish()
+    }
+
+    fn attachment_list(&self) -> AttachmentList {
+        AttachmentList {
+            files: self
+                .attachments
+                .iter()
+                .map(|(&id, a)| AttachmentEntry {
+                    id,
+                    name: a.name.clone(),
+                    mime: a.mime.clone(),
+                    description: a.description.clone(),
+                })
+                .collect(),
+        }
+    }
+
     /// Serializes the document as a new single-revision TMO file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         self.validate()?;
@@ -238,6 +341,19 @@ impl Document {
         // Image files are compressed already.
         for (&id, data) in &self.images {
             w.add_chunk(ChunkType::IMAG, id, data, Encoding::Stored)?;
+        }
+        if !self.attachments.is_empty() {
+            let list = self.attachment_list();
+            w.add_chunk_auto(ChunkType::ATCH, 0, &serde_json::to_vec(&list)?)?;
+            for (&id, a) in &self.attachments {
+                w.add_chunk_auto(ChunkType::FILE, id, &a.data)?;
+            }
+        }
+        if !self.annotations.is_empty() {
+            let list = AnnotationList {
+                annotations: self.annotations.clone(),
+            };
+            w.add_chunk_auto(ChunkType::ANNO, 0, &serde_json::to_vec(&list)?)?;
         }
         w.finish()
     }

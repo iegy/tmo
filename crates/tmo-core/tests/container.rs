@@ -35,6 +35,8 @@ fn sample_doc() -> Document {
         layout: None,
         fonts: Default::default(),
         images: Default::default(),
+        attachments: Default::default(),
+        annotations: Default::default(),
     }
 }
 
@@ -330,4 +332,100 @@ fn content_json_matches_spec_example() {
         }
         other => panic!("unexpected block {other:?}"),
     }
+}
+
+#[test]
+fn attachments_and_annotations_round_trip() {
+    let mut doc = sample_doc();
+    let mut a = Attachment::new("جدول.csv", b"a,b\n1,2\n".to_vec());
+    a.description = Some("الأرقام الأصلية".into());
+    assert_eq!(a.mime, "text/csv");
+    doc.attachments.insert(1, a);
+    doc.annotations = vec![
+        Annotation {
+            id: "n1".into(),
+            kind: AnnotationKind::Highlight,
+            block: "b2".into(),
+            range: Some([18, 21]),
+            text: "رقم مهم".into(),
+            author: Some("محمد".into()),
+            color: Some("#FFF176".into()),
+            ..Default::default()
+        },
+        Annotation {
+            id: "n2".into(),
+            block: "b2".into(),
+            text: "موافق".into(),
+            reply_to: Some("n1".into()),
+            ..Default::default()
+        },
+    ];
+    let bytes = doc.to_bytes().unwrap();
+    let file = TmoFile::parse(bytes).unwrap();
+    assert!(file.has(ChunkType::ATCH, 0) && file.has(ChunkType::FILE, 1));
+    assert!(!ChunkType::FILE.is_critical() && !ChunkType::ANNO.is_critical());
+    let back = Document::from_file(&file).unwrap();
+    assert_eq!(back, doc);
+
+    let bad = |f: &dyn Fn(&mut Document)| {
+        let mut d = doc.clone();
+        f(&mut d);
+        d.validate().is_err()
+    };
+    assert!(bad(
+        &|d| d.attachments.get_mut(&1).unwrap().name = "../x.sh".into()
+    ));
+    assert!(bad(
+        &|d| d.attachments.get_mut(&1).unwrap().name = "a\u{202E}fdp.exe".into()
+    ));
+    assert!(bad(
+        &|d| d.attachments.get_mut(&1).unwrap().mime = "nonsense".into()
+    ));
+    assert!(bad(&|d| {
+        let a = d.attachments[&1].clone();
+        d.attachments.insert(0, a);
+    }));
+    assert!(bad(&|d| d.annotations[0].block = "nope".into()));
+    assert!(bad(&|d| d.annotations[0].range = Some([5, 500])));
+    assert!(bad(&|d| d.annotations[0].range = Some([5, 5])));
+    assert!(bad(&|d| d.annotations[1].reply_to = Some("n9".into())));
+    assert!(bad(&|d| d.annotations[1].id = "n1".into()));
+    assert!(bad(&|d| d.annotations[0].color = Some("yellow".into())));
+}
+
+#[test]
+fn extras_are_added_as_a_new_revision() {
+    let doc = sample_doc();
+    let first = doc.to_bytes().unwrap();
+    let mut more = doc.clone();
+    more.attachments
+        .insert(1, Attachment::new("a.txt", b"hello".to_vec()));
+    let second = more.write_extras(first.clone()).unwrap();
+    assert!(second.starts_with(&first));
+    let file = TmoFile::parse(second.clone()).unwrap();
+    assert_eq!(file.revisions().unwrap().len(), 2);
+    let back = Document::from_file(&file).unwrap();
+    assert_eq!(back.attachments[&1].data, b"hello");
+    // A note only: the attached file is not written again.
+    more.annotations.push(Annotation {
+        id: "n".into(),
+        block: "b1".into(),
+        text: "ملاحظة".into(),
+        ..Default::default()
+    });
+    let third = more.write_extras(second.clone()).unwrap();
+    let offset = |b: &[u8]| {
+        TmoFile::parse(b.to_vec())
+            .unwrap()
+            .entry(ChunkType::FILE, 1)
+            .unwrap()
+            .offset
+    };
+    assert_eq!(offset(&second), offset(&third));
+    let back = Document::from_file(&TmoFile::parse(third.clone()).unwrap()).unwrap();
+    assert_eq!(back, more);
+    // Taking everything away again.
+    let fourth = doc.write_extras(third).unwrap();
+    let back = Document::from_file(&TmoFile::parse(fourth).unwrap()).unwrap();
+    assert!(back.attachments.is_empty() && back.annotations.is_empty());
 }
