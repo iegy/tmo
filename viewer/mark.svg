@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="126.5 -40.5 1000 1000" role="img" aria-label="TMO">
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+     SPDX-License-Identifier: Apache-2.0
+     The TMO logo. The name and logo are not covered by the license. -->
+<rect x="126.5" y="-40.5" width="1000" height="1000" rx="180" fill="#023A46"/>
+<path fill="#4FF5B8" d="M290 200H440C555 200 620 245 620 315V719H554C535 719 519 703 519 684V405C519 380 500 362 462 362H290C272 362 258 348 258 330V232C258 214 272 200 290 200ZM963 200H813C698 200 633 245 633 315V719H699C718 719 734 703 734 684V405C734 380 753 362 791 362H963C981 362 995 348 995 330V232C995 214 981 200 963 200Z"/>
+</svg>
