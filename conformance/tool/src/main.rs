@@ -889,7 +889,8 @@ fn generate() -> Suite {
         "Every block style, styled marks, a table with spans, a caption and page setups.",
         Raw::new(styled()).bytes(),
     );
-    let bad: [(&str, &str, &str, fn(&mut Value)); 7] = [
+    type Breaker = (&'static str, &'static str, &'static str, fn(&mut Value));
+    let bad: [Breaker; 7] = [
         (
             "bad-mark-color",
             "§4.2",

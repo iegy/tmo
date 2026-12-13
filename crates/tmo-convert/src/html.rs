@@ -20,7 +20,9 @@ use std::fmt;
 
 use ego_tree::NodeRef;
 use scraper::{Html, Node};
-use tmo_core::model::{Block, Content, Direction, Mark, Metadata, SimpleMark, Span};
+use tmo_core::model::{
+    Align, Block, Cell, Content, Direction, Mark, Metadata, SimpleMark, Span, VAlign,
+};
 
 use crate::{Defaults, DocOptions, Image};
 
@@ -523,6 +525,141 @@ struct Style {
     hidden: bool,
     break_before: bool,
     break_after: bool,
+    /// 0xRRGGBB.
+    color: Option<u32>,
+    background: Option<u32>,
+    /// Font size in tu.
+    size: Option<i32>,
+    align: Option<TextAlign>,
+    valign: Option<VAlign>,
+}
+
+/// `text-align`: `left` and `right` are physical.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextAlign {
+    Left,
+    Right,
+    Center,
+    Justify,
+    Start,
+    End,
+}
+
+impl TextAlign {
+    fn parse(v: &str) -> Option<TextAlign> {
+        Some(match v.trim().to_ascii_lowercase().as_str() {
+            "left" => TextAlign::Left,
+            "right" => TextAlign::Right,
+            "center" | "middle" => TextAlign::Center,
+            "justify" => TextAlign::Justify,
+            "start" => TextAlign::Start,
+            "end" => TextAlign::End,
+            _ => return None,
+        })
+    }
+
+    /// The alignment for a paragraph laid out right to left or not.
+    fn logical(self, rtl: bool) -> Align {
+        match self {
+            TextAlign::Center => Align::Center,
+            TextAlign::Justify => Align::Justify,
+            TextAlign::Start => Align::Start,
+            TextAlign::End => Align::End,
+            TextAlign::Left if rtl => Align::End,
+            TextAlign::Right if !rtl => Align::End,
+            TextAlign::Left | TextAlign::Right => Align::Start,
+        }
+    }
+}
+
+/// A CSS color: `#rgb`, `#rrggbb`, `rgb(r, g, b)` or a basic name.
+/// Transparent and unknown colors give `None`.
+fn css_color(value: &str) -> Option<u32> {
+    let v = value.trim().to_ascii_lowercase();
+    if let Some(hex) = v.strip_prefix('#') {
+        return match hex.len() {
+            3 | 4 => {
+                let n = u32::from_str_radix(&hex[..3], 16).ok()?;
+                let (r, g, b) = ((n >> 8) & 15, (n >> 4) & 15, n & 15);
+                Some(((r * 17) << 16) | ((g * 17) << 8) | (b * 17))
+            }
+            6 | 8 => u32::from_str_radix(&hex[..6], 16).ok(),
+            _ => None,
+        };
+    }
+    if let Some(args) = v
+        .strip_prefix("rgb(")
+        .or_else(|| v.strip_prefix("rgba("))
+        .and_then(|a| a.strip_suffix(')'))
+    {
+        let parts: Vec<&str> = args
+            .split([',', ' ', '/'])
+            .filter(|p| !p.is_empty())
+            .collect();
+        if parts.len() == 4 && parts[3].trim().parse::<f64>().is_ok_and(|a| a == 0.0) {
+            return None;
+        }
+        let mut rgb = 0u32;
+        for p in parts.iter().take(3) {
+            let c = match p.strip_suffix('%') {
+                Some(pct) => pct.parse::<f64>().ok()? * 2.55,
+                None => p.parse::<f64>().ok()?,
+            };
+            rgb = rgb << 8 | c.round().clamp(0.0, 255.0) as u32;
+        }
+        return (parts.len() >= 3).then_some(rgb);
+    }
+    Some(match v.as_str() {
+        "black" => 0x000000,
+        "white" => 0xFFFFFF,
+        "red" => 0xFF0000,
+        "green" => 0x008000,
+        "blue" => 0x0000FF,
+        "yellow" => 0xFFFF00,
+        "orange" => 0xFFA500,
+        "purple" => 0x800080,
+        "gray" | "grey" => 0x808080,
+        "silver" => 0xC0C0C0,
+        "maroon" => 0x800000,
+        "navy" => 0x000080,
+        "teal" => 0x008080,
+        "olive" => 0x808000,
+        "lime" => 0x00FF00,
+        "aqua" | "cyan" => 0x00FFFF,
+        "fuchsia" | "magenta" => 0xFF00FF,
+        "brown" => 0xA52A2A,
+        "pink" => 0xFFC0CB,
+        "gold" => 0xFFD700,
+        "darkred" => 0x8B0000,
+        "darkgreen" => 0x006400,
+        "darkblue" => 0x00008B,
+        "lightgray" | "lightgrey" => 0xD3D3D3,
+        "lightyellow" => 0xFFFFE0,
+        "lightblue" => 0xADD8E6,
+        _ => return None,
+    })
+}
+
+/// A CSS font size in tu: px, pt, em, rem and percent (of 12 pt).
+fn css_size(value: &str) -> Option<i32> {
+    let v = value.trim().to_ascii_lowercase();
+    let num = |suffix: &str| v.strip_suffix(suffix)?.trim().parse::<f64>().ok();
+    let tu = if let Some(n) = num("px") {
+        n * 75.0
+    } else if let Some(n) = num("pt") {
+        n * 100.0
+    } else if let Some(n) = num("rem").or_else(|| num("em")) {
+        n * 1200.0
+    } else {
+        num("%")? * 12.0
+    };
+    (100.0..=40_000.0)
+        .contains(&tu)
+        .then_some(tu.round() as i32)
+}
+
+fn hex(c: u32) -> String {
+    format!("#{c:06X}")
 }
 
 const MARKS: [SimpleMark; 7] = [
@@ -549,6 +686,11 @@ impl Style {
         self.hidden |= other.hidden;
         self.break_before |= other.break_before;
         self.break_after |= other.break_after;
+        self.color = other.color.or(self.color);
+        self.background = other.background.or(self.background);
+        self.size = other.size.or(self.size);
+        self.align = other.align.or(self.align);
+        self.valign = other.valign.or(self.valign);
     }
 
     fn parse(decls: &str) -> Style {
@@ -583,6 +725,20 @@ impl Style {
                 }
                 "vertical-align" if value == "super" => s.mark(SimpleMark::Sup),
                 "vertical-align" if value == "sub" => s.mark(SimpleMark::Sub),
+                "vertical-align" => {
+                    s.valign = match value.as_str() {
+                        "middle" => Some(VAlign::Middle),
+                        "bottom" => Some(VAlign::Bottom),
+                        "top" => Some(VAlign::Top),
+                        _ => None,
+                    }
+                }
+                "color" => s.color = css_color(&value),
+                "background-color" | "background" => {
+                    s.background = value.split_whitespace().find_map(css_color)
+                }
+                "font-size" => s.size = css_size(&value),
+                "text-align" => s.align = TextAlign::parse(&value),
                 "font-family" => {
                     let mono = ["monospace", "courier", "consolas", "menlo", "monaco"];
                     if mono.iter().any(|m| value.contains(m)) {
@@ -771,6 +927,22 @@ impl Conv {
                 s.merge(c);
             }
         }
+        if let Some(a) = el.attr("align") {
+            s.align = TextAlign::parse(a).or(s.align);
+        }
+        if let Some(c) = el.attr("bgcolor").and_then(css_color) {
+            s.background = Some(c);
+        }
+        if el.name() == "font" {
+            s.color = el.attr("color").and_then(css_color).or(s.color);
+        }
+        if let Some(v) = el.attr("valign") {
+            s.valign = match v.trim().to_ascii_lowercase().as_str() {
+                "middle" | "center" => Some(VAlign::Middle),
+                "bottom" => Some(VAlign::Bottom),
+                _ => s.valign,
+            };
+        }
         if let Some(inline) = el.attr("style") {
             s.merge(&Style::parse(inline));
         }
@@ -797,12 +969,10 @@ impl Conv {
         if text.is_empty() {
             return;
         }
+        let marks = effective(&self.marks);
         match self.spans.last_mut() {
-            Some(last) if last.marks == self.marks => last.text.push_str(&text),
-            _ => self.spans.push(Span {
-                text,
-                marks: self.marks.clone(),
-            }),
+            Some(last) if last.marks == marks => last.text.push_str(&text),
+            _ => self.spans.push(Span { text, marks }),
         }
     }
 
@@ -811,11 +981,12 @@ impl Conv {
             let trimmed = last.text.trim_end_matches(' ').len();
             last.text.truncate(trimmed);
         }
+        let marks = effective(&self.marks);
         match self.spans.last_mut() {
-            Some(last) if last.marks == self.marks => last.text.push('\n'),
+            Some(last) if last.marks == marks => last.text.push('\n'),
             _ => self.spans.push(Span {
                 text: "\n".into(),
-                marks: self.marks.clone(),
+                marks,
             }),
         }
     }
@@ -913,6 +1084,21 @@ impl Conv {
                 add.push(Mark::Link { link });
             }
         }
+        if let Some(c) = style.color {
+            add.push(Mark::Color { color: hex(c) });
+        }
+        if let Some(size) = style.size {
+            add.push(Mark::Size { size });
+        }
+        // Behind a block it is the block's background.
+        if let Some(c) = style
+            .background
+            .filter(|_| !BLOCKS.contains(&name) && !name.starts_with('h'))
+        {
+            if c != 0xFFFFFF {
+                add.push(Mark::Highlight { highlight: hex(c) });
+            }
+        }
         let n = add.len();
         self.marks.extend(add);
         n
@@ -956,12 +1142,14 @@ impl Conv {
                 let content = tidy(spans);
                 if !content.is_empty() {
                     let id = self.id();
-                    out.push(Block::Heading {
+                    let mut heading = Block::Heading {
                         style: Default::default(),
                         id,
                         level,
                         content,
-                    });
+                    };
+                    set_block_style(&mut heading, &self.style(el));
+                    out.push(heading);
                 }
                 out.extend(rest);
             }
@@ -1041,7 +1229,11 @@ impl Conv {
             }
             _ if BLOCKS.contains(&name) => {
                 self.flush(out);
-                let blocks = self.container(node, depth);
+                let mut blocks = self.container(node, depth);
+                let style = self.style(el);
+                for b in &mut blocks {
+                    set_block_style(b, &style);
+                }
                 out.extend(blocks);
             }
             _ => self.children(node, out, depth),
@@ -1166,17 +1358,16 @@ impl Conv {
             out.extend(blocks);
         }
         self.in_cell += 1;
-        let mut rows: Vec<Vec<Vec<Block>>> = Vec::new();
-        // Cells still covered by a cell above: column -> rows left.
-        let mut covered: Vec<usize> = Vec::new();
+        let header_rows = head.len();
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
         for tr in head.into_iter().chain(body).chain(foot) {
-            let mut row: Vec<Vec<Block>> = Vec::new();
-            let fill = |row: &mut Vec<Vec<Block>>, covered: &mut Vec<usize>| {
-                while covered.get(row.len()).is_some_and(|&n| n > 0) {
-                    covered[row.len()] -= 1;
-                    row.push(Vec::new());
-                }
-            };
+            let row_style = tr
+                .value()
+                .as_element()
+                .map(|e| self.style(e))
+                .unwrap_or_default();
+            let mut row: Vec<Cell> = Vec::new();
+            let mut width = 0;
             for cell in tr.children() {
                 let Some(e) = cell.value().as_element() else {
                     continue;
@@ -1184,7 +1375,6 @@ impl Conv {
                 if !matches!(e.name(), "td" | "th") || hidden(e) {
                     continue;
                 }
-                fill(&mut row, &mut covered);
                 let span = |a: &str| {
                     e.attr(a)
                         .and_then(|v| v.trim().parse::<usize>().ok())
@@ -1196,58 +1386,61 @@ impl Conv {
                 if e.name() == "th" {
                     self.marks.push(Mark::Simple(SimpleMark::Bold));
                 }
-                let blocks = self.container(cell, depth + 2);
+                let mut blocks = self.container(cell, depth + 2);
                 self.marks = saved;
-                let start = row.len();
-                row.push(blocks);
-                for _ in 1..cols {
-                    row.push(Vec::new());
+                let mut style = row_style;
+                style.merge(&self.style(e));
+                for b in &mut blocks {
+                    set_block_style(
+                        b,
+                        &Style {
+                            background: None,
+                            ..style
+                        },
+                    );
                 }
-                if down > 1 {
-                    if covered.len() < row.len() {
-                        covered.resize(row.len(), 0);
-                    }
-                    for c in &mut covered[start..row.len()] {
-                        *c = down - 1;
-                    }
-                }
-                if row.len() >= MAX_SPAN {
+                let mut c = Cell::new(blocks);
+                c.colspan = cols as u32;
+                c.rowspan = down as u32;
+                c.background = style.background.filter(|&b| b != 0xFFFFFF).map(hex);
+                c.valign = style.valign;
+                row.push(c);
+                width += cols;
+                if width >= MAX_SPAN {
                     break;
                 }
             }
-            fill(&mut row, &mut covered);
-            row.truncate(MAX_SPAN);
             if !row.is_empty() {
                 rows.push(row);
             }
         }
         self.in_cell -= 1;
-        rows.retain(|r| r.iter().any(|c| !c.is_empty()));
+        let header_rows = rows.len().min(header_rows);
+        let empty = |r: &Vec<Cell>| r.iter().all(|c| c.blocks.is_empty());
+        let header_rows = header_rows - rows[..header_rows].iter().filter(|r| empty(r)).count();
+        rows.retain(|r| !empty(r));
         if rows.is_empty() {
             return;
         }
+        let cells = |rows: Vec<Vec<Cell>>| rows.into_iter().flatten().flat_map(|c| c.blocks);
         if self.in_cell > 0 {
             // A table inside a table cell: its cells, one after another.
-            out.extend(rows.into_iter().flatten().flatten());
+            out.extend(cells(rows));
             return;
         }
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-        for r in &mut rows {
-            r.resize(width, Vec::new());
-        }
         // A table of one column reads better as its paragraphs.
-        if width == 1 {
-            out.extend(rows.into_iter().flatten().flatten());
+        if rows.iter().all(|r| r.len() == 1 && r[0].colspan == 1) {
+            out.extend(cells(rows));
             return;
         }
         let id = self.id();
         out.push(Block::Table {
             border: None,
-            header_rows: 0,
+            header_rows: header_rows as u32,
             style: Default::default(),
             widths: None,
             id,
-            rows: tmo_core::model::Cell::rows(rows),
+            rows,
         });
     }
 
@@ -1271,6 +1464,54 @@ impl Conv {
             }
         }
         text
+    }
+}
+
+/// Keeps only the innermost color, highlight, size and font of nested
+/// elements: the last of each in `marks`.
+fn effective(marks: &[Mark]) -> Vec<Mark> {
+    let kind = |m: &Mark| match m {
+        Mark::Color { .. } => 1,
+        Mark::Highlight { .. } => 2,
+        Mark::Size { .. } => 3,
+        Mark::Font { .. } => 4,
+        _ => 0,
+    };
+    let mut out: Vec<Mark> = Vec::with_capacity(marks.len());
+    for m in marks {
+        let k = kind(m);
+        if k > 0 {
+            out.retain(|o| kind(o) != k);
+        }
+        out.push(m.clone());
+    }
+    out
+}
+
+/// What an element's style says about the paragraphs and headings it
+/// made: alignment and background. Inner elements' settings win.
+fn set_block_style(block: &mut Block, style: &Style) {
+    let rtl = block
+        .own_text()
+        .and_then(|t| {
+            t.chars().find_map(|c| {
+                if matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}') {
+                    Some(true)
+                } else if c.is_alphabetic() {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or(false);
+    if let Block::Paragraph { style: s, .. } | Block::Heading { style: s, .. } = block {
+        if s.align.is_none() {
+            s.align = style.align.map(|a| a.logical(rtl));
+        }
+        if s.background.is_none() {
+            s.background = style.background.filter(|&c| c != 0xFFFFFF).map(hex);
+        }
     }
 }
 

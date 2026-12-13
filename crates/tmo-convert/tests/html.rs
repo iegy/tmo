@@ -193,6 +193,9 @@ fn google_docs_classes_and_links() {
                 "site",
                 vec![
                     simple(SimpleMark::Underline),
+                    Mark::Color {
+                        color: "#1155CC".into(),
+                    },
                     Mark::Link {
                         link: "https://iegy.net/".into()
                     }
@@ -255,4 +258,58 @@ fn hostile_pages_fail_cleanly() {
     // Broken markup is repaired the way browsers repair it.
     let c = html::to_content("<p>أ<p>ب<li>ج<table><td>د</table>").unwrap();
     assert_eq!(c.plain_text(), "أ\nب\nج\nد\n");
+}
+
+#[test]
+fn colors_sizes_alignment_and_merged_cells() {
+    let html = r##"<html><body>
+<p style="text-align: center; background-color: #E3F2FD">وسط <span style="color: rgb(200, 0, 0)">أحمر</span>
+<font color="blue">أزرق</font> <span style="font-size: 18pt; background: yellow">كبير</span></p>
+<p align="left">نص على اليسار</p>
+<table><thead><tr><th>أ</th><th>ب</th></tr></thead>
+<tr><td rowspan="2" valign="middle" bgcolor="#FFE0B2">طويلة</td><td>ج</td></tr>
+<tr><td>د</td></tr>
+<tr><td colspan="2">عريضة</td></tr></table>
+</body></html>"##;
+    let c = html::to_content(html).unwrap();
+    let Block::Paragraph { content, style, .. } = &c.blocks[0] else {
+        panic!("{:?}", c.blocks[0])
+    };
+    assert_eq!(style.align, Some(Align::Center));
+    assert_eq!(style.background.as_deref(), Some("#E3F2FD"));
+    let marks = |t: &str| &content.iter().find(|s| s.text.contains(t)).unwrap().marks;
+    assert_eq!(
+        marks("أحمر"),
+        &[Mark::Color {
+            color: "#C80000".into()
+        }]
+    );
+    assert_eq!(
+        marks("أزرق"),
+        &[Mark::Color {
+            color: "#0000FF".into()
+        }]
+    );
+    assert!(marks("كبير").contains(&Mark::Size { size: 1800 }));
+    assert!(marks("كبير").contains(&Mark::Highlight {
+        highlight: "#FFFF00".into()
+    }));
+    // In an Arabic paragraph, left is the end side.
+    let Block::Paragraph { style, .. } = &c.blocks[1] else {
+        panic!()
+    };
+    assert_eq!(style.align, Some(Align::End));
+    let Block::Table {
+        rows, header_rows, ..
+    } = &c.blocks[2]
+    else {
+        panic!("{:?}", c.blocks[2])
+    };
+    assert_eq!(*header_rows, 1);
+    assert_eq!(rows[1][0].rowspan, 2);
+    assert_eq!(rows[1][0].valign, Some(VAlign::Middle));
+    assert_eq!(rows[1][0].background.as_deref(), Some("#FFE0B2"));
+    assert_eq!(rows[2].len(), 1);
+    assert_eq!(rows[3][0].colspan, 2);
+    c.validate().unwrap();
 }

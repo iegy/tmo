@@ -4,7 +4,7 @@
 use std::io::Write;
 
 use tmo_convert::{docx, markdown, DocOptions};
-use tmo_core::model::{Block, Content, Direction, Mark, SimpleMark, Span};
+use tmo_core::model::{Align, Block, Content, Direction, Mark, SimpleMark, Span, VAlign};
 
 const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -161,14 +161,33 @@ fn spans(block: &Block) -> &[Span] {
     }
 }
 
-/// Content as JSON without block ids, with each span's marks sorted.
+/// Content as JSON without block ids and styling (which Markdown cannot
+/// hold), with each span's marks sorted.
 fn shape(content: &Content) -> serde_json::Value {
     fn strip(v: &mut serde_json::Value) {
+        // A table cell with settings becomes its list of blocks.
+        if let serde_json::Value::Object(map) = v {
+            if !map.contains_key("type") {
+                if let Some(blocks) = map.remove("blocks") {
+                    *v = blocks;
+                }
+            }
+        }
         match v {
             serde_json::Value::Object(map) => {
-                map.remove("id");
+                for key in ["id", "style", "page", "widths", "header_rows", "border"] {
+                    map.remove(key);
+                }
                 if let Some(serde_json::Value::Array(marks)) = map.get_mut("marks") {
+                    marks.retain(|m| {
+                        !["color", "highlight", "size", "font"]
+                            .iter()
+                            .any(|k| m.get(k).is_some())
+                    });
                     marks.sort_by_key(|m| m.to_string());
+                    if marks.is_empty() {
+                        map.remove("marks");
+                    }
                 }
                 map.values_mut().for_each(strip);
             }
@@ -359,13 +378,9 @@ fn tables_with_merged_cells_nested_tables_quotes_and_code() {
     let Block::Table { rows, .. } = &c.blocks[0] else {
         panic!()
     };
-    assert_eq!(
-        rows[0].len(),
-        3,
-        "a cell spanning two columns is followed by an empty cell"
-    );
-    assert!(rows[0][1].blocks.is_empty());
-    assert_eq!(texts(&rows[0][2].blocks), ["ج"]);
+    assert_eq!(rows[0].len(), 2, "a cell spanning two columns");
+    assert_eq!(rows[0][0].colspan, 2);
+    assert_eq!(texts(&rows[0][1].blocks), ["ج"]);
     let Block::Table { rows: inner, .. } = &rows[1][1].blocks[0] else {
         panic!("{:?}", rows[1])
     };
@@ -609,4 +624,101 @@ fn pictures_are_carried_over_with_their_width() {
     assert!(md.contains("![مش صورة]()"), "{md}");
     assert_eq!(files["image-1.png"].data, PNG);
     assert_eq!(files["image-1.png"].width, Some(14_173));
+}
+
+#[test]
+fn colors_sizes_alignment_spacing_merges_and_page_setup() {
+    let run = |props: &str, text: &str| {
+        format!(r#"<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+    };
+    let para = format!(
+        r#"<w:p><w:pPr><w:bidi/><w:jc w:val="center"/><w:spacing w:before="240" w:after="120" w:line="360" w:lineRule="auto"/><w:ind w:right="720" w:firstLine="360"/><w:shd w:val="clear" w:fill="E3F2FD"/></w:pPr>{}{}{}</w:p>"#,
+        run(r#"<w:color w:val="C00000"/>"#, "أحمر "),
+        run(
+            r#"<w:highlight w:val="yellow"/><w:szCs w:val="32"/>"#,
+            "مظلل"
+        ),
+        run(r#"<w:color w:val="auto"/>"#, " عادي"),
+    );
+    let tc =
+        |props: &str, text: &str| format!("<w:tc><w:tcPr>{props}</w:tcPr>{}</w:tc>", p(&r(text)));
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:color="1F4E79"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+        tc("", "أ"),
+        tc("", "ب"),
+        tc(
+            r#"<w:vMerge w:val="restart"/><w:vAlign w:val="center"/>"#,
+            "طويلة"
+        ),
+        tc(r#"<w:shd w:val="clear" w:fill="FFE0B2"/>"#, "ج"),
+        tc("<w:vMerge/>", ""),
+        tc("", "د"),
+    );
+    let sect = r#"<w:sectPr><w:headerReference w:type="default" r:id="x1"/><w:footerReference w:type="default" r:id="x2"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1000" w:bottom="1200" w:left="800" w:right="1600"/><w:cols w:num="2" w:space="400"/><w:bidi/></w:sectPr>"#;
+    let header = format!(r#"<w:hdr {W}>{}</w:hdr>"#, p(&r("رأس")));
+    let footer = format!(
+        r#"<w:ftr {W}><w:p><w:r><w:t xml:space="preserve">صفحة </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>"#
+    );
+    let bytes = build(
+        &format!("{para}{table}{sect}"),
+        &[
+            styles(),
+            ("header", "header1.xml", header),
+            ("footer", "footer1.xml", footer),
+        ],
+    );
+    let c = docx::to_content(&bytes).unwrap();
+
+    let Block::Paragraph { content, style, .. } = &c.blocks[0] else {
+        panic!("{:?}", c.blocks[0])
+    };
+    assert_eq!(style.align, Some(Align::Center));
+    assert_eq!(
+        (style.space_before, style.space_after),
+        (Some(1200), Some(600))
+    );
+    assert_eq!(style.line_height, Some(150));
+    // In a bidi paragraph Word swaps left and right: "right" is the end.
+    assert_eq!((style.indent_start, style.indent_end), (None, Some(3600)));
+    assert_eq!(style.first_line, Some(1800));
+    assert_eq!(style.background.as_deref(), Some("#E3F2FD"));
+    assert!(content[0].marks.contains(&Mark::Color {
+        color: "#C00000".into()
+    }));
+    assert!(content[1].marks.contains(&Mark::Highlight {
+        highlight: "#FFFF00".into()
+    }));
+    assert!(content[1].marks.contains(&Mark::Size { size: 1600 }));
+    assert!(content[2].marks.is_empty());
+
+    let Block::Table {
+        rows,
+        widths,
+        header_rows,
+        border,
+        ..
+    } = &c.blocks[1]
+    else {
+        panic!("{:?}", c.blocks[1])
+    };
+    assert_eq!(widths.as_deref(), Some(&[2000, 4000][..]));
+    assert_eq!(*header_rows, 1);
+    let border = border.as_ref().unwrap();
+    assert_eq!((border.width, border.color.as_str()), (100, "#1F4E79"));
+    assert_eq!(rows[1][0].rowspan, 2);
+    assert_eq!(rows[1][0].valign, Some(VAlign::Middle));
+    assert_eq!(rows[1][1].background.as_deref(), Some("#FFE0B2"));
+    assert_eq!(rows[2].len(), 1, "the merged cell is left out");
+
+    let page = c.page.as_ref().unwrap();
+    assert_eq!((page.width, page.height), (Some(84190), Some(59530)));
+    let m = page.margins.unwrap();
+    assert_eq!((m.top, m.bottom, m.start, m.end), (5000, 6000, 8000, 4000));
+    assert_eq!((page.columns, page.column_gap), (Some(2), Some(2000)));
+    assert_eq!(texts(&page.header), ["رأس"]);
+    let Block::Paragraph { content, .. } = &page.footer[0] else {
+        panic!()
+    };
+    assert_eq!(content[1].marks, [Mark::Simple(SimpleMark::Page)]);
+    c.validate().unwrap();
 }

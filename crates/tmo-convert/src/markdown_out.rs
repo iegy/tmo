@@ -166,19 +166,47 @@ fn list(ordered: bool, items: &[Vec<Block>], names: Names) -> String {
     out.join("\n")
 }
 
+/// Markdown has no merged cells: a cell that spans columns or rows is
+/// written in its first position, and the others are left empty.
 fn table(rows: &[Vec<tmo_core::model::Cell>]) -> String {
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
-    let row = |cells: &[tmo_core::model::Cell]| {
-        let mut texts: Vec<String> = cells.iter().map(|c| cell(&c.blocks)).collect();
+    let mut grid: Vec<Vec<Option<String>>> = vec![Vec::new(); rows.len()];
+    for (r, row) in rows.iter().enumerate() {
+        let mut c = 0;
+        for cell in row {
+            while grid[r].get(c).is_some_and(Option::is_some) {
+                c += 1;
+            }
+            let cols = (cell.colspan.max(1) as usize).min(64);
+            let down = (cell.rowspan.max(1) as usize).min(rows.len() - r);
+            for (i, line) in grid[r..r + down].iter_mut().enumerate() {
+                if line.len() < c + cols {
+                    line.resize(c + cols, None);
+                }
+                for (j, slot) in line[c..c + cols].iter_mut().enumerate() {
+                    *slot = Some(if i == 0 && j == 0 {
+                        self::cell(&cell.blocks)
+                    } else {
+                        String::new()
+                    });
+                }
+            }
+            c += cols;
+        }
+    }
+    let cols = grid.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    let line = |cells: &[Option<String>]| {
+        let mut texts: Vec<String> = cells
+            .iter()
+            .map(|c| c.clone().unwrap_or_default())
+            .collect();
         texts.resize(cols, String::new());
         format!("| {} |", texts.join(" | "))
     };
     let mut lines = Vec::new();
-    let empty = Vec::new();
-    lines.push(row(rows.first().unwrap_or(&empty)));
+    lines.push(line(grid.first().map_or(&[][..], |r| r)));
     lines.push(format!("|{}", " --- |".repeat(cols)));
-    for r in rows.iter().skip(1) {
-        lines.push(row(r));
+    for r in grid.iter().skip(1) {
+        lines.push(line(r));
     }
     lines.join("\n")
 }
