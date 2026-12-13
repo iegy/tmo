@@ -34,10 +34,11 @@ pub mod markdown {
             b.event(event);
         }
         b.flush_inline();
-        let content = match b.stack.pop() {
+        let mut content = match b.stack.pop() {
             Some(Frame::Blocks(blocks)) => Content { page: None, blocks },
             _ => Content::default(),
         };
+        crate::resolve_links(&mut content);
         (content, b.image_srcs)
     }
 
@@ -121,6 +122,21 @@ pub mod markdown {
                     level,
                     content: spans,
                 },
+                // `[TOC]` on its own: a table of contents.
+                _ if spans.iter().all(|s| s.marks.is_empty())
+                    && spans
+                        .iter()
+                        .map(|s| s.text.as_str())
+                        .collect::<String>()
+                        .trim()
+                        .eq_ignore_ascii_case("[toc]") =>
+                {
+                    Block::Toc {
+                        id,
+                        levels: 3,
+                        style: Default::default(),
+                    }
+                }
                 _ => Block::Paragraph {
                     style: Default::default(),
                     id,
@@ -466,8 +482,123 @@ pub(crate) fn first_strong_direction(content: &Content) -> Direction {
     }
 }
 
+/// A heading's anchor as GitHub and most Markdown tools make it: lower
+/// case, punctuation dropped, spaces as hyphens. Arabic letters stay.
+pub fn slug(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || is_combining(c) {
+                Some(c)
+            } else if c.is_whitespace() {
+                Some('-')
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn is_combining(c: char) -> bool {
+    matches!(c, '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0300}'..='\u{036F}')
+}
+
+/// Points links within the document (`#...`) at block ids. A target that
+/// is not a block id is looked up as a heading's anchor (its [`slug`],
+/// with `-1`, `-2` for repeats); a link that leads nowhere becomes plain
+/// text, so the content stays valid.
+pub(crate) fn resolve_links(content: &mut Content) {
+    let mut ids = std::collections::HashSet::new();
+    let mut anchors: std::collections::HashMap<String, String> = Default::default();
+    let mut seen: std::collections::HashMap<String, usize> = Default::default();
+    content.for_each_block(|b| {
+        ids.insert(b.id().to_string());
+        if let Block::Heading { id, .. } = b {
+            let base = slug(&b.own_text().unwrap_or_default());
+            let n = seen.entry(base.clone()).or_default();
+            let anchor = if *n == 0 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
+            *n += 1;
+            anchors.entry(anchor).or_insert_with(|| id.clone());
+        }
+    });
+    let fix = |spans: &mut Vec<tmo_core::model::Span>| {
+        for span in spans {
+            span.marks.retain_mut(|m| match m {
+                tmo_core::model::Mark::Link { link } => match link.strip_prefix('#') {
+                    None => !link.trim().is_empty(),
+                    Some(t) if ids.contains(t) => true,
+                    Some(t) => {
+                        let decoded = percent_decode(t);
+                        match anchors
+                            .get(&decoded)
+                            .or_else(|| anchors.get(&slug(&decoded)))
+                        {
+                            Some(id) => {
+                                *link = format!("#{id}");
+                                true
+                            }
+                            None => false,
+                        }
+                    }
+                },
+                _ => true,
+            });
+        }
+    };
+    fn walk(blocks: &mut [Block], fix: &dyn Fn(&mut Vec<tmo_core::model::Span>)) {
+        for b in blocks {
+            match b {
+                Block::Heading { content, .. } | Block::Paragraph { content, .. } => fix(content),
+                Block::Image { caption, .. } => fix(caption),
+                Block::List { items, .. } => items.iter_mut().for_each(|i| walk(i, fix)),
+                Block::Quote { blocks, .. } => walk(blocks, fix),
+                Block::Table { rows, .. } => rows
+                    .iter_mut()
+                    .flatten()
+                    .for_each(|c| walk(&mut c.blocks, fix)),
+                Block::PageBreak { page: Some(p), .. } => {
+                    walk(&mut p.header, fix);
+                    walk(&mut p.footer, fix);
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(&mut content.blocks, &fix);
+    if let Some(p) = &mut content.page {
+        walk(&mut p.header, &fix);
+        walk(&mut p.footer, &fix);
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Wraps content in a reflow document: manifest plus metadata.
 pub(crate) fn document(content: Content, opts: &DocOptions, d: Defaults) -> tmo_core::Document {
+    let mut content = content;
+    resolve_links(&mut content);
     let dir = opts
         .dir
         .or(d.dir)

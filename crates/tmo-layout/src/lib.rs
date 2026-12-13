@@ -10,11 +10,11 @@
 //! The result looks the same on every conforming reader, like a PDF, while
 //! keeping the real text and structure of the document.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use tmo_core::model::{
-    Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout, Margins,
-    Mark, Page, PageSetup, Profile, RectItem, SimpleMark, Span, VAlign,
+    Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout,
+    LinkItem, Margins, Mark, Page, PageSetup, Profile, RectItem, SimpleMark, Span, VAlign,
 };
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle, SpanStyle};
@@ -133,24 +133,36 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
             .map(|f| f.family().map(str::to_lowercase))
             .collect(),
         page_no: std::cell::Cell::new(None),
+        headings: Vec::new(),
+        heading_pages: HashMap::new(),
     };
-    let base = Setup::new(opts, rtl_doc);
-    let setup = match &doc.content.page {
-        Some(p) => base.apply(p),
-        None => base,
-    };
-    let mut flow = Flow::paged(setup);
-    for block in &doc.content.blocks {
-        let area = flow.body_area();
-        engine.block(&mut flow, block, area, Ctx::default())?;
+    let mut engine = engine;
+    doc.content.for_each_block(|b| {
+        if let Block::Heading { id, level, .. } = b {
+            let text = b.own_text().unwrap_or_default();
+            engine.headings.push((id.clone(), *level, text));
+        }
+    });
+    let mut has_toc = false;
+    doc.content
+        .for_each_block(|b| has_toc |= matches!(b, Block::Toc { .. }));
+    // A table of contents shows page numbers that are only known once the
+    // pages are made: lay out again until they stop changing.
+    let mut pages;
+    let mut passes = 0;
+    loop {
+        let numbers;
+        (pages, numbers) = engine.pages(doc)?;
+        passes += 1;
+        if !has_toc || passes == 4 {
+            break;
+        }
+        let found = heading_pages(&pages, &numbers, &engine.headings);
+        if found == engine.heading_pages {
+            break;
+        }
+        engine.heading_pages = found;
     }
-    let Flow {
-        mut pages,
-        page_setup,
-        setups,
-        ..
-    } = flow;
-    engine.decorate(&mut pages, &page_setup, &setups)?;
     let mut layout = Layout { pages };
     let fonts_out = embed_fonts(&mut layout, fonts, opts.subset_fonts)?;
 
@@ -170,6 +182,28 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
     };
     out.validate()?;
     Ok(out)
+}
+
+/// The number shown on the page each heading starts on.
+fn heading_pages(
+    pages: &[Page],
+    numbers: &[u32],
+    headings: &[(String, u8, String)],
+) -> HashMap<String, u32> {
+    let wanted: std::collections::HashSet<&str> = headings.iter().map(|h| h.0.as_str()).collect();
+    let mut out = HashMap::new();
+    for (i, page) in pages.iter().enumerate() {
+        for item in &page.items {
+            if let Item::Glyphs(g) = item {
+                if let Some(b) = g.block.as_deref() {
+                    if wanted.contains(b) && !out.contains_key(b) {
+                        out.insert(b.to_owned(), numbers[i]);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Replaces font stack indices with `FONT` chunk ids (index + 1) and glyph
@@ -547,6 +581,8 @@ struct Look {
     strike: bool,
     bold: bool,
     italic: bool,
+    /// Where the text links to.
+    link: Option<String>,
 }
 
 /// A paragraph's text with its formatting, ready for shaping.
@@ -611,6 +647,11 @@ struct Engine<'a> {
     families: Vec<Option<String>>,
     /// While laying out headers and footers: `(page number, pages)`.
     page_no: std::cell::Cell<Option<(u32, u32)>>,
+    /// The document's headings: `(id, level, text)`, for tables of
+    /// contents.
+    headings: Vec<(String, u8, String)>,
+    /// The page number each heading was on in the last pass.
+    heading_pages: HashMap<String, u32>,
 }
 
 impl Engine<'_> {
@@ -713,6 +754,7 @@ impl Engine<'_> {
             Block::Quote { .. } => (0, base / 4),
             Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
             Block::Image { .. } => (0, base * 3 / 4),
+            Block::Toc { .. } => (0, base * 3 / 4),
             Block::PageBreak { page, .. } => {
                 flow.page_break(page.as_ref());
                 return Ok(None);
@@ -794,6 +836,7 @@ impl Engine<'_> {
                 caption,
                 ..
             } => self.image(flow, id, *image, alt, *width, caption, inner, ctx)?,
+            Block::Toc { levels, .. } => self.toc(flow, *levels, inner, ctx)?,
             Block::PageBreak { .. } => None,
         };
 
@@ -871,7 +914,10 @@ impl Engine<'_> {
                     Mark::Simple(SimpleMark::Sup) => sup = true,
                     Mark::Simple(SimpleMark::Sub) => sub = true,
                     Mark::Simple(SimpleMark::Page) | Mark::Simple(SimpleMark::Pages) => {}
-                    Mark::Link { .. } => link = true,
+                    Mark::Link { link: to } => {
+                        link = true;
+                        look.link = Some(to.clone());
+                    }
                     Mark::Color { color } => look.color = Some(color.clone()),
                     Mark::Highlight { highlight } => look.highlight = Some(highlight.clone()),
                     Mark::Size { size } => style.size = *size,
@@ -1063,6 +1109,34 @@ impl Engine<'_> {
                 flow.push(rect(x + lo, top, hi - lo, line.ascent + line.descent, fill));
             }
         }
+        // Clickable areas over linked text, one per run of the same target.
+        let mut links: Vec<LinkItem> = Vec::new();
+        for (look, _, lo, hi) in &groups {
+            let Some(href) = &looks[*look].link else {
+                continue;
+            };
+            let (x0, x1) = (x + lo, x + hi);
+            match links.last_mut() {
+                Some(l) if &l.href == href && (l.x + l.w - x0).abs() <= 1 + line.ascent / 2 => {
+                    let right = (l.x + l.w).max(x1);
+                    l.x = l.x.min(x0);
+                    l.w = right - l.x;
+                }
+                _ => links.push(LinkItem {
+                    x: x0,
+                    y: baseline - line.ascent,
+                    w: x1 - x0,
+                    h: line.ascent + line.descent,
+                    href: href.clone(),
+                }),
+            }
+        }
+        // Not in headers and footers, which are drawn on every page.
+        if self.page_no.get().is_none() {
+            for l in links {
+                flow.push(Item::Link(l));
+            }
+        }
         let mut lines = Vec::new();
         for (look, item, lo, hi) in groups {
             let l = &looks[look];
@@ -1082,6 +1156,84 @@ impl Engine<'_> {
         for l in lines {
             flow.push(l);
         }
+    }
+
+    /// A table of contents: each heading down to `levels`, indented by
+    /// level, linked to the heading, with its page number at the far end.
+    fn toc(&self, flow: &mut Flow, levels: u8, area: Area, ctx: Ctx) -> Result<Baseline> {
+        let base = ctx.size.unwrap_or(self.opts.base_size);
+        let color = self.color(ctx);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+        let mut first = None;
+        let room = base * 3;
+        for (id, level, text) in &self.headings {
+            if *level > levels {
+                continue;
+            }
+            let size = if *level == 1 { base } else { base * 19 / 20 };
+            let mut rich = Rich::plain(text);
+            if *level == 1 {
+                rich.looks.push((
+                    0..text.len(),
+                    Look {
+                        bold: true,
+                        ..Look::default()
+                    },
+                ));
+            }
+            let set = TextSet {
+                rtl: Some(rtl),
+                indent_start: base * 3 / 2 * (i32::from(*level) - 1),
+                indent_end: room,
+                ..TextSet::new(size, color)
+            };
+            let top = flow.y;
+            let slot = flow.slot();
+            let Some((line_slot, baseline)) = self.text(flow, None, &rich, &set, area)? else {
+                continue;
+            };
+            first = first.or(Some((line_slot, baseline)));
+            // The page number, at the far end of the first line.
+            let number = self
+                .heading_pages
+                .get(id)
+                .map(u32::to_string)
+                .unwrap_or_default();
+            if !number.is_empty() {
+                let (runs, line) = self.decoration(&number, size, false)?;
+                let x = if rtl {
+                    area.x
+                } else {
+                    area.x + area.width - line.width
+                };
+                for run in runs {
+                    flow.push_to(line_slot, glyph_item(run, color, x, baseline));
+                }
+            }
+            // The whole entry links to its heading (if it moved to the next
+            // column, from there).
+            let link_top = if line_slot == slot {
+                top
+            } else {
+                self.slot_top(flow, line_slot)
+            };
+            flow.push_to(
+                line_slot,
+                Item::Link(LinkItem {
+                    x: area.x,
+                    y: link_top,
+                    w: area.width,
+                    h: (flow.y - link_top).max(1),
+                    href: format!("#{id}"),
+                }),
+            );
+            flow.y += base / 4;
+        }
+        Ok(first)
+    }
+
+    fn slot_top(&self, flow: &Flow, slot: usize) -> i32 {
+        flow.slots[slot].top
     }
 
     /// Shapes a short decoration (bullet, page number) as one line.
@@ -1510,7 +1662,36 @@ impl Engine<'_> {
     }
 
     /// Headers, footers and page numbers, once the number of pages is known.
-    fn decorate(&self, pages: &mut [Page], page_setup: &[usize], setups: &[Setup]) -> Result<()> {
+    /// Lays out the body and decorates the pages; returns them with the
+    /// number printed on each.
+    fn pages(&self, doc: &Document) -> Result<(Vec<Page>, Vec<u32>)> {
+        let base = Setup::new(self.opts, self.rtl_doc);
+        let setup = match &doc.content.page {
+            Some(p) => base.apply(p),
+            None => base,
+        };
+        let mut flow = Flow::paged(setup);
+        for block in &doc.content.blocks {
+            let area = flow.body_area();
+            self.block(&mut flow, block, area, Ctx::default())?;
+        }
+        let Flow {
+            mut pages,
+            page_setup,
+            setups,
+            ..
+        } = flow;
+        let numbers = self.decorate(&mut pages, &page_setup, &setups)?;
+        Ok((pages, numbers))
+    }
+
+    fn decorate(
+        &self,
+        pages: &mut [Page],
+        page_setup: &[usize],
+        setups: &[Setup],
+    ) -> Result<Vec<u32>> {
+        let mut numbers = Vec::with_capacity(pages.len());
         let total = pages.len() as u32;
         let mut number = 0u32;
         let mut prev = None;
@@ -1522,12 +1703,13 @@ impl Engine<'_> {
                 _ => number + 1,
             };
             prev = Some(si);
+            numbers.push(number);
             self.page_no.set(Some((number, total)));
             let result = self.decorate_page(page, s, number);
             self.page_no.set(None);
             result?;
         }
-        Ok(())
+        Ok(numbers)
     }
 
     fn decorate_page(&self, page: &mut Page, s: &Setup, number: u32) -> Result<()> {
@@ -1680,6 +1862,11 @@ fn translate(item: Item, dx: i32, dy: i32) -> Item {
             r.x += dx;
             r.y += dy;
             Item::Rect(r)
+        }
+        Item::Link(mut l) => {
+            l.x += dx;
+            l.y += dy;
+            Item::Link(l)
         }
     }
 }

@@ -8,6 +8,15 @@
 // Text is always set with textContent, and links keep only http(s) and
 // mailto addresses, so nothing in a file can run script or load anything.
 
+const COLOR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+
+/** Scrolls to the block `id` in the same rendered document as `from`. */
+function jump(from, id) {
+  const root = from.closest("[data-tmo-root]") || document;
+  const target = [...root.querySelectorAll("[data-block]")].find((n) => n.dataset.block === id);
+  if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 const MARK_TAGS = { bold: "strong", italic: "em", underline: "u", strike: "s", code: "code", sup: "sup", sub: "sub" };
 
 function spans(parent, list) {
@@ -26,7 +35,25 @@ function spans(parent, list) {
           el.href = mark.link;
           el.rel = "noopener noreferrer";
           el.target = "_blank";
+        } else if (mark.link.startsWith("#") && mark.link.length > 1) {
+          // A place in the document: scroll to the block.
+          el.href = "#";
+          el.dataset.target = mark.link.slice(1);
+          el.addEventListener("click", (e) => {
+            e.preventDefault();
+            jump(el, el.dataset.target);
+          });
         }
+      } else if (mark && typeof mark.color === "string" && COLOR.test(mark.color)) {
+        el = document.createElement("span");
+        el.style.color = mark.color;
+      } else if (mark && typeof mark.highlight === "string" && COLOR.test(mark.highlight)) {
+        el = document.createElement("mark");
+        el.style.background = mark.highlight;
+      } else if (mark && Number.isFinite(mark.size) && mark.size > 0) {
+        el = document.createElement("span");
+        // Relative to body text (12 pt), so reading mode keeps its own size.
+        el.style.fontSize = `${Math.min(400, Math.max(40, Math.round(mark.size / 12)))}%`;
       } else {
         continue;
       }
@@ -46,6 +73,8 @@ function spans(parent, list) {
  */
 export function renderBlocks(parent, blocks, options = {}) {
   const base = options.headingBase || 1;
+  // Tables of contents list every heading of the document.
+  if (!options.all) options = { ...options, all: blocks };
   for (const b of blocks || []) {
     let el;
     switch (b.type) {
@@ -77,7 +106,15 @@ export function renderBlocks(parent, blocks, options = {}) {
           const tr = table.insertRow();
           for (const cell of row) {
             const td = tr.insertCell();
-            renderBlocks(td, cell, options);
+            // A cell is its blocks, or an object with blocks and settings.
+            const list = Array.isArray(cell) ? cell : (cell && cell.blocks) || [];
+            if (!Array.isArray(cell) && cell) {
+              if (cell.colspan > 1) td.colSpan = Math.min(cell.colspan, 1000);
+              if (cell.rowspan > 1) td.rowSpan = Math.min(cell.rowspan, 1000);
+              if (COLOR.test(cell.background || "")) td.style.background = cell.background;
+              if (["top", "middle", "bottom"].includes(cell.valign)) td.style.verticalAlign = cell.valign;
+            }
+            renderBlocks(td, list, options);
           }
         }
         el.append(table);
@@ -110,6 +147,28 @@ export function renderBlocks(parent, blocks, options = {}) {
         }
         break;
       }
+      case "toc": {
+        el = document.createElement("nav");
+        el.className = "toc";
+        const levels = Number.isFinite(b.levels) ? b.levels : 3;
+        const list = document.createElement("ol");
+        for (const h of headings(options.all)) {
+          if (h.level > levels) continue;
+          const li = document.createElement("li");
+          li.style.marginInlineStart = `${(h.level - 1) * 1.5}em`;
+          const a = document.createElement("a");
+          a.href = "#";
+          a.textContent = h.text;
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            jump(a, h.block);
+          });
+          li.append(a);
+          list.append(li);
+        }
+        el.append(list);
+        break;
+      }
       case "page_break":
         el = document.createElement("hr");
         el.className = "page-break";
@@ -118,6 +177,13 @@ export function renderBlocks(parent, blocks, options = {}) {
         continue;
     }
     if (b.id) el.dataset.block = b.id;
+    const st = b.style || {};
+    if (["start", "end", "center", "justify"].includes(st.align)) el.style.textAlign = st.align;
+    if (COLOR.test(st.color || "")) el.style.color = st.color;
+    if (COLOR.test(st.background || "")) {
+      el.style.background = st.background;
+      el.style.padding = "0.3em 0.5em";
+    }
     // Text blocks take their direction from their own text; lists, tables
     // and quotes follow the document's.
     if (!el.dir && /^(H\d|P)$/.test(el.tagName)) el.dir = "auto";
@@ -132,6 +198,8 @@ export function headings(blocks, out = []) {
       out.push({ block: b.id, level: b.level || 1, text: (b.content || []).map((s) => s.text).join("") });
     } else if (b.type === "quote") {
       headings(b.blocks, out);
+    } else if (b.type === "list") {
+      for (const item of b.items || []) headings(item, out);
     }
   }
   return out;

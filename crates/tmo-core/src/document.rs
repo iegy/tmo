@@ -231,6 +231,15 @@ impl Document {
                             return invalid(format!("page {page_no}: bad image box"));
                         }
                     }
+                    Item::Link(l) => {
+                        let target_ok = match l.href.strip_prefix('#') {
+                            Some(t) => ids.contains(t),
+                            None => !l.href.trim().is_empty(),
+                        };
+                        if l.w < 0 || l.h < 0 || !target_ok {
+                            return invalid(format!("page {page_no}: bad link `{}`", l.href));
+                        }
+                    }
                     Item::Rect(r) => {
                         if !is_valid_color(&r.fill) || r.w < 0 || r.h < 0 {
                             return invalid(format!("page {page_no}: bad rectangle"));

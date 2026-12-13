@@ -1036,6 +1036,53 @@ fn generate() -> Suite {
         s.reject(name, section, description, Raw::new(chunks).bytes());
     }
 
+    // Internal links and a table of contents.
+    let linked = || {
+        explode(&typeset(
+            "[TOC]\n\n# أول\n\nانظر [الثاني](#الثاني) أو [الموقع](https://iegy.net).\n\n# الثاني\n\nنص.\n",
+            "a5",
+            &[],
+        ))
+    };
+    s.accept(
+        "toc-and-links",
+        "§4.2",
+        "A table of contents, an internal link, an address and their link items.",
+        Raw::new(linked()).bytes(),
+    );
+    let mut chunks = linked();
+    edit_json(&mut chunks, "CONT", |c| {
+        for b in c["blocks"].as_array_mut().unwrap() {
+            for span in b["content"].as_array_mut().into_iter().flatten() {
+                for m in span["marks"].as_array_mut().into_iter().flatten() {
+                    if m.get("link")
+                        .is_some_and(|l| l.as_str().is_some_and(|l| l.starts_with('#')))
+                    {
+                        m["link"] = json!("#nope");
+                    }
+                }
+            }
+        }
+    });
+    s.reject(
+        "link-to-missing-block",
+        "§4.2",
+        "An internal link to a block that does not exist.",
+        Raw::new(chunks).bytes(),
+    );
+    let mut chunks = linked();
+    edit_json(&mut chunks, "LAYT", |l| {
+        let items = l["pages"][0]["items"].as_array_mut().unwrap();
+        let link = items.iter_mut().find(|i| i["kind"] == "link").unwrap();
+        link["href"] = json!("#nope");
+    });
+    s.reject(
+        "link-item-to-missing-block",
+        "§4.3",
+        "A link item whose internal target does not exist.",
+        Raw::new(chunks).bytes(),
+    );
+
     let mut chunks = reflow_chunks();
     edit_json(&mut chunks, "MANI", |m| {
         m["profile"] = json!("fixed");

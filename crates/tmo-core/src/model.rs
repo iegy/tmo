@@ -151,6 +151,16 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
+    /// A table of contents: readers list the document's headings here,
+    /// each linked to its heading, with page numbers on fixed pages.
+    Toc {
+        id: String,
+        /// Deepest heading level listed, 1-6.
+        #[serde(default = "default_toc_levels")]
+        levels: u8,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
+    },
     PageBreak {
         id: String,
         /// A new page setup for the pages from here on.
@@ -447,6 +457,7 @@ impl Block {
             | Block::Image { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
+            | Block::Toc { id, .. }
             | Block::PageBreak { id, .. } => id,
         }
     }
@@ -503,7 +514,7 @@ impl Block {
                     b.write_text(out);
                 }
             }
-            Block::PageBreak { .. } => {}
+            Block::Toc { .. } | Block::PageBreak { .. } => {}
         }
     }
 
@@ -587,6 +598,28 @@ impl Content {
             if let Some(p) = &self.page {
                 problem = p.check().err().map(|e| format!("page: {e}"));
             }
+        }
+        if problem.is_none() {
+            self.for_each_block(|b| {
+                let spans: &[Span] = match b {
+                    Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
+                    Block::Image { caption, .. } => caption,
+                    _ => &[],
+                };
+                for m in spans.iter().flat_map(|s| &s.marks) {
+                    if let Mark::Link { link } = m {
+                        if link.trim().is_empty() {
+                            problem.get_or_insert("a link has no target".to_string());
+                        } else if let Some(t) = link.strip_prefix('#') {
+                            if !ids.contains(t) {
+                                problem.get_or_insert(format!(
+                                    "a link goes to `#{t}`, which is not a block"
+                                ));
+                            }
+                        }
+                    }
+                }
+            });
         }
         match problem {
             Some(p) => Err(Error::InvalidDocument(format!("content: {p}"))),
@@ -679,7 +712,8 @@ impl Block {
             | Block::Table { style, .. }
             | Block::Image { style, .. }
             | Block::Code { style, .. }
-            | Block::Quote { style, .. } => Some(style),
+            | Block::Quote { style, .. }
+            | Block::Toc { style, .. } => Some(style),
             Block::PageBreak { .. } => None,
         }
     }
@@ -694,6 +728,9 @@ impl Block {
                 check_spans(content)
             }
             Block::Image { caption, .. } => check_spans(caption),
+            Block::Toc { levels, .. } if !(1..=6).contains(levels) => {
+                Err("a table of contents lists levels 1-6".into())
+            }
             Block::PageBreak { page: Some(p), .. } => p.check(),
             Block::Table {
                 rows,
@@ -778,6 +815,19 @@ pub enum Item {
     Glyphs(GlyphItem),
     Image(ImageItem),
     Rect(RectItem),
+    /// A clickable area: nothing is drawn.
+    Link(LinkItem),
+}
+
+/// Where a link on a page goes: a URL, or `#id` for a block of the
+/// document. Readers show a URL before opening it (spec §5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LinkItem {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub href: String,
 }
 
 /// A run of glyphs from one font at one size.
@@ -834,6 +884,10 @@ pub struct RectItem {
     pub w: i32,
     pub h: i32,
     pub fill: String,
+}
+
+fn default_toc_levels() -> u8 {
+    3
 }
 
 /// Whether `c` is `#RRGGBB` or `#RRGGBBAA`.

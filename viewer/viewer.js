@@ -338,7 +338,42 @@ function onVisible(entries) {
     svg.removeAttribute("width");
     svg.removeAttribute("height");
     svg.setAttribute("aria-hidden", "true");
+    // Links become real links above the text layer, so they can be clicked.
+    for (const a of svg.querySelectorAll("a.tmo-link")) {
+      const r = a.querySelector("rect");
+      const href = a.getAttribute("data-href") || "";
+      a.remove();
+      if (!r) continue;
+      const link = document.createElement("a");
+      link.className = "page-link";
+      link.href = href.startsWith("#") ? "#" : href;
+      link.title = href.startsWith("#") ? "انتقل داخل المستند" : href;
+      for (const [k, attr] of [["left", "x"], ["top", "y"], ["width", "width"], ["height", "height"]]) {
+        link.style[k] = `${parseFloat(r.getAttribute(attr)) || 0}px`;
+      }
+      link.addEventListener("click", (e) => followLink(e, href));
+      p.layer.append(link);
+    }
     p.el.prepend(svg);
+  }
+}
+
+/** A link on a page: a place in the document, or an address shown first. */
+function followLink(e, href) {
+  e.preventDefault();
+  if (href.startsWith("#")) {
+    const id = href.slice(1);
+    for (let i = 0; i < state.pages.length; i++) {
+      const line = state.pages[i].lines.find((l) => l.block === id);
+      if (line) return goTo(i, line.top);
+    }
+    return;
+  }
+  if (!/^(https?:|mailto:)/i.test(href)) return;
+  // Links are data (spec §5): the address is shown and opened only on
+  // the reader's say-so.
+  if (window.confirm(`فتح هذا الرابط؟\n\n${href}`)) {
+    window.open(href, "_blank", "noopener,noreferrer");
   }
 }
 

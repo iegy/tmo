@@ -483,6 +483,27 @@
     "description": "An annotation on a block that does not exist."
   },
   {
+    "file": "valid/toc-and-links.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A table of contents, an internal link, an address and their link items."
+  },
+  {
+    "file": "invalid/link-to-missing-block.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "An internal link to a block that does not exist."
+  },
+  {
+    "file": "invalid/link-item-to-missing-block.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A link item whose internal target does not exist."
+  },
+  {
     "file": "invalid/fixed-without-layout.tmo",
     "expect": "reject",
     "level": "MUST",

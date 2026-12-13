@@ -240,7 +240,13 @@ Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
 (with `ordered` and `items`, each item a list of blocks), `table` (with
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
-optional `lang`), `quote` (with `blocks`), and `page_break`.
+optional `lang`), `quote` (with `blocks`), `page_break`, and `toc`.
+
+A `toc` block is a **table of contents** that the layout engine fills in:
+it lists the headings of the document whose `level` is at most the
+block's `levels` (1–6, default 3), in order, each with the number of the
+page it is printed on and an internal link to it. It has no text of its
+own: reflowing readers build the list from the headings.
 
 Block ids MUST be non-empty and unique across the whole tree, nested blocks
 included. A heading's `level` MUST be 1 to 6. A reader MUST refuse content
@@ -256,6 +262,11 @@ text), `{ "size": 1600 }` (font size in tu, > 0) and `{ "font": "Amiri" }`
 the form given in §4.3. A span marked `page` or `pages` in a page header or
 footer (§4.2.4) shows the number of the page it is drawn on, or the number
 of pages, in place of its text; elsewhere its text is shown as is.
+
+A `link` is an address (`https:`, `http:` or `mailto:`) or an **internal
+link**: `#` followed by the `id` of a block of the document, which MUST
+exist. A link MUST NOT be empty. Readers MUST NOT follow links with any
+other scheme (§5).
 
 Text MUST be stored in **logical order** (the order it is typed and read),
 never in visual order. This one rule is what makes Arabic copy and search
@@ -414,6 +425,10 @@ The origin is the **top-left** corner of the page, y grows downward.
   chunk of the file. Readers SHOULD expose the block's `alt` text to
   assistive technology.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
+- `link` items mark a clickable area (`x`, `y`, `w`, `h`, with `w`, `h` ≥
+  0) and its `href`, with the rules of a `link` mark (§4.2). They draw
+  nothing. A layout engine writes one for each linked run of text and for
+  each entry of a table of contents.
   General vector paths are planned for 0.2.
 - Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB; a reader MUST refuse any
   other form.
@@ -751,3 +766,5 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - `bold` and `slant` on `glyphs` items (§4.3).
 - Attached files: `atch` and `file` chunks (§4.7).
 - Annotations: the `anno` chunk, reserved until now, is defined (§4.8).
+- Internal links (`#` and a block id), the `toc` block (§4.2) and `link`
+  items (§4.3).

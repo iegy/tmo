@@ -186,6 +186,19 @@ fn svg_page(
 
     for item in &page.items {
         match item {
+            Item::Link(l) => {
+                if let Some(href) = safe_href(&l.href) {
+                    let _ = writeln!(
+                        body,
+                        r#"<a class="tmo-link" href="{0}" data-href="{0}"><title>{0}</title><rect x="{1}" y="{2}" width="{3}" height="{4}" fill="transparent"/></a>"#,
+                        escape(href),
+                        num(pt(l.x), 2),
+                        num(pt(l.y), 2),
+                        num(pt(l.w), 2),
+                        num(pt(l.h), 2),
+                    );
+                }
+            }
             Item::Rect(r) => {
                 let _ = writeln!(
                     body,
@@ -317,6 +330,18 @@ pub fn document_to_html(doc: &Document) -> Result<String> {
     }
     out.push_str("</body></html>\n");
     Ok(out)
+}
+
+/// A link target that is safe to put in a page: `#block`, http(s) or
+/// mailto. Anything else (`javascript:`, `file:`, ...) is dropped.
+pub fn safe_href(href: &str) -> Option<&str> {
+    let h = href.trim();
+    let lower = h.to_ascii_lowercase();
+    (h.starts_with('#') && h.len() > 1
+        || lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:"))
+    .then_some(h)
 }
 
 fn escape(s: &str) -> String {

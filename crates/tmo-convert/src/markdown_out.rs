@@ -110,6 +110,7 @@ fn block(b: &Block, names: Names) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
+        Block::Toc { .. } => "[TOC]".to_string(),
         Block::PageBreak { .. } => String::new(),
     }
 }
@@ -236,7 +237,7 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
                 .iter()
                 .flatten()
                 .for_each(|c| collect_inline(&c.blocks, out)),
-            Block::PageBreak { .. } => {}
+            Block::Toc { .. } | Block::PageBreak { .. } => {}
         }
     }
 }

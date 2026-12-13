@@ -280,7 +280,7 @@ impl Tree {
                 self.elems[f].alt = Some(alt.clone());
                 self.by_block.insert(id.clone(), f);
             }
-            Block::PageBreak { .. } => {}
+            Block::Toc { .. } | Block::PageBreak { .. } => {}
         }
     }
 }
@@ -819,6 +819,8 @@ fn page_content(
     let mut out = String::new();
     for (item, slot) in items.iter().zip(&order) {
         match item {
+            // Clickable areas are annotations, not drawing.
+            Item::Link(_) => {}
             Item::Rect(r) => {
                 out.push_str("/Artifact BMC\nq\n");
                 fill(&mut out, &r.fill, &mut page);
@@ -1264,6 +1266,86 @@ fn annotations(
     per_page
 }
 
+/// Link annotations for the link areas of each page, as direct objects: a
+/// URL opens with the reader's consent; `#id` goes to the block's place.
+fn links(layout: &tmo_core::model::Layout, page_objs: &[(u32, u32)]) -> Vec<Vec<String>> {
+    use tmo_core::model::Item;
+    // Where each block starts: page and top.
+    let mut starts: HashMap<&str, (usize, i32)> = HashMap::new();
+    for (p, page) in layout.pages.iter().enumerate() {
+        for item in &page.items {
+            let at = match item {
+                Item::Glyphs(g) => g.block.as_deref().map(|b| (b, g.y - g.size)),
+                Item::Image(i) => i.block.as_deref().map(|b| (b, i.y)),
+                _ => None,
+            };
+            if let Some((b, top)) = at {
+                starts.entry(b).or_insert((p, top));
+            }
+        }
+    }
+    layout
+        .pages
+        .iter()
+        .map(|page| {
+            let h = page.height;
+            page.items
+                .iter()
+                .filter_map(|item| {
+                    let Item::Link(l) = item else { return None };
+                    let rect = format!(
+                        "[{} {} {} {}]",
+                        num(pt(l.x)),
+                        num(pt(h - l.y - l.h)),
+                        num(pt(l.x + l.w)),
+                        num(pt(h - l.y))
+                    );
+                    let target = if let Some(id) = l.href.strip_prefix('#') {
+                        let &(p, top) = starts.get(id)?;
+                        let ph = layout.pages[p].height;
+                        format!(
+                            "/Dest [{} 0 R /XYZ null {} null]",
+                            page_objs[p].0,
+                            num(pt(ph - top + 600))
+                        )
+                    } else {
+                        let lower = l.href.to_ascii_lowercase();
+                        let ok = ["https://", "http://", "mailto:"]
+                            .iter()
+                            .any(|s| lower.starts_with(s));
+                        if !ok {
+                            return None;
+                        }
+                        format!("/A << /S /URI /URI ({}) >>", uri_string(&l.href))
+                    };
+                    Some(format!(
+                        "<< /Type /Annot /Subtype /Link /Rect {rect} /Border [0 0 0] /F 4 {target} >>"
+                    ))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A URL as a PDF string of 7-bit ASCII: other bytes percent-encoded,
+/// parentheses and backslashes escaped.
+fn uri_string(url: &str) -> String {
+    let mut out = String::new();
+    for b in url.trim().bytes() {
+        match b {
+            b'(' | b')' | b'\\' => {
+                out.push('\\');
+                out.push(b as char);
+            }
+            0x21..=0x7E => out.push(b as char),
+            _ => {
+                let _ = write!(out, "%{b:02X}");
+            }
+        }
+    }
+    out
+}
+
 /// Exports a fixed document to PDF.
 pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     let layout = doc.layout.as_ref().ok_or(PdfError::NotFixed)?;
@@ -1315,6 +1397,7 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     // Annotations: readers' comments and highlights, on the pages their
     // text is on.
     let annots = annotations(doc, layout, &page_objs, &mut w);
+    let link_annots = links(layout, &page_objs);
 
     // Pages.
     let texts = texts(doc);
@@ -1367,12 +1450,19 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
                  /Resources {res} /Contents {content_obj} 0 R /StructParents {i} /Tabs /S{} >>",
                 num(pt(page.width)),
                 num(pt(page.height)),
-                match annots.get(i) {
-                    Some(a) if !a.is_empty() => {
-                        let refs: Vec<String> = a.iter().map(|o| format!("{o} 0 R")).collect();
+                {
+                    let mut refs: Vec<String> = annots
+                        .get(i)
+                        .into_iter()
+                        .flatten()
+                        .map(|o| format!("{o} 0 R"))
+                        .collect();
+                    refs.extend(link_annots.get(i).into_iter().flatten().cloned());
+                    if refs.is_empty() {
+                        String::new()
+                    } else {
                         format!(" /Annots [{}]", refs.join(" "))
                     }
-                    _ => String::new(),
                 }
             ),
         );

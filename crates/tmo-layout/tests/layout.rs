@@ -896,3 +896,69 @@ fn styled_sample() {
     let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
     std::fs::write(out, fixed.to_bytes().unwrap()).unwrap();
 }
+
+fn heading(id: &str, level: u8, text: &str) -> Block {
+    Block::Heading {
+        id: id.into(),
+        level,
+        content: vec![Span::plain(text)],
+        style: Default::default(),
+    }
+}
+
+fn links(doc: &Document) -> Vec<(usize, &LinkItem)> {
+    doc.layout
+        .as_ref()
+        .unwrap()
+        .pages
+        .iter()
+        .enumerate()
+        .flat_map(|(n, p)| {
+            p.items.iter().filter_map(move |i| match i {
+                Item::Link(l) => Some((n, l)),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_table_of_contents_lists_headings_with_their_pages_and_links() {
+    let src = doc(
+        Direction::Ltr,
+        vec![
+            Block::Toc {
+                id: "toc".into(),
+                levels: 2,
+                style: Default::default(),
+            },
+            heading("h1", 1, "First"),
+            para("p1", "one"),
+            Block::PageBreak {
+                page: None,
+                id: "br".into(),
+            },
+            heading("h2", 2, "Second"),
+            heading("h3", 3, "Too deep"),
+            Block::Paragraph {
+                style: Default::default(),
+                id: "p2".into(),
+                content: vec![Span {
+                    text: "back".into(),
+                    marks: vec![Mark::Link { link: "#h1".into() }],
+                }],
+            },
+        ],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let links = links(&fixed);
+    let hrefs: Vec<(usize, &str)> = links.iter().map(|(n, l)| (*n, l.href.as_str())).collect();
+    // Two entries (level 3 is left out) on page 1, and the link in the text.
+    assert_eq!(hrefs, vec![(0, "#h1"), (0, "#h2"), (1, "#h1")]);
+    assert!(links.iter().all(|(_, l)| l.w > 0 && l.h > 0));
+    // The entries are decoration: glyphs that belong to no block.
+    assert!(glyph_items(&fixed)
+        .iter()
+        .any(|(n, g)| *n == 0 && g.block.is_none()));
+}

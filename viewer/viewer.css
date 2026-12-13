@@ -231,6 +231,8 @@ a.mark { text-decoration: none; }
   line-height: 1;
   font-family: sans-serif;
 }
+.layer .page-link { position: absolute; display: block; border-radius: 2px; z-index: 1; }
+.layer .page-link:hover, .layer .page-link:focus-visible { background: rgba(9, 105, 218, 0.12); outline: none; }
 .layer span::selection { background: var(--select); color: transparent; }
 .hl { position: absolute; background: var(--hit); pointer-events: none; mix-blend-mode: multiply; border-radius: 1.5px; }
 .hl.current { background: var(--hit-current); }
