@@ -11,8 +11,13 @@
 // text can still be searched and copied.
 //
 // Use `printDocument(doc)` for a print button. For Ctrl+P, call
-// `preparePrint(doc)` from a `beforeprint` listener and `cleanupPrint()`
-// from `afterprint`.
+// `preparePrint(doc)` from a `beforeprint` listener unless `printReady()`.
+//
+// The printed copy is not removed on `afterprint`: Safari on iOS and some
+// Android browsers fire it as soon as `print()` returns, before the pages
+// are drawn, which printed blank sheets. The copy is hidden on screen and
+// replaced by the next `preparePrint`; call `cleanupPrint()` when the
+// document goes away.
 
 const ROOT_ID = "tmo-print";
 const STYLE_ID = "tmo-print-style";
@@ -101,6 +106,7 @@ export function preparePrint(doc, { pages = null } = {}) {
   const root = document.createElement("div");
   root.id = ROOT_ID;
   root.setAttribute("aria-hidden", "true");
+  root.dataset.at = String(Date.now());
 
   for (const i of wanted) {
     const [w, h] = doc.pageSize(i);
@@ -112,7 +118,9 @@ export function preparePrint(doc, { pages = null } = {}) {
     const page = document.createElement("div");
     page.className = "tmo-print-page";
     page.style.width = `${w}pt`;
-    page.style.height = `${h}pt`;
+    // A hair short of the sheet, so rounding never spills a sliver onto
+    // an extra blank page.
+    page.style.height = `calc(${h}pt - 1px)`;
     page.style.page = `tmo-${sizeIndex.get(key)}`;
 
     const holder = document.createElement("div");
@@ -144,11 +152,15 @@ export function preparePrint(doc, { pages = null } = {}) {
   return wanted.length;
 }
 
+/** True when a printed copy was built in the last two seconds. */
+export function printReady() {
+  const root = document.getElementById(ROOT_ID);
+  return !!root && Date.now() - Number(root.dataset.at) < 2000;
+}
+
 /** Opens the browser's print dialog for `doc`. */
 export function printDocument(doc, options) {
   if (!preparePrint(doc, options)) return false;
-  // The listener below runs after the dialog closes in every browser.
-  window.addEventListener("afterprint", cleanupPrint, { once: true });
   window.print();
   return true;
 }

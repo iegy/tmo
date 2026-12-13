@@ -8,7 +8,7 @@
 
 import "./app.js";
 import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
-import { preparePrint, cleanupPrint } from "./print.js";
+import { preparePrint, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
@@ -227,9 +227,8 @@ $("printBtn").addEventListener("click", () => {
   window.print();
 });
 window.addEventListener("beforeprint", () => {
-  if (!document.getElementById("tmo-print")) preparePrintCopy();
+  if (!printReady() && !preparePrintCopy()) cleanupPrint();
 });
-window.addEventListener("afterprint", cleanupPrint);
 
 $("pdfBtn").addEventListener("click", () => {
   if (!needBytes()) return;

@@ -8,7 +8,7 @@
 
 import "./app.js";
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
-import { textSpans, preparePrint, printDocument, cleanupPrint } from "./print.js";
+import { textSpans, preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { renderBlocks, headings } from "./content.js";
 import { handOff, takeHandOff } from "./handoff.js";
 
@@ -58,6 +58,7 @@ async function openBytes(bytes, name) {
 
 function adopt(doc, name, bytes) {
   if (state.doc) state.doc.free();
+  cleanupPrint();
   state.doc = doc;
   state.bytes = bytes;
   state.info = JSON.parse(doc.info());
@@ -980,9 +981,12 @@ $("printDoc").addEventListener("click", () => {
   if (!printDocument(state.doc)) window.print();
 });
 window.addEventListener("beforeprint", () => {
-  if (state.doc && state.doc.pageCount() && !document.getElementById("tmo-print")) preparePrint(state.doc);
+  if (state.doc && state.doc.pageCount()) {
+    if (!printReady()) preparePrint(state.doc);
+  } else {
+    cleanupPrint();
+  }
 });
-window.addEventListener("afterprint", cleanupPrint);
 
 $("copyAll").addEventListener("click", async () => {
   try {
