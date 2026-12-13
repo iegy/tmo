@@ -25,11 +25,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build a .tmo document from Markdown, Word (.docx) or PDF: typeset
+    /// Build a .tmo document from Markdown, HTML, Word (.docx) or PDF: typeset
     /// into fixed pages with the given fonts embedded (or, with --reflow,
     /// content only). A PDF exported from TMO gives back its original file.
     Build {
-        /// Input file: Markdown (.md), Word (.docx) or PDF (.pdf).
+        /// Input file: Markdown (.md), HTML (.html), Word (.docx) or PDF (.pdf).
         input: PathBuf,
         /// Output .tmo file.
         #[arg(short, long)]
@@ -486,6 +486,35 @@ fn build(
             return Ok(());
         }
     }
+    let is_html = input.extension().is_some_and(|e| {
+        ["html", "htm", "xhtml"]
+            .iter()
+            .any(|x| e.eq_ignore_ascii_case(x))
+    }) || (!is_word && !is_pdf && tmo_convert::html::sniff(&source));
+    // Pictures of Markdown and HTML files are files in the same folder or
+    // below it: web addresses are not fetched, and a page cannot pull in
+    // other files from the computer (an absolute path or `..`).
+    let base = input.parent().map(PathBuf::from).unwrap_or_default();
+    let mut skipped = Vec::new();
+    let mut load_local = |src: &str| {
+        let path = std::path::Path::new(src);
+        let inside = !src.is_empty()
+            && !src.contains(':')
+            && !src.starts_with(['/', '\\'])
+            && path.components().all(|c| {
+                matches!(
+                    c,
+                    std::path::Component::Normal(_) | std::path::Component::CurDir
+                )
+            });
+        let data = inside
+            .then(|| std::fs::read(base.join(path)).ok())
+            .flatten();
+        if data.is_none() {
+            skipped.push(src.to_string());
+        }
+        data.map(Into::into)
+    };
     let mut doc = if is_word {
         tmo_convert::docx::to_document(&source, &opts)?
     } else if is_pdf {
@@ -512,30 +541,22 @@ fn build(
              this was rebuilt from the pages, so check the result"
         );
         imported.document
+    } else if is_html {
+        tmo_convert::html::to_document_with_images(&source, &opts, &mut load_local)?
     } else {
         let markdown = String::from_utf8(source).map_err(|_| {
             format!(
-                "{} is not UTF-8 text (Markdown), a .docx or a PDF file",
+                "{} is not UTF-8 text (Markdown), an HTML page, a .docx or a PDF file",
                 input.display()
             )
         })?;
-        // Images are files next to the Markdown file; web addresses are
-        // not fetched.
-        let base = input.parent().map(PathBuf::from).unwrap_or_default();
-        let mut skipped = Vec::new();
-        let doc = tmo_convert::markdown::to_document_with_images(&markdown, &opts, |src| {
-            let local = !src.contains("://") && !src.starts_with("data:") && !src.is_empty();
-            let data = local.then(|| std::fs::read(base.join(src)).ok()).flatten();
-            if data.is_none() {
-                skipped.push(src.to_string());
-            }
-            data.map(Into::into)
-        });
-        for src in skipped {
-            eprintln!("note: image `{src}` was not found or is not a local file; its alt text is shown instead");
-        }
-        doc
+        tmo_convert::markdown::to_document_with_images(&markdown, &opts, &mut load_local)
     };
+    for src in skipped {
+        eprintln!(
+            "note: image `{src}` was not found in the document's folder; its alt text is shown instead"
+        );
+    }
 
     if !reflow {
         // The given fonts first, then the built-in Arabic/Latin font as the

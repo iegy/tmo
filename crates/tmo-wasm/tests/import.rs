@@ -49,3 +49,25 @@ fn imports_a_pdf_for_the_editor() {
     ));
     assert!(matches!(tmo_wasm::pdf_import(b"not a pdf"), Err("invalid")));
 }
+
+#[test]
+fn imports_a_page_for_the_editor() {
+    let page = "<html lang=ar><head><title>صفحة</title></head><body>\
+        <h1>عنوان</h1><p>نص <b>عريض</b></p>\
+        <img alt=شعار src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==\">\
+        </body></html>";
+    let Ok(import) = tmo_wasm::html_import(page.as_bytes()) else {
+        panic!("import")
+    };
+    assert_eq!(import.source, "html");
+    assert_eq!(import.dir, "rtl");
+    assert_eq!(import.title, "صفحة");
+    assert_eq!(import.images.len(), 1);
+    assert!(import
+        .markdown
+        .starts_with("# عنوان\n\nنص **عريض**\n\n![شعار]("));
+    assert!(matches!(
+        tmo_wasm::html_import(b"<html><body></body></html>"),
+        Err("empty")
+    ));
+}

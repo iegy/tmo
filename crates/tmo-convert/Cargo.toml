@@ -13,11 +13,13 @@ repository.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["docx", "pdf"]
+default = ["docx", "pdf", "html"]
 # Word (.docx) import.
 docx = ["dep:zip", "dep:flate2", "dep:roxmltree"]
 # PDF import (best effort).
 pdf = ["dep:pdf-extract", "dep:flate2", "dep:unicode-normalization"]
+# HTML import.
+html = ["dep:scraper", "dep:ego-tree", "dep:base64"]
 
 [dependencies]
 tmo-core.workspace = true
@@ -30,11 +32,17 @@ roxmltree = { version = "0.21", optional = true }
 # Reads PDF files and their fonts (pure Rust).
 pdf-extract = { version = "0.12", optional = true }
 unicode-normalization = { version = "0.1", optional = true }
+# Parses HTML the way browsers do (html5ever).
+scraper = { version = "0.29", default-features = false, optional = true }
+ego-tree = { version = "0.11", optional = true }
+base64 = { version = "0.22", optional = true }
 
 [dev-dependencies]
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde_json = "1"
+base64 = "0.22"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # Makes PDFs that carry their .tmo, for the PDF import tests.
 tmo-pdf.workspace = true
 
@@ -45,3 +53,7 @@ required-features = ["docx"]
 [[test]]
 name = "pdf"
 required-features = ["pdf"]
+
+[[test]]
+name = "html"
+required-features = ["html"]

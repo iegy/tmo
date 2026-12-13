@@ -362,8 +362,9 @@ pub struct EditorImport {
     /// Pictures in formats documents cannot hold (only their alt text
     /// remains).
     pub missing: usize,
-    /// Where the content came from: `word`, `pdf` (rebuilt from the
-    /// pages), or `tmo` (the original file a PDF exported from TMO carries).
+    /// Where the content came from: `word`, `html`, `pdf` (rebuilt from
+    /// the pages), or `tmo` (the original file a PDF exported from TMO
+    /// carries).
     pub source: &'static str,
     /// PDF pages whose text could not be read.
     pub unreadable: Vec<u32>,
@@ -480,6 +481,29 @@ pub fn pdf_import(bytes: &[u8]) -> Result<EditorImport, &'static str> {
 #[wasm_bindgen(js_name = importPdf)]
 pub fn import_pdf(bytes: &[u8]) -> Result<String, JsError> {
     let import = pdf_import(bytes).map_err(JsError::new)?;
+    serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Reads an HTML page for the editor, with the pictures it carries as
+/// `data:` addresses (others keep their alt text). On failure the error is
+/// a short code: `empty` (no text or pictures), `toolarge` or `toocomplex`
+/// (elements nested too deep, or too many).
+#[cfg(feature = "import")]
+pub fn html_import(bytes: &[u8]) -> Result<EditorImport, &'static str> {
+    use tmo_convert::html::{self, HtmlError};
+    let doc = html::to_document(bytes, &Default::default()).map_err(|e| match e {
+        HtmlError::Empty => "empty",
+        HtmlError::TooLarge => "toolarge",
+        HtmlError::TooComplex => "toocomplex",
+    })?;
+    Ok(editor_import(&doc, "html", Vec::new()))
+}
+
+/// [`html_import`] for JavaScript: a JSON [`EditorImport`].
+#[cfg(feature = "import")]
+#[wasm_bindgen(js_name = importHtml)]
+pub fn import_html(bytes: &[u8]) -> Result<String, JsError> {
+    let import = html_import(bytes).map_err(JsError::new)?;
     serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
 }
 

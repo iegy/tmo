@@ -39,7 +39,7 @@ getrandom = { version = "0.2", features = ["js"], optional = true }
 create = ["dep:tmo-convert", "dep:tmo-layout", "dep:tmo-text", "dep:getrandom", "tmo-sign/write"]
 # The import module (Word and PDF to the editor's Markdown), loaded only
 # when someone imports a file, in a worker.
-import = ["dep:base64", "dep:tmo-convert", "tmo-convert/docx", "tmo-convert/pdf"]
+import = ["dep:base64", "dep:tmo-convert", "tmo-convert/docx", "tmo-convert/pdf", "tmo-convert/html"]
 
 [[test]]
 name = "create"

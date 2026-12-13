@@ -303,7 +303,7 @@ $("fontReset").addEventListener("click", () => {
   rebuild();
 });
 
-// ---------------------------------------------------------- Word and PDF
+// --------------------------------------------------- Word, PDF and HTML
 
 const IMPORT_ERRORS = {
   word: {
@@ -317,8 +317,14 @@ const IMPORT_ERRORS = {
     toolarge: "ملف PDF ده أكبر من اللي نقدر نقراه هنا.",
     invalid: "ملف PDF ده ناقص أو تالف، ومقدرناش نقراه.",
   },
+  html: {
+    empty: "الصفحة دي مفيهاش نص ولا صور.",
+    toolarge: "صفحة HTML دي أكبر من اللي نقدر نقراه هنا.",
+    toocomplex: "صفحة HTML دي فيها عناصر كتير أو متداخلة لعمق كبير، ومقدرناش نقراها.",
+    invalid: "مقدرناش نقرا صفحة HTML دي.",
+  },
 };
-const KIND_NAME = { word: "Word", pdf: "PDF" };
+const KIND_NAME = { word: "Word", pdf: "PDF", html: "HTML" };
 
 // Reads the file in a worker that is thrown away afterwards (see
 // import-worker.js).
@@ -343,6 +349,7 @@ function readImport(kind, bytes) {
 function importKind(file) {
   if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") return "pdf";
   if (/\.docx$/i.test(file.name)) return "word";
+  if (/\.(html?|xhtml)$/i.test(file.name) || file.type === "text/html") return "html";
   return null;
 }
 
@@ -352,7 +359,7 @@ async function loadImport(file, kind = importKind(file)) {
     return;
   }
   if (!kind) {
-    toast("الملف ده مش Word ‎(.docx)‎ ولا PDF.");
+    toast("الملف ده مش Word ‎(.docx)‎ ولا PDF ولا صفحة HTML.");
     return;
   }
   const name = KIND_NAME[kind];
@@ -389,19 +396,23 @@ async function loadImport(file, kind = importKind(file)) {
   rebuild();
   saveImages();
   const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
-  let note;
+  let note = "";
   if (doc.source === "tmo") {
     note = " الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.";
   } else {
-    note = doc.source === "pdf"
-      ? " اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف."
-      : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
-    if (doc.missing) note += ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`;
+    if (doc.missing) {
+      note += doc.source === "html"
+        ? ` فيه ${n(doc.missing)} صورة مش جوه الصفحة نفسها (رابطها على النت أو في فولدر جنبها)، فمكانها هيظهر وصفها.`
+        : ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`;
+    }
     if (doc.unreadable.length) {
       note += ` الصفحات دي مقدرناش نقراها: ${doc.unreadable.map(n).join("، ")}.`;
     }
+    note += doc.source === "pdf"
+      ? " اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف."
+      : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
   }
-  toast(`اتنقل محتوى «${file.name}»${pics}.${note}`, doc.source === "pdf" ? 8000 : 5000);
+  toast(`اتنقل محتوى «${file.name}»${pics}.${note}`, doc.source === "tmo" ? 5000 : 8000);
 }
 
 $("wordBtn").addEventListener("click", () => $("wordFile").click());
@@ -411,7 +422,7 @@ $("wordFile").addEventListener("change", (e) => {
   if (file) loadImport(file);
 });
 
-// Dropping a Word, PDF or Markdown file on the editor opens it.
+// Dropping a Word, PDF, HTML or Markdown file on the editor opens it.
 const writeArea = document.querySelector(".write");
 writeArea.addEventListener("dragover", (e) => {
   if (![...e.dataTransfer.types].includes("Files")) return;
@@ -440,7 +451,7 @@ writeArea.addEventListener("drop", async (e) => {
     saveDraft();
     rebuild();
   } else {
-    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو ملف Markdown ‎(.md)‎");
+    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو صفحة HTML، أو ملف Markdown ‎(.md)‎");
   }
 });
 

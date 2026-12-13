@@ -8,6 +8,8 @@
 //! - [`markdown`]: Markdown (CommonMark with GitHub tables and
 //!   strikethrough) to TMO, and TMO content back to Markdown.
 //! - `docx` (feature `docx`, on by default): Word documents to TMO.
+//! - `pdf` (feature `pdf`, on by default): PDF files to TMO, best effort.
+//! - `html` (feature `html`, on by default): HTML pages to TMO.
 
 pub mod markdown {
     use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -320,6 +322,8 @@ pub mod markdown {
 
 #[cfg(feature = "docx")]
 pub mod docx;
+#[cfg(feature = "html")]
+pub mod html;
 mod markdown_out;
 #[cfg(feature = "pdf")]
 pub mod pdf;
