@@ -13,9 +13,11 @@ repository.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["docx"]
+default = ["docx", "pdf"]
 # Word (.docx) import.
 docx = ["dep:zip", "dep:flate2", "dep:roxmltree"]
+# PDF import (best effort).
+pdf = ["dep:pdf-extract", "dep:flate2", "dep:unicode-normalization"]
 
 [dependencies]
 tmo-core.workspace = true
@@ -25,12 +27,21 @@ zip = { version = "4", default-features = false, features = ["deflate-flate2"], 
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 # Read-only XML tree; refuses DTDs, so entity expansion attacks fail.
 roxmltree = { version = "0.21", optional = true }
+# Reads PDF files and their fonts (pure Rust).
+pdf-extract = { version = "0.12", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 
 [dev-dependencies]
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde_json = "1"
+# Makes PDFs that carry their .tmo, for the PDF import tests.
+tmo-pdf.workspace = true
 
 [[test]]
 name = "docx"
 required-features = ["docx"]
+
+[[test]]
+name = "pdf"
+required-features = ["pdf"]

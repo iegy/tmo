@@ -227,7 +227,7 @@ a.mark { text-decoration: none; }
 .welcome {
   max-width: 460px; margin: 10vh auto 0; padding: 0 24px; text-align: center;
 }
-.sheet { width: 96px; height: 120px; }
+svg.sheet { width: 96px; height: 120px; }
 .sheet .paper { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 .sheet .fold { fill: var(--side); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .sheet .lines { stroke: var(--ink-faint); stroke-width: 4; stroke-linecap: round; }

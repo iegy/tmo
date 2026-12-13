@@ -6,7 +6,7 @@
 // (crates/tmo-wasm, feature `create`). Nothing leaves the browser; the
 // draft is kept in this browser's local storage.
 
-import init, { TmoBuilder, TmoDocument, encryptTmo, importWord } from "./pkg-create/tmo_wasm.js";
+import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -303,30 +303,76 @@ $("fontReset").addEventListener("click", () => {
   rebuild();
 });
 
-// ----------------------------------------------------------------- Word
+// ---------------------------------------------------------- Word and PDF
 
-const WORD_ERRORS = {
-  legacy: "ده ملف ‎.doc‎ قديم أو ملف Word عليه كلمة سر. افتحه في Word واحفظه بصيغة ‎.docx‎ من غير كلمة سر، وبعدين جرّب تاني.",
-  notzip: "الملف ده مش ملف Word بصيغة ‎.docx‎.",
-  invalid: "ملف Word ده ناقص أو تالف، ومقدرناش نقراه.",
+const IMPORT_ERRORS = {
+  word: {
+    legacy: "ده ملف ‎.doc‎ قديم أو ملف Word عليه كلمة سر. افتحه في Word واحفظه بصيغة ‎.docx‎ من غير كلمة سر، وبعدين جرّب تاني.",
+    notzip: "الملف ده مش ملف Word بصيغة ‎.docx‎.",
+    invalid: "ملف Word ده ناقص أو تالف، ومقدرناش نقراه.",
+  },
+  pdf: {
+    encrypted: "ملف PDF ده محتاج كلمة سر علشان يتفتح. افتحه في برنامج PDF واحفظ نسخة من غير كلمة سر، وبعدين جرّب تاني.",
+    empty: "ملف PDF ده مفيهوش نص نقدر نقراه ولا صور. لو كان صفحات متصوّرة (سكانر)، محتاج برنامج تعرّف على النص (OCR) الأول.",
+    toolarge: "ملف PDF ده أكبر من اللي نقدر نقراه هنا.",
+    invalid: "ملف PDF ده ناقص أو تالف، ومقدرناش نقراه.",
+  },
 };
+const KIND_NAME = { word: "Word", pdf: "PDF" };
 
-async function loadWord(file) {
+// Reads the file in a worker that is thrown away afterwards (see
+// import-worker.js).
+function readImport(kind, bytes) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("import-worker.js", { type: "module" });
+    const done = () => worker.terminate();
+    worker.onmessage = ({ data }) => {
+      done();
+      if (data.ok) resolve(JSON.parse(data.json));
+      else reject(new Error(data.error));
+    };
+    worker.onerror = (e) => {
+      done();
+      e.preventDefault();
+      reject(new Error(e.message || "worker"));
+    };
+    worker.postMessage({ kind, bytes }, [bytes.buffer]);
+  });
+}
+
+function importKind(file) {
+  if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") return "pdf";
+  if (/\.docx$/i.test(file.name)) return "word";
+  return null;
+}
+
+async function loadImport(file, kind = importKind(file)) {
   if (!state.builder) {
     toast("استنى لحد ما المحرك يحمّل، وبعدين جرّب تاني");
     return;
   }
+  if (!kind) {
+    toast("الملف ده مش Word ‎(.docx)‎ ولا PDF.");
+    return;
+  }
+  const name = KIND_NAME[kind];
   const data = new Uint8Array(await file.arrayBuffer());
+  const reading = setTimeout(() => toast(`بنقرا ملف ${name}…`, 60000), 400);
   let doc;
   try {
-    doc = JSON.parse(importWord(data));
+    doc = await readImport(kind, data);
   } catch (e) {
-    toast(WORD_ERRORS[e.message] || `تعذّر فتح ملف Word: ${e.message || e}`, 6000);
+    toast(IMPORT_ERRORS[kind][e.message] || `تعذّر فتح ملف ${name}: ${e.message || e}`, 7000);
     return;
+  } finally {
+    clearTimeout(reading);
   }
   const current = $("src").value.trim();
   if (current && current !== STARTER.trim()
-      && !confirm("النص اللي في المحرر هيتبدّل بمحتوى ملف Word. نكمّل؟")) return;
+      && !confirm(`النص اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`)) {
+    hideToast();
+    return;
+  }
   state.images.clear();
   for (const img of doc.images) {
     const data = Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0));
@@ -336,27 +382,36 @@ async function loadWord(file) {
   $("src").value = doc.markdown;
   // The title field stays empty when the first heading already says it.
   $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
-  if (doc.author) $("author").value = doc.author;
+  $("author").value = doc.author;
   $("dir").value = doc.dir;
   $("src").scrollTop = 0;
   saveDraft();
   rebuild();
   saveImages();
   const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
-  const lost = doc.missing
-    ? ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`
-    : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
-  toast(`اتنقل محتوى «${file.name}»${pics}.${lost}`, 5000);
+  let note;
+  if (doc.source === "tmo") {
+    note = " الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.";
+  } else {
+    note = doc.source === "pdf"
+      ? " اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف."
+      : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
+    if (doc.missing) note += ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`;
+    if (doc.unreadable.length) {
+      note += ` الصفحات دي مقدرناش نقراها: ${doc.unreadable.map(n).join("، ")}.`;
+    }
+  }
+  toast(`اتنقل محتوى «${file.name}»${pics}.${note}`, doc.source === "pdf" ? 8000 : 5000);
 }
 
 $("wordBtn").addEventListener("click", () => $("wordFile").click());
 $("wordFile").addEventListener("change", (e) => {
   const file = e.target.files[0];
   e.target.value = "";
-  if (file) loadWord(file);
+  if (file) loadImport(file);
 });
 
-// Dropping a Word or Markdown file on the editor opens it.
+// Dropping a Word, PDF or Markdown file on the editor opens it.
 const writeArea = document.querySelector(".write");
 writeArea.addEventListener("dragover", (e) => {
   if (![...e.dataTransfer.types].includes("Files")) return;
@@ -374,8 +429,8 @@ writeArea.addEventListener("drop", async (e) => {
   const pictures = [...e.dataTransfer.files].filter(isPicture);
   if (pictures.length) {
     addPictures(pictures);
-  } else if (/\.docx$/i.test(file.name)) {
-    loadWord(file);
+  } else if (importKind(file)) {
+    loadImport(file);
   } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
     const text = await file.text();
     const current = $("src").value.trim();
@@ -385,7 +440,7 @@ writeArea.addEventListener("drop", async (e) => {
     saveDraft();
     rebuild();
   } else {
-    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو ملف Markdown ‎(.md)‎");
+    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو ملف Markdown ‎(.md)‎");
   }
 });
 
@@ -595,7 +650,12 @@ function toast(text, ms = 2600) {
   toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
+function hideToast() {
+  clearTimeout(toast.timer);
+  $("toast").hidden = true;
+}
+
 // Exposed for automated tests.
-window.tmoCreate = { state, rebuild, loadWord, addPictures };
+window.tmoCreate = { state, rebuild, loadImport, addPictures };
 
 start();

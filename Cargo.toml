@@ -12,7 +12,7 @@ license = "Apache-2.0"
 authors = ["Mohammed Hussein <https://iegy.net>"]
 homepage = "https://iegy.net"
 repository = "https://github.com/iegy/Mega"
-rust-version = "1.75"
+rust-version = "1.85"
 
 [workspace.dependencies]
 tmo-core = { path = "crates/tmo-core", default-features = false }

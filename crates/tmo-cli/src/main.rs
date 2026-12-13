@@ -25,11 +25,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build a .tmo document from Markdown or Word (.docx): typeset into
-    /// fixed pages with the given fonts embedded (or, with --reflow, content
-    /// only).
+    /// Build a .tmo document from Markdown, Word (.docx) or PDF: typeset
+    /// into fixed pages with the given fonts embedded (or, with --reflow,
+    /// content only). A PDF exported from TMO gives back its original file.
     Build {
-        /// Input file: Markdown (.md) or Word (.docx).
+        /// Input file: Markdown (.md), Word (.docx) or PDF (.pdf).
         input: PathBuf,
         /// Output .tmo file.
         #[arg(short, long)]
@@ -53,6 +53,10 @@ enum Command {
         /// Store content only, without fixed pages.
         #[arg(long)]
         reflow: bool,
+        /// For a PDF that carries its original .tmo file, rebuild from the
+        /// pages anyway.
+        #[arg(long)]
+        rebuild: bool,
     },
     /// Render the fixed pages of a .tmo file to HTML (all pages) or SVG (one page).
     Render {
@@ -173,7 +177,8 @@ fn main() -> ExitCode {
             lang,
             title,
             reflow,
-        } => build(input, out, fonts, paper, dir, lang, title, reflow),
+            rebuild,
+        } => build(input, out, fonts, paper, dir, lang, title, reflow, rebuild),
         Command::Render { file, out, page } => render(file, out, page),
         Command::Convert {
             file,
@@ -440,6 +445,7 @@ fn build(
     lang: Option<String>,
     title: Option<String>,
     reflow: bool,
+    rebuild: bool,
 ) -> Res {
     let source = std::fs::read(&input)?;
     let dir = match dir.as_str() {
@@ -458,12 +464,58 @@ fn build(
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("docx"))
         || tmo_convert::docx::sniff(&source);
+    let is_pdf = input
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        || tmo_convert::pdf::sniff(&source);
+    if is_pdf && !rebuild {
+        if let Some(original) = tmo_convert::pdf::embedded_tmo(&source) {
+            // Checked like any .tmo file before it is written out.
+            let file = TmoFile::parse(original.clone())?;
+            file.verify_all()?;
+            if !tmo_sign::is_encrypted(&file) {
+                Document::from_file(&file)?.validate()?;
+            }
+            std::fs::write(&out, &original)?;
+            println!(
+                "wrote {} ({} bytes): the original .tmo file this PDF was exported from, as is \
+                 (--rebuild rebuilds it from the pages instead)",
+                out.display(),
+                original.len()
+            );
+            return Ok(());
+        }
+    }
     let mut doc = if is_word {
         tmo_convert::docx::to_document(&source, &opts)?
+    } else if is_pdf {
+        // The PDF reader may panic on damaged pages; those are caught and
+        // reported below, so their messages are not printed.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let imported = tmo_convert::pdf::import(&source, &opts);
+        std::panic::set_hook(hook);
+        let imported = imported?;
+        if !imported.unreadable_pages.is_empty() {
+            let pages: Vec<String> = imported
+                .unreadable_pages
+                .iter()
+                .map(u32::to_string)
+                .collect();
+            eprintln!(
+                "note: the text of page(s) {} could not be read and was left out",
+                pages.join(", ")
+            );
+        }
+        eprintln!(
+            "note: a PDF does not say which text is a heading, a list or a table; \
+             this was rebuilt from the pages, so check the result"
+        );
+        imported.document
     } else {
         let markdown = String::from_utf8(source).map_err(|_| {
             format!(
-                "{} is not UTF-8 text (Markdown) or a .docx file",
+                "{} is not UTF-8 text (Markdown), a .docx or a PDF file",
                 input.display()
             )
         })?;

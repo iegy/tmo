@@ -321,6 +321,8 @@ pub mod markdown {
 #[cfg(feature = "docx")]
 pub mod docx;
 mod markdown_out;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 
 use tmo_core::model::{Block, Content, Direction, Manifest, Metadata};
 

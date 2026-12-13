@@ -21,7 +21,7 @@ tmo-core.workspace = true
 tmo-render.workspace = true
 tmo-pdf.workspace = true
 tmo-sign.workspace = true
-tmo-convert = { workspace = true, optional = true }
+tmo-convert = { workspace = true, optional = true, default-features = false }
 tmo-layout = { workspace = true, optional = true }
 tmo-text = { workspace = true, optional = true }
 wasm-bindgen = "0.2.117"
@@ -36,8 +36,19 @@ getrandom = { version = "0.2", features = ["js"], optional = true }
 [features]
 # The create page's module: typesetting and encryption. The viewer's module
 # leaves them out, which keeps it about three times smaller.
-create = ["dep:base64", "dep:tmo-convert", "dep:tmo-layout", "dep:tmo-text", "dep:getrandom", "tmo-sign/write"]
+create = ["dep:tmo-convert", "dep:tmo-layout", "dep:tmo-text", "dep:getrandom", "tmo-sign/write"]
+# The import module (Word and PDF to the editor's Markdown), loaded only
+# when someone imports a file, in a worker.
+import = ["dep:base64", "dep:tmo-convert", "tmo-convert/docx", "tmo-convert/pdf"]
 
 [[test]]
 name = "create"
 required-features = ["create"]
+
+[[test]]
+name = "import"
+required-features = ["import"]
+
+[dev-dependencies]
+# Tests make signed and encrypted files.
+tmo-sign = { workspace = true, features = ["write"] }

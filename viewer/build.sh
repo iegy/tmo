@@ -17,6 +17,9 @@ bindgen viewer/pkg
 # The create page's module adds typesetting and encryption.
 cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features create
 bindgen viewer/pkg-create
+# Importing Word and PDF files is a module of its own, loaded only when used.
+cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features import
+bindgen viewer/pkg-import
 cp fonts/NotoNaskhArabic-Regular.ttf viewer/
 cp examples/report-ar.tmo examples/report-ar-signed.tmo examples/report-ar-locked.tmo viewer/
 echo "Built viewer/pkg. Serve it with: python3 -m http.server -d viewer"

@@ -407,7 +407,7 @@ impl<'f> Paragraph<'f> {
         let mut runs: Vec<GlyphRun> = Vec::new();
         let mut prev_cluster = None;
         for g in &line.glyphs {
-            let new_run = runs.last().map_or(true, |r| r.font != g.font);
+            let new_run = runs.last().is_none_or(|r| r.font != g.font);
             if new_run {
                 runs.push(GlyphRun {
                     font: g.font,

@@ -348,44 +348,44 @@ impl TmoBuilder {
     }
 }
 
-/// What the create page's editor needs from a Word document.
-#[cfg(feature = "create")]
+/// What the create page's editor needs from an imported document.
+#[cfg(feature = "import")]
 #[derive(Serialize)]
-pub struct WordImport {
+pub struct EditorImport {
     pub markdown: String,
     pub title: String,
     pub author: String,
     /// `rtl` or `ltr`.
     pub dir: &'static str,
     /// The pictures the Markdown refers to by name.
-    pub images: Vec<WordImage>,
+    pub images: Vec<EditorImage>,
     /// Pictures in formats documents cannot hold (only their alt text
     /// remains).
     pub missing: usize,
+    /// Where the content came from: `word`, `pdf` (rebuilt from the
+    /// pages), or `tmo` (the original file a PDF exported from TMO carries).
+    pub source: &'static str,
+    /// PDF pages whose text could not be read.
+    pub unreadable: Vec<u32>,
 }
 
-/// A picture from a Word document.
-#[cfg(feature = "create")]
+/// A picture from an imported document.
+#[cfg(feature = "import")]
 #[derive(Serialize)]
-pub struct WordImage {
+pub struct EditorImage {
     pub name: String,
     /// The file, base64.
     pub data: String,
-    /// Width in tu as set in Word, or 0.
+    /// Preferred width in tu, or 0.
     pub width: i32,
 }
 
-/// Reads a Word (.docx) file for the editor. On failure the error is a
-/// short code: `legacy` (an old .doc or a password-protected file),
-/// `notzip` or `invalid`.
-#[cfg(feature = "create")]
-pub fn word_import(bytes: &[u8]) -> Result<WordImport, &'static str> {
-    use tmo_convert::docx::{self, DocxError};
-    let doc = docx::to_document(bytes, &Default::default()).map_err(|e| match e {
-        DocxError::Legacy => "legacy",
-        DocxError::NotZip(_) => "notzip",
-        _ => "invalid",
-    })?;
+#[cfg(feature = "import")]
+fn editor_import(
+    doc: &tmo_core::Document,
+    source: &'static str,
+    unreadable: Vec<u32>,
+) -> EditorImport {
     use base64::Engine;
     let mut missing = 0;
     doc.content.for_each_block(|b| {
@@ -393,17 +393,17 @@ pub fn word_import(bytes: &[u8]) -> Result<WordImport, &'static str> {
             missing += 1;
         }
     });
-    let (markdown, files) = tmo_convert::markdown::from_document(&doc);
+    let (markdown, files) = tmo_convert::markdown::from_document(doc);
     let images = files
         .into_iter()
-        .map(|(name, img)| WordImage {
+        .map(|(name, img)| EditorImage {
             name,
             data: base64::engine::general_purpose::STANDARD.encode(&img.data),
             width: img.width.unwrap_or(0),
         })
         .collect();
     let meta = doc.meta.clone().unwrap_or_default();
-    Ok(WordImport {
+    EditorImport {
         markdown,
         title: meta.title.unwrap_or_default(),
         author: meta.authors.join("، "),
@@ -413,14 +413,73 @@ pub fn word_import(bytes: &[u8]) -> Result<WordImport, &'static str> {
         },
         images,
         missing,
-    })
+        source,
+        unreadable,
+    }
 }
 
-/// [`word_import`] for JavaScript: a JSON [`WordImport`].
-#[cfg(feature = "create")]
+/// Reads a Word (.docx) file for the editor. On failure the error is a
+/// short code: `legacy` (an old .doc or a password-protected file),
+/// `notzip` or `invalid`.
+#[cfg(feature = "import")]
+pub fn word_import(bytes: &[u8]) -> Result<EditorImport, &'static str> {
+    use tmo_convert::docx::{self, DocxError};
+    let doc = docx::to_document(bytes, &Default::default()).map_err(|e| match e {
+        DocxError::Legacy => "legacy",
+        DocxError::NotZip(_) => "notzip",
+        _ => "invalid",
+    })?;
+    Ok(editor_import(&doc, "word", Vec::new()))
+}
+
+/// [`word_import`] for JavaScript: a JSON [`EditorImport`].
+#[cfg(feature = "import")]
 #[wasm_bindgen(js_name = importWord)]
 pub fn import_word(bytes: &[u8]) -> Result<String, JsError> {
     let import = word_import(bytes).map_err(JsError::new)?;
+    serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Reads a PDF for the editor: the original `.tmo` a PDF exported from TMO
+/// carries (unless it is encrypted), else the content rebuilt from the
+/// pages. On failure the error is a short code: `encrypted` (needs a
+/// password), `empty` (no text or pictures, such as a blank scan),
+/// `toolarge` or `invalid`.
+///
+/// Damaged files can make the PDF reader panic, which aborts a WebAssembly
+/// instance: call this from a worker that can be thrown away.
+#[cfg(feature = "import")]
+pub fn pdf_import(bytes: &[u8]) -> Result<EditorImport, &'static str> {
+    use tmo_convert::pdf::{self, PdfError};
+    if let Some(original) = pdf::embedded_tmo(bytes) {
+        let doc = TmoFile::parse(original).ok().and_then(|file| {
+            if tmo_sign::is_encrypted(&file) || file.verify_all().is_err() {
+                return None;
+            }
+            tmo_core::Document::from_file(&file).ok()
+        });
+        if let Some(doc) = doc {
+            return Ok(editor_import(&doc, "tmo", Vec::new()));
+        }
+    }
+    let imported = pdf::import(bytes, &Default::default()).map_err(|e| match e {
+        PdfError::Encrypted => "encrypted",
+        PdfError::Empty => "empty",
+        PdfError::TooLarge => "toolarge",
+        PdfError::Damaged(_) => "invalid",
+    })?;
+    Ok(editor_import(
+        &imported.document,
+        "pdf",
+        imported.unreadable_pages,
+    ))
+}
+
+/// [`pdf_import`] for JavaScript: a JSON [`EditorImport`].
+#[cfg(feature = "import")]
+#[wasm_bindgen(js_name = importPdf)]
+pub fn import_pdf(bytes: &[u8]) -> Result<String, JsError> {
+    let import = pdf_import(bytes).map_err(JsError::new)?;
     serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
 }
 

@@ -28,3 +28,4 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm
       - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features create
+      - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features import
