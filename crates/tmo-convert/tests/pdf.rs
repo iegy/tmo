@@ -26,7 +26,7 @@ fn libreoffice_report_keeps_its_structure() {
     let title = doc.meta.as_ref().and_then(|m| m.title.as_deref());
     assert_eq!(title, Some("تقرير مشروع TMO"));
     // Headings by size; paragraphs joined across lines and pages.
-    assert!(md.starts_with("# تقرير مشروع TMO\n\nصيغة TMO هي بديل مفتوح المصدر لملفات PDF، صممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
+    assert!(md.starts_with("# تقرير مشروع TMO\n\nصيغة TMO هي بديل مفتوح المصدر لملفات PDF، صُممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
     assert!(md.contains("\n## لماذا صيغة جديدة؟\n"));
     // Bullets and numbers become lists.
     assert!(md.contains("\n- لا يوجد أي كود قابل للتنفيذ داخل الملف.\n"));

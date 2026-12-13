@@ -145,7 +145,10 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images, V
     let mut pictures: Vec<Vec<Picture>> = Vec::new();
     let mut unreadable = Vec::new();
     for (&n, &id) in &pages {
-        collector.begin(n);
+        let actual =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| actual_texts(&doc, id)))
+                .unwrap_or_default();
+        collector.begin(n, actual);
         // A broken page should not cost the rest of the document. (Where
         // panics abort, as in WebAssembly, the caller isolates the call.)
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -249,10 +252,16 @@ fn name<'a>(doc: &'a PdfDoc, d: &'a Dictionary, key: &[u8]) -> Option<&'a [u8]> 
 /// A PDF text string: UTF-16 with a byte order mark, UTF-8 with one, or
 /// PDFDocEncoding (read as Latin-1, which it matches for letters).
 fn text_string(doc: &PdfDoc, obj: &Object) -> Option<String> {
+    let text = raw_text_string(doc, obj)?.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// A PDF text string as it is, spaces and all.
+fn raw_text_string(doc: &PdfDoc, obj: &Object) -> Option<String> {
     let Object::String(bytes, _) = deref(doc, obj)? else {
         return None;
     };
-    let text = if let Some(rest) = bytes.strip_prefix(b"\xFE\xFF") {
+    Some(if let Some(rest) = bytes.strip_prefix(b"\xFE\xFF") {
         let units: Vec<u16> = rest
             .chunks_exact(2)
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
@@ -262,9 +271,7 @@ fn text_string(doc: &PdfDoc, obj: &Object) -> Option<String> {
         String::from_utf8_lossy(rest).into_owned()
     } else {
         bytes.iter().map(|&b| char::from(b)).collect()
-    };
-    let text = text.trim().to_string();
-    (!text.is_empty()).then_some(text)
+    })
 }
 
 fn walk_name_tree(doc: &PdfDoc, node: &Dictionary, depth: u32, f: &mut dyn FnMut(&Dictionary)) {
@@ -367,11 +374,31 @@ struct Collector {
     pages: Vec<PageGlyphs>,
     page: PageGlyphs,
     total: usize,
+    /// The page's runs of text with an /ActualText, by text-showing call.
+    actual: Vec<ActualText>,
+    /// Text-showing calls seen on the page so far.
+    calls: usize,
+    /// The run the last glyph was in, and the glyph that stands for it
+    /// (none when its text is empty), with the widest advance in it.
+    in_actual: Option<(usize, Option<usize>, f64)>,
 }
 
 impl Collector {
-    fn begin(&mut self, _n: u32) {
+    fn begin(&mut self, _n: u32, actual: Vec<ActualText>) {
         self.page = PageGlyphs::default();
+        self.actual = actual;
+        self.calls = 0;
+        self.in_actual = None;
+    }
+
+    /// The /ActualText run that the current text-showing call is in.
+    fn actual_run(&self) -> Option<usize> {
+        let call = self.calls.checked_sub(1)?;
+        let i = self.actual.partition_point(|a| a.end <= call);
+        self.actual
+            .get(i)
+            .is_some_and(|a| a.start <= call)
+            .then_some(i)
     }
 
     fn finish(&mut self, ok: bool) {
@@ -423,16 +450,43 @@ impl pe::OutputDev for Collector {
         {
             return Ok(());
         }
-        let text = logical_unit(clean(text));
+        let x = trm.m31 - self.page.origin.0;
+        let y = self.page.origin.1 - trm.m32;
+        let adv = (width * sx).max(0.0);
+        // Glyphs in a run with an /ActualText stand together for that text
+        // (the producer's word for what they show: a letter and its marks,
+        // which the font's own map gets wrong or leaves out).
+        let run = self.actual_run();
+        if let (Some(run), Some((current, glyph, widest))) = (run, self.in_actual) {
+            if run == current {
+                if let Some(g) = glyph.and_then(|i| self.page.glyphs.get_mut(i)) {
+                    let x1 = (g.x + g.adv).max(x + adv);
+                    g.x = g.x.min(x);
+                    g.adv = x1 - g.x;
+                    if adv > widest {
+                        g.y = y;
+                        g.size = sy;
+                        self.in_actual = Some((current, glyph, adv));
+                    }
+                }
+                return Ok(());
+            }
+        }
+        let text = match run {
+            Some(run) => logical_unit(clean(&self.actual[run].text)),
+            None => logical_unit(clean(text)),
+        };
         if text.is_empty() {
+            self.in_actual = run.map(|r| (r, None, adv));
             return Ok(());
         }
         self.total += 1;
+        self.in_actual = run.map(|r| (r, Some(self.page.glyphs.len()), adv));
         self.page.glyphs.push(Glyph {
             seq: self.total,
-            x: trm.m31 - self.page.origin.0,
-            y: self.page.origin.1 - trm.m32,
-            adv: (width * sx).max(0.0),
+            x,
+            y,
+            adv,
             size: sy,
             text,
         });
@@ -440,6 +494,8 @@ impl pe::OutputDev for Collector {
     }
 
     fn begin_word(&mut self) -> std::result::Result<(), pe::OutputError> {
+        // Called once for each string a page shows (see `actual_texts`).
+        self.calls += 1;
         Ok(())
     }
 
@@ -596,13 +652,13 @@ fn mirror(text: &str) -> String {
 /// Puts units drawn left to right back in reading order, for a line whose
 /// base direction is `rtl`. Each unit's own text is already logical (a
 /// ligature such as لا maps to its letters in order).
-fn reading_order(units: Vec<String>, rtl: bool) -> String {
+fn reading_order(units: Vec<String>, rtl: bool, mirrored: bool) -> String {
     let classes: Vec<Class> = units.iter().map(|u| class(u)).collect();
     let n = units.len();
     let mut order: Vec<usize> = (0..n).collect();
     // `flip[i]`: unit i is read right to left, so its brackets were drawn
     // mirrored.
-    let mut flip = vec![rtl; n];
+    let mut flip = vec![rtl && mirrored; n];
     if rtl {
         order.reverse();
         // Runs of left-to-right text (letters, digits, and the punctuation
@@ -618,6 +674,9 @@ fn reading_order(units: Vec<String>, rtl: bool) -> String {
         // Runs of right-to-left text are reversed; numbers inside them stay
         // left to right.
         reverse_runs(&mut order, &classes, &mut flip, &|c| c == Class::R, true);
+        if !mirrored {
+            flip.fill(false);
+        }
     }
     order
         .iter()
@@ -731,7 +790,45 @@ const SEG_GAP: f64 = 1.2;
 /// Gap (in ems) that stands for a missing space.
 const SPACE_GAP: f64 = 0.18;
 
-fn lines(page: &PageGlyphs, doc_rtl: bool) -> Vec<Line> {
+/// Whether the PDF gives brackets and quotes in right-to-left text as the
+/// shapes drawn (a « drawn where the text has », as text read through glyph
+/// names comes out) rather than as the characters typed. Where a line of
+/// Arabic starts on the left with a closing quote or bracket, the text is
+/// as typed; where it starts with an opening one, as drawn. With no
+/// evidence either way, as drawn: what most producers give.
+fn brackets_mirrored(pages: &[PageGlyphs]) -> bool {
+    let (mut typed, mut drawn) = (0usize, 0usize);
+    for page in pages {
+        for (_, group) in baseline_groups(page) {
+            let (mut r, mut l) = (0usize, 0usize);
+            for c in group.iter().flat_map(|g| g.text.chars()) {
+                if is_rtl_letter(c) {
+                    r += 1;
+                } else if c.is_alphabetic() {
+                    l += 1;
+                }
+            }
+            if r <= l {
+                continue;
+            }
+            let mut group = group;
+            group.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let first = group
+                .iter()
+                .flat_map(|g| g.text.chars())
+                .find(|c| "«»()[]".contains(*c));
+            match first {
+                Some('»' | ')' | ']') => typed += 1,
+                Some(_) => drawn += 1,
+                None => {}
+            }
+        }
+    }
+    drawn >= typed
+}
+
+/// A page's glyphs grouped by baseline, top to bottom.
+fn baseline_groups(page: &PageGlyphs) -> Vec<(f64, Vec<&Glyph>)> {
     let mut glyphs: Vec<&Glyph> = page.glyphs.iter().collect();
     glyphs.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
 
@@ -754,10 +851,13 @@ fn lines(page: &PageGlyphs, doc_rtl: bool) -> Vec<Line> {
             None => groups.push((g.y, g.size, vec![g])),
         }
     }
+    groups.into_iter().map(|(y, _, g)| (y, g)).collect()
+}
 
+fn lines(page: &PageGlyphs, doc_rtl: bool, mirrored: bool) -> Vec<Line> {
     let mut out = Vec::new();
-    for (y, _, group) in groups {
-        if let Some(line) = line(y, group, doc_rtl) {
+    for (y, group) in baseline_groups(page) {
+        if let Some(line) = line(y, group, doc_rtl, mirrored) {
             out.push(line);
         }
     }
@@ -765,7 +865,7 @@ fn lines(page: &PageGlyphs, doc_rtl: bool) -> Vec<Line> {
     out
 }
 
-fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool) -> Option<Line> {
+fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool, mirrored: bool) -> Option<Line> {
     struct Unit {
         seq: usize,
         x0: f64,
@@ -912,7 +1012,7 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool) -> Option<Line> {
     let mut segs: Vec<Seg> = segs
         .into_iter()
         .filter_map(|(x0, x1, units)| {
-            let text = reading_order(units, rtl);
+            let text = reading_order(units, rtl, mirrored);
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             (!text.is_empty()).then_some(Seg { x0, x1, text })
         })
@@ -934,6 +1034,146 @@ fn line(y: f64, glyphs: Vec<&Glyph>, doc_rtl: bool) -> Option<Line> {
         segs,
         column: None,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Actual text
+
+/// A run of a page's text-showing calls (each string a `Tj` or `TJ`
+/// shows, counted as the text extractor meets them) marked with an
+/// /ActualText: the text they stand for.
+#[derive(Debug)]
+struct ActualText {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+/// The /ActualText runs of a page, in order. The page is walked the way the
+/// text extractor walks it (form XObjects included, in place), so call
+/// numbers match the `begin_word` calls it makes. Nested runs take the
+/// outer text.
+fn actual_texts(doc: &PdfDoc, page: ObjectId) -> Vec<ActualText> {
+    let Ok(content) = doc.get_page_content(page) else {
+        return Vec::new();
+    };
+    let mut resources: Vec<&Dictionary> = Vec::new();
+    if let Ok((own, inherited)) = doc.get_page_resources(page) {
+        resources.extend(own);
+        resources.extend(
+            inherited
+                .iter()
+                .filter_map(|id| doc.get_dictionary(*id).ok()),
+        );
+    }
+    let mut scan = ActualScan::default();
+    let mut budget = MAX_OPS;
+    if scan_actual(doc, &content, &resources, 0, &mut budget, &mut scan) {
+        scan.runs
+    } else {
+        Vec::new()
+    }
+}
+
+#[derive(Default)]
+struct ActualScan {
+    calls: usize,
+    /// Marked content open now: the run's start and text, for the
+    /// outermost one with an /ActualText.
+    open: Vec<Option<(usize, String)>>,
+    runs: Vec<ActualText>,
+}
+
+/// Walks a content stream; false if it could not be read the way the text
+/// extractor reads it, so call numbers might not match.
+fn scan_actual(
+    doc: &PdfDoc,
+    content: &[u8],
+    resources: &[&Dictionary],
+    depth: u32,
+    budget: &mut usize,
+    scan: &mut ActualScan,
+) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let Ok(content) = pe::content::Content::decode(content) else {
+        return false;
+    };
+    for op in content.operations {
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        match op.operator.as_str() {
+            "Tj" => scan.calls += 1,
+            "TJ" => {
+                if let Some(Object::Array(items)) = op.operands.first() {
+                    scan.calls += items
+                        .iter()
+                        .filter(|o| matches!(o, Object::String(..)))
+                        .count();
+                }
+            }
+            "BMC" => scan.open.push(None),
+            "BDC" => {
+                let props = match op.operands.get(1) {
+                    Some(Object::Name(n)) => resources.iter().find_map(|r| {
+                        r.get(b"Properties")
+                            .ok()
+                            .and_then(|o| dict(doc, o))
+                            .and_then(|p| p.get(n).ok())
+                            .and_then(|o| dict(doc, o))
+                    }),
+                    Some(o) => dict(doc, o),
+                    None => None,
+                };
+                let text = props
+                    .and_then(|p| p.get(b"ActualText").ok())
+                    .and_then(|o| raw_text_string(doc, o));
+                let inside = scan.open.iter().any(Option::is_some);
+                scan.open
+                    .push(text.filter(|_| !inside).map(|t| (scan.calls, t)));
+            }
+            "EMC" => {
+                if let Some(Some((start, text))) = scan.open.pop() {
+                    if scan.calls > start {
+                        scan.runs.push(ActualText {
+                            start,
+                            end: scan.calls,
+                            text,
+                        });
+                    }
+                }
+            }
+            "Do" => {
+                let Some(Object::Name(key)) = op.operands.first() else {
+                    continue;
+                };
+                let Some((_, s)) = xobject(doc, resources, key) else {
+                    return false;
+                };
+                let bytes = if s.filters().is_ok() {
+                    s.decompressed_content()
+                        .unwrap_or_else(|_| s.content.clone())
+                } else {
+                    s.content.clone()
+                };
+                // The extractor reads every XObject as content, pictures
+                // too; a picture's bytes rarely decode, and then it stops.
+                let own = s.dict.get(b"Resources").ok().and_then(|o| dict(doc, o));
+                let inner: Vec<&Dictionary> = match own {
+                    Some(d) => vec![d],
+                    None => resources.to_vec(),
+                };
+                if !scan_actual(doc, &bytes, &inner, depth + 1, budget, scan) {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -1503,8 +1743,10 @@ fn rows(pages: &[PageGlyphs], pictures: &[Vec<Picture>], store: &mut PictureStor
         }
     }
     let doc_rtl = r > l;
+    let mirrored = brackets_mirrored(pages);
 
-    let mut page_lines: Vec<Vec<Line>> = pages.iter().map(|p| lines(p, doc_rtl)).collect();
+    let mut page_lines: Vec<Vec<Line>> =
+        pages.iter().map(|p| lines(p, doc_rtl, mirrored)).collect();
     drop_running_text(&mut page_lines, pages);
 
     // Pictures repeated in the margins of several pages are decoration.
@@ -2270,8 +2512,76 @@ fn start_of(seg: &Seg, line: &Line, page_width: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// A one-page PDF with the given page content and a Helvetica /F1.
+    fn tiny_pdf(content: &str) -> Vec<u8> {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] \
+             /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+                .to_string(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len() + 1
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+             /Encoding /WinAnsiEncoding >>"
+                .to_string(),
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for o in offsets {
+            out.extend(format!("{o:010} 00000 n \n").bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .bytes(),
+        );
+        out
+    }
+
+    #[test]
+    fn actual_text_stands_for_its_glyphs_and_typed_quotes_stay() {
+        // Drawn left to right, each glyph with the text it stands for, as
+        // LibreOffice writes Arabic: the quotes as typed, and a dal whose
+        // shadda is a glyph of its own that the font maps to nothing (so
+        // its code reads as a Latin "G").
+        let glyph = |x: f64, y: f64, actual: &str, shown: &str| {
+            let hex: String = std::iter::once(0xFEFFu16)
+                .chain(actual.encode_utf16())
+                .map(|u| format!("{u:04X}"))
+                .collect();
+            format!(
+                "/Span <</ActualText <{hex}>>> BDC BT /F1 12 Tf 1 0 0 1 {x} {y} Tm ({shown}) Tj ET EMC\n"
+            )
+        };
+        let mut content = String::new();
+        content += &glyph(100.0, 200.0, "»", "a");
+        content += &glyph(108.0, 200.0, "ج", "b");
+        content += &glyph(116.0, 200.0, "ب", "c");
+        content += "/Span <</ActualText <FEFF062F0651>>> BDC \
+             BT /F1 12 Tf 1 0 0 1 125 202 Tm (G) Tj ET \
+             BT /F1 12 Tf 1 0 0 1 124 200 Tm (d) Tj ET EMC\n";
+        content += &glyph(132.0, 200.0, "«", "e");
+        let content = to_content(&tiny_pdf(&content)).unwrap();
+        let Block::Paragraph { content: spans, .. } = &content.blocks[0] else {
+            panic!("{:?}", content.blocks);
+        };
+        let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(text, "«دّبج»");
+    }
+
     fn order(units: &[&str], rtl: bool) -> String {
-        reading_order(units.iter().map(|s| s.to_string()).collect(), rtl)
+        reading_order(units.iter().map(|s| s.to_string()).collect(), rtl, true)
     }
 
     #[test]
