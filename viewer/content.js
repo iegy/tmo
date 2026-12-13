@@ -216,6 +216,19 @@ export function renderBlocks(parent, blocks, options = {}) {
       div.className = "footnote";
       if (n.id) div.dataset.block = n.id;
       renderBlocks(div, n.blocks, options);
+      // Back to the text that refers to the note.
+      const back = document.createElement("a");
+      back.href = "#";
+      back.className = "note-back";
+      back.textContent = "↩";
+      back.setAttribute("aria-label", "رجوع إلى النص");
+      back.addEventListener("click", (e) => {
+        e.preventDefault();
+        const root = back.closest("[data-tmo-root]") || document;
+        const ref = [...root.querySelectorAll("a.note-ref")].find((r) => r.dataset.target === n.id);
+        if (ref) ref.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      div.append(back);
       section.append(div);
     }
     parent.append(section);
