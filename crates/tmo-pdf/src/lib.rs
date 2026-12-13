@@ -275,6 +275,10 @@ impl Tree {
                 let q = self.add("BlockQuote", Some(parent), w);
                 self.blocks(blocks, q, w);
             }
+            Block::Footnote { blocks, .. } => {
+                let n = self.add("Note", Some(parent), w);
+                self.blocks(blocks, n, w);
+            }
             Block::Image { id, alt, .. } => {
                 let f = self.add("Figure", Some(parent), w);
                 self.elems[f].alt = Some(alt.clone());

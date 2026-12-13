@@ -10,7 +10,8 @@
 //! The result looks the same on every conforming reader, like a PDF, while
 //! keeping the real text and structure of the document.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tmo_core::model::{
     Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout,
@@ -135,12 +136,40 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
         page_no: std::cell::Cell::new(None),
         headings: Vec::new(),
         heading_pages: HashMap::new(),
+        footnotes: doc
+            .content
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Footnote { id, blocks, .. } => Some((id.clone(), blocks.as_slice())),
+                _ => None,
+            })
+            .collect(),
+        placed: RefCell::new(HashSet::new()),
+        note_markers: HashMap::new(),
     };
     let mut engine = engine;
     doc.content.for_each_block(|b| {
         if let Block::Heading { id, level, .. } = b {
             let text = b.own_text().unwrap_or_default();
             engine.headings.push((id.clone(), *level, text));
+        }
+    });
+    doc.content.for_each_block(|b| {
+        let spans: &[Span] = match b {
+            Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
+            Block::Image { caption, .. } => caption,
+            _ => &[],
+        };
+        for span in spans {
+            for m in &span.marks {
+                if let Mark::Note { note } = m {
+                    engine
+                        .note_markers
+                        .entry(note.clone())
+                        .or_insert_with(|| span.text.clone());
+                }
+            }
         }
     });
     let mut has_toc = false;
@@ -369,6 +398,8 @@ struct Flow {
     paginate: bool,
     column: i32,
     y: i32,
+    /// Footnotes to draw at the foot of a slot: `(slot, items, height)`.
+    notes: Vec<(usize, Vec<Item>, i32)>,
 }
 
 impl Flow {
@@ -381,6 +412,7 @@ impl Flow {
             paginate: true,
             column: 0,
             y: 0,
+            notes: Vec::new(),
         };
         f.new_page();
         f
@@ -402,6 +434,7 @@ impl Flow {
             paginate: false,
             column: 0,
             y: 0,
+            notes: Vec::new(),
         }
     }
 
@@ -593,6 +626,8 @@ struct Rich {
     spans: Vec<(std::ops::Range<usize>, SpanStyle)>,
     /// Byte ranges that are not drawn with the default look.
     looks: Vec<(std::ops::Range<usize>, Look)>,
+    /// Footnote references: the byte range and the footnote's id.
+    notes: Vec<(std::ops::Range<usize>, String)>,
 }
 
 impl Rich {
@@ -652,6 +687,12 @@ struct Engine<'a> {
     headings: Vec<(String, u8, String)>,
     /// The page number each heading was on in the last pass.
     heading_pages: HashMap<String, u32>,
+    /// The blocks of each footnote.
+    footnotes: HashMap<String, &'a [Block]>,
+    /// Footnotes already placed in this pass.
+    placed: RefCell<HashSet<String>>,
+    /// The text of each footnote's first reference.
+    note_markers: HashMap<String, String>,
 }
 
 impl Engine<'_> {
@@ -745,6 +786,8 @@ impl Engine<'_> {
             })
         };
         let (before, after) = match block {
+            // Drawn at the foot of the page that refers to it.
+            Block::Footnote { .. } => return Ok(None),
             Block::Heading { level, .. } => {
                 let size = heading_size(*level);
                 (size * 3 / 4, size / 3)
@@ -837,7 +880,7 @@ impl Engine<'_> {
                 ..
             } => self.image(flow, id, *image, alt, *width, caption, inner, ctx)?,
             Block::Toc { levels, .. } => self.toc(flow, *levels, inner, ctx)?,
-            Block::PageBreak { .. } => None,
+            Block::PageBreak { .. } | Block::Footnote { .. } => None,
         };
 
         if let Some(fill) = shade {
@@ -903,6 +946,7 @@ impl Engine<'_> {
             };
             let (mut code, mut sup, mut sub, mut link) = (false, false, false, false);
             let mut text = span.text.as_str();
+            let mut note = None;
             let number;
             for m in &span.marks {
                 match m {
@@ -923,6 +967,18 @@ impl Engine<'_> {
                     Mark::Size { size } => style.size = *size,
                     Mark::Font { font } => {
                         style.font = self.font_index(font).or(style.font);
+                    }
+                    Mark::Note { note: to } => {
+                        // A raised number that leads to the note.
+                        sup = true;
+                        note = Some(to.clone());
+                        if look.link.is_none() {
+                            look.link = self
+                                .footnotes
+                                .get(to)
+                                .and_then(|b| b.first())
+                                .map(|b| format!("#{}", b.id()));
+                        }
                     }
                 }
             }
@@ -948,6 +1004,9 @@ impl Engine<'_> {
             out.text.push_str(text);
             if range.is_empty() {
                 continue;
+            }
+            if let Some(n) = note {
+                out.notes.push((range.clone(), n));
             }
             if style != SpanStyle::default() {
                 match out.spans.last_mut() {
@@ -1014,7 +1073,30 @@ impl Engine<'_> {
         for (n, mut line) in lines.into_iter().enumerate() {
             let natural = line.height();
             let height = (i64::from(natural) * i64::from(set.line_height) / 100) as i32;
-            flow.ensure(height + if n == 0 { set.keep } else { 0 });
+            // Footnotes first referred to on this line go to the foot of
+            // the column it lands in.
+            let notes = match block {
+                Some(_) if flow.paginate => self.measure_notes(rich, &line.range, flow)?,
+                _ => Vec::new(),
+            };
+            let notes_h: i32 = notes.iter().map(|n| n.2).sum();
+            let rule = if notes.is_empty() {
+                0
+            } else {
+                self.note_rule()
+            };
+            flow.ensure(height + if n == 0 { set.keep } else { 0 } + notes_h + rule);
+            if !notes.is_empty() {
+                let slot = flow.slot();
+                if !flow.notes.iter().any(|n| n.0 == slot) {
+                    flow.slots[slot].bottom -= rule;
+                }
+                flow.slots[slot].bottom -= notes_h;
+                for (id, items, h) in notes {
+                    self.placed.borrow_mut().insert(id);
+                    flow.notes.push((slot, items, h));
+                }
+            }
             let baseline = flow.y + line.ascent + (height - natural) / 2;
             let indent = set.indent_start + if n == 0 { set.first_line } else { 0 };
             let (left, right) = if rtl {
@@ -1230,6 +1312,105 @@ impl Engine<'_> {
             flow.y += base / 4;
         }
         Ok(first)
+    }
+
+    /// The footnotes first referred to in `range` of `rich`, laid out at
+    /// the width of a column: `(id, items, height)`.
+    fn measure_notes(
+        &self,
+        rich: &Rich,
+        range: &std::ops::Range<usize>,
+        flow: &Flow,
+    ) -> Result<Vec<(String, Vec<Item>, i32)>> {
+        let mut out: Vec<(String, Vec<Item>, i32)> = Vec::new();
+        for (r, id) in &rich.notes {
+            if r.start < range.start || r.start >= range.end {
+                continue;
+            }
+            if self.placed.borrow().contains(id) || out.iter().any(|n| &n.0 == id) {
+                continue;
+            }
+            let Some(blocks) = self.footnotes.get(id) else {
+                continue;
+            };
+            let marker = &rich.text[r.clone()];
+            let (items, h) = self.lay_note(blocks, marker, flow.body_area())?;
+            out.push((id.clone(), items, h));
+        }
+        Ok(out)
+    }
+
+    /// Lays out a footnote's blocks in small type, from y = 0, with its
+    /// `marker` (the reference's text) in front.
+    fn lay_note(&self, blocks: &[Block], marker: &str, area: Area) -> Result<(Vec<Item>, i32)> {
+        let mut f = Flow::unbounded();
+        self.note_blocks(&mut f, blocks, marker, area)?;
+        let h = f.y.max(1);
+        Ok((f.pages.remove(0).items, h))
+    }
+
+    fn note_blocks(
+        &self,
+        flow: &mut Flow,
+        blocks: &[Block],
+        marker: &str,
+        area: Area,
+    ) -> Result<()> {
+        let size = self.opts.base_size * 17 / 20;
+        let ctx = Ctx {
+            tight: true,
+            size: Some(size),
+            ..Ctx::default()
+        };
+        let rtl = self.rtl_doc;
+        let indent = size * 3 / 2;
+        let inner = area.inset(indent, 0, rtl);
+        if let Some((slot, baseline)) = self.blocks(flow, blocks, inner, ctx)? {
+            let (runs, line) = self.decoration(marker.trim(), size, rtl)?;
+            let x = if rtl {
+                area.x + area.width - line.width
+            } else {
+                area.x
+            };
+            for run in runs {
+                flow.push_to(slot, glyph_item(run, &self.opts.text_color, x, baseline));
+            }
+        }
+        Ok(())
+    }
+
+    /// Room for the short rule above a column's footnotes.
+    fn note_rule(&self) -> i32 {
+        self.opts.base_size * 3 / 4
+    }
+
+    /// Draws each slot's footnotes under a short rule at its foot.
+    fn place_notes(&self, flow: &mut Flow) {
+        let notes = std::mem::take(&mut flow.notes);
+        let mut y_of: HashMap<usize, i32> = HashMap::new();
+        let width = flow.body_area().width;
+        for (slot, items, h) in notes {
+            let y = *y_of.entry(slot).or_insert_with(|| {
+                let top = flow.slots[slot].bottom;
+                let w = width / 3;
+                let x = if self.rtl_doc { width - w } else { 0 };
+                flow.push_to(
+                    slot,
+                    Item::Rect(RectItem {
+                        x,
+                        y: top + self.note_rule() / 3,
+                        w,
+                        h: 50,
+                        fill: self.opts.muted_color.clone(),
+                    }),
+                );
+                top + self.note_rule()
+            });
+            for item in items {
+                flow.push_to(slot, translate(item, 0, y));
+            }
+            y_of.insert(slot, y + h);
+        }
     }
 
     fn slot_top(&self, flow: &Flow, slot: usize) -> i32 {
@@ -1671,10 +1852,43 @@ impl Engine<'_> {
             None => base,
         };
         let mut flow = Flow::paged(setup);
+        self.placed.borrow_mut().clear();
         for block in &doc.content.blocks {
             let area = flow.body_area();
             self.block(&mut flow, block, area, Ctx::default())?;
         }
+        // Footnotes no line led to (referred to only from a table, say, or
+        // not at all) close the document.
+        let rest: Vec<&Block> = doc
+            .content
+            .blocks
+            .iter()
+            .filter(
+                |b| matches!(b, Block::Footnote { id, .. } if !self.placed.borrow().contains(id)),
+            )
+            .collect();
+        if !rest.is_empty() {
+            let area = flow.body_area();
+            flow.ensure(self.note_rule() * 2);
+            let w = area.width / 3;
+            let x = if self.rtl_doc { area.width - w } else { 0 };
+            flow.space(self.note_rule());
+            flow.push(Item::Rect(RectItem {
+                x,
+                y: flow.y,
+                w,
+                h: 50,
+                fill: self.opts.muted_color.clone(),
+            }));
+            flow.y += self.note_rule() * 2 / 3;
+            for b in rest {
+                if let Block::Footnote { id, blocks, .. } = b {
+                    let marker = self.note_markers.get(id).map_or("", String::as_str);
+                    self.note_blocks(&mut flow, blocks, marker, area)?;
+                }
+            }
+        }
+        self.place_notes(&mut flow);
         let Flow {
             mut pages,
             page_setup,

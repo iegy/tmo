@@ -7,8 +7,8 @@
 //! or an outline level), paragraphs, bold, italic, underline, strikethrough,
 //! superscript, subscript, monospace runs as code, links, bulleted and
 //! numbered lists with nesting, tables (merged cells become empty cells),
-//! quotes, page breaks, text boxes, footnotes and endnotes (numbered and
-//! gathered at the end), the title, authors, subject, keywords and dates.
+//! quotes, page breaks, text boxes, footnotes (shown at the foot of their
+//! page) and endnotes (numbered and gathered at the end), the title, authors, subject, keywords and dates.
 //! Images become placeholders with their alt text, like Markdown images.
 //! Deleted tracked changes are left out and inserted ones are kept. The
 //! direction and language come from the document.
@@ -889,7 +889,8 @@ struct Conv<'a, 'i> {
     rels: HashMap<String, Rel>,
     notes_src: HashMap<String, Node<'a, 'i>>,
     endnotes_src: HashMap<String, Node<'a, 'i>>,
-    notes: Vec<(u32, Vec<Block>)>,
+    /// Notes by number: whether it is a footnote, and its blocks.
+    notes: Vec<(u32, bool, Vec<Block>)>,
     next_id: u32,
     depth: u32,
     pieces: Vec<Piece>,
@@ -1003,7 +1004,18 @@ fn read(bytes: &[u8], with_images: bool) -> Result<(Content, Defaults, Images)> 
         std::mem::swap(&mut conv.rels, rels);
     }
     // Notes may reference further notes; their numbers are already final.
-    for (n, mut note) in std::mem::take(&mut conv.notes) {
+    // Footnotes become footnote blocks, shown at the foot of their page;
+    // endnotes are gathered at the end.
+    for (n, foot, note) in std::mem::take(&mut conv.notes) {
+        if foot {
+            blocks.push(Block::Footnote {
+                id: format!("fn{n}"),
+                blocks: note,
+                style: Default::default(),
+            });
+            continue;
+        }
+        let mut note = note;
         let marker = Span::with(n.to_string(), Mark::Simple(SimpleMark::Sup));
         match note.first_mut() {
             Some(Block::Paragraph { content, .. }) => {
@@ -1619,7 +1631,7 @@ impl<'a, 'i> Conv<'a, 'i> {
         };
         let number = self.notes.len() as u32 + 1;
         // Reserve the number before converting: notes can hold notes.
-        self.notes.push((number, Vec::new()));
+        self.notes.push((number, foot, Vec::new()));
         let saved = std::mem::take(&mut self.pieces);
         let marks = std::mem::take(&mut self.marks);
         let fields = std::mem::take(&mut self.fields);
@@ -1627,14 +1639,22 @@ impl<'a, 'i> Conv<'a, 'i> {
         self.pieces = saved;
         self.marks = marks;
         self.fields = fields;
-        if let Some(slot) = self.notes.iter_mut().find(|(n, _)| *n == number) {
-            slot.1 = blocks;
+        if let Some(slot) = self.notes.iter_mut().find(|(n, ..)| *n == number) {
+            slot.2 = blocks;
         }
         let sup = RunFmt {
             vert: Some(SimpleMark::Sup),
             ..*fmt
         };
+        if foot {
+            self.marks.push(Mark::Note {
+                note: format!("fn{number}"),
+            });
+        }
         self.push_text(&number.to_string(), &sup);
+        if foot {
+            self.marks.pop();
+        }
     }
 
     fn table(&mut self, tbl: Node<'a, 'i>) -> Block {

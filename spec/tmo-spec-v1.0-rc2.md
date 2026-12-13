@@ -240,7 +240,17 @@ Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
 (with `ordered` and `items`, each item a list of blocks), `table` (with
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
-optional `lang`), `quote` (with `blocks`), `page_break`, and `toc`.
+optional `lang`), `quote` (with `blocks`), `page_break`, `toc`, and
+`footnote` (with `blocks`).
+
+A `footnote` block holds the text of a footnote. It is not shown where it
+stands: spans with a `note` mark refer to it, and readers show it at the
+foot of the page (or column) of its first reference; reflowing readers
+show it at the end, or on demand. Footnotes MUST stand at the top level
+of `blocks` (not inside another block, nor in a page header or footer),
+and their blocks MUST NOT include a `toc` or a `page_break`. A layout
+engine SHOULD draw a footnote that no line of the body refers to (one
+referred to only from a table, say) after the body.
 
 A `toc` block is a **table of contents** that the layout engine fills in:
 it lists the headings of the document whose `level` is at most the
@@ -258,7 +268,10 @@ Marks: `bold`, `italic`, `underline`, `strike`, `code`, `sup`, `sub`,
 `page`, `pages`, and the marks with a value: `{ "link": "https://..." }`,
 `{ "color": "#C62828" }`, `{ "highlight": "#FFF59D" }` (a shade behind the
 text), `{ "size": 1600 }` (font size in tu, > 0) and `{ "font": "Amiri" }`
-(a font family name, not empty). Colors here and everywhere in `CONT` have
+(a font family name, not empty), and `{ "note": "n1" }`: a footnote
+reference, which MUST name a `footnote` block. The span's text (usually a
+number) is what is shown, raised like `sup`; writers number the notes.
+Colors here and everywhere in `CONT` have
 the form given in §4.3. A span marked `page` or `pages` in a page header or
 footer (§4.2.4) shows the number of the page it is drawn on, or the number
 of pages, in place of its text; elsewhere its text is shown as is.
@@ -768,3 +781,4 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - Annotations: the `anno` chunk, reserved until now, is defined (§4.8).
 - Internal links (`#` and a block id), the `toc` block (§4.2) and `link`
   items (§4.3).
+- Footnotes: the `footnote` block and the `note` mark (§4.2).

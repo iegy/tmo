@@ -433,10 +433,11 @@ fn breaks_images_text_boxes_notes_and_tracked_changes() {
             Block::Paragraph { .. } => "p",
             Block::PageBreak { .. } => "break",
             Block::Image { .. } => "image",
+            Block::Footnote { .. } => "note",
             _ => "other",
         })
         .collect();
-    assert_eq!(kinds, ["p", "break", "p", "image", "p", "p", "p"]);
+    assert_eq!(kinds, ["p", "break", "p", "image", "p", "p", "note"]);
     assert_eq!(c.blocks[0].own_text().unwrap(), "سطر\nسطر ثان");
     let Block::Image { alt, .. } = &c.blocks[3] else {
         panic!()
@@ -450,11 +451,15 @@ fn breaks_images_text_boxes_notes_and_tracked_changes() {
     let note_ref = spans(&c.blocks[5]);
     assert_eq!(c.blocks[5].own_text().unwrap(), "نص1 مضاف");
     assert_eq!(marks_of(&note_ref[1]), [SimpleMark::Sup]);
-    assert_eq!(
-        c.blocks[6].own_text().unwrap(),
-        "1 المصدر",
-        "notes gathered at the end"
-    );
+    assert!(note_ref[1]
+        .marks
+        .contains(&Mark::Note { note: "fn1".into() }));
+    let Block::Footnote { id, blocks, .. } = &c.blocks[6] else {
+        panic!()
+    };
+    assert_eq!(id, "fn1");
+    assert_eq!(blocks[0].own_text().unwrap(), "المصدر");
+    c.validate().unwrap();
 }
 
 #[test]

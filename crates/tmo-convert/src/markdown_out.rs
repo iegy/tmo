@@ -111,8 +111,36 @@ fn block(b: &Block, names: Names) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Block::Toc { .. } => "[TOC]".to_string(),
+        Block::Footnote {
+            id, blocks: inner, ..
+        } => {
+            let body = blocks(inner, names);
+            let mut out = format!("[^{}]:", note_label(id));
+            for (n, l) in body.lines().enumerate() {
+                if n == 0 {
+                    out.push(' ');
+                } else {
+                    out.push_str(if l.is_empty() { "\n" } else { "\n    " });
+                }
+                out.push_str(l);
+            }
+            out
+        }
         Block::PageBreak { .. } => String::new(),
     }
+}
+
+/// A footnote id as a Markdown label: no spaces or brackets.
+fn note_label(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_whitespace() || matches!(c, '[' | ']' | '^') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn paragraph(content: &[Span]) -> String {
@@ -237,7 +265,7 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
                 .iter()
                 .flatten()
                 .for_each(|c| collect_inline(&c.blocks, out)),
-            Block::Toc { .. } | Block::PageBreak { .. } => {}
+            Block::Toc { .. } | Block::PageBreak { .. } | Block::Footnote { .. } => {}
         }
     }
 }
@@ -291,7 +319,18 @@ fn inline(spans: &[Span]) -> String {
 /// share delimiters: `**a *b***` rather than `**a****b**`.
 fn render(spans: &[Span], level: usize) -> String {
     let Some(&layer) = LAYERS.get(level) else {
-        return spans.iter().map(|s| escape(&s.text)).collect();
+        return spans
+            .iter()
+            .map(|s| {
+                match s.marks.iter().find_map(|m| match m {
+                    Mark::Note { note } => Some(note),
+                    _ => None,
+                }) {
+                    Some(note) => format!("[^{}]", note_label(note)),
+                    None => escape(&s.text),
+                }
+            })
+            .collect();
     };
     let mut out = String::new();
     let mut i = 0;

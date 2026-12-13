@@ -44,6 +44,19 @@ function spans(parent, list) {
             jump(el, el.dataset.target);
           });
         }
+      } else if (mark && typeof mark.note === "string" && mark.note) {
+        // A footnote reference: a raised number that leads to the note.
+        const a = document.createElement("a");
+        a.href = "#";
+        a.className = "note-ref";
+        a.dataset.target = mark.note;
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          jump(a, a.dataset.target);
+        });
+        el = document.createElement("sup");
+        a.append(node);
+        node = a;
       } else if (mark && typeof mark.color === "string" && COLOR.test(mark.color)) {
         el = document.createElement("span");
         el.style.color = mark.color;
@@ -74,10 +87,14 @@ function spans(parent, list) {
 export function renderBlocks(parent, blocks, options = {}) {
   const base = options.headingBase || 1;
   // Tables of contents list every heading of the document.
-  if (!options.all) options = { ...options, all: blocks };
+  const top = !options.all;
+  if (top) options = { ...options, all: blocks };
   for (const b of blocks || []) {
     let el;
     switch (b.type) {
+      // Footnotes are gathered at the end.
+      case "footnote":
+        continue;
       case "heading":
         el = document.createElement(`h${Math.min(6, Math.max(1, (b.level || 1) + base - 1))}`);
         spans(el, b.content);
@@ -188,6 +205,20 @@ export function renderBlocks(parent, blocks, options = {}) {
     // and quotes follow the document's.
     if (!el.dir && /^(H\d|P)$/.test(el.tagName)) el.dir = "auto";
     parent.append(el);
+  }
+  const notes = top ? (blocks || []).filter((b) => b && b.type === "footnote") : [];
+  if (notes.length) {
+    const section = document.createElement("section");
+    section.className = "footnotes";
+    section.setAttribute("aria-label", "الحواشي");
+    for (const n of notes) {
+      const div = document.createElement("div");
+      div.className = "footnote";
+      if (n.id) div.dataset.block = n.id;
+      renderBlocks(div, n.blocks, options);
+      section.append(div);
+    }
+    parent.append(section);
   }
 }
 

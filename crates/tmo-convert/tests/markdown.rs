@@ -176,3 +176,40 @@ fn images_are_loaded_once_and_round_trip() {
     assert_eq!(again.content, doc.content);
     assert_eq!(again.images, doc.images);
 }
+
+#[test]
+fn footnotes_become_footnote_blocks_and_come_back() {
+    let md = "نص[^a] وآخر[^b] ومفقود[^x].\n\n[^b]: الثانية.\n\n[^a]: الأولى\n    بسطرين.\n";
+    let c = to_content(md);
+    c.validate().unwrap();
+    let Block::Paragraph { content, .. } = &c.blocks[0] else {
+        panic!("{:?}", c.blocks[0]);
+    };
+    let refs: Vec<(&str, Option<&str>)> = content
+        .iter()
+        .map(|s| {
+            let note = s.marks.iter().find_map(|m| match m {
+                Mark::Note { note } => Some(note.as_str()),
+                _ => None,
+            });
+            (s.text.as_str(), note)
+        })
+        .collect();
+    assert!(refs.contains(&("1", Some("fn1"))));
+    assert!(refs.contains(&("2", Some("fn2"))));
+    assert!(refs.iter().any(|(t, n)| t.contains("[^x]") && n.is_none()));
+    // In the order they are referred to, at the top level.
+    let ids: Vec<&str> = c
+        .blocks
+        .iter()
+        .filter(|b| matches!(b, Block::Footnote { .. }))
+        .map(Block::id)
+        .collect();
+    assert_eq!(ids, ["fn1", "fn2"]);
+
+    let back = tmo_convert::markdown::from_content(&c);
+    assert!(back.contains("[^fn1]"), "{back}");
+    assert!(back.contains("[^fn1]: الأولى"), "{back}");
+    let again = to_content(&back);
+    assert_eq!(again.plain_text(), c.plain_text());
+}

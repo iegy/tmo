@@ -27,7 +27,8 @@ pub mod markdown {
 
     /// The content, and the source of each image block: `(block id, url)`.
     fn parse(markdown: &str) -> (Content, Vec<(String, String)>) {
-        let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+        let options =
+            Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_FOOTNOTES;
         let mut b = Builder::default();
         b.stack.push(Frame::Blocks(Vec::new()));
         for event in Parser::new_ext(markdown, options) {
@@ -38,6 +39,30 @@ pub mod markdown {
             Some(Frame::Blocks(blocks)) => Content { page: None, blocks },
             _ => Content::default(),
         };
+        // Footnotes go at the top level, in the order they were referred to;
+        // references to a note that was never written stay as they were.
+        b.footnotes.sort_by_key(|(n, _)| *n);
+        let defined: std::collections::HashSet<String> = b
+            .footnotes
+            .iter()
+            .map(|(_, f)| f.id().to_string())
+            .collect();
+        let labels = std::mem::take(&mut b.notes);
+        crate::for_each_span(&mut content.blocks, &mut |span| {
+            let missing = span.marks.iter().find_map(|m| match m {
+                Mark::Note { note } if !defined.contains(note) => Some(note.clone()),
+                _ => None,
+            });
+            if let Some(id) = missing {
+                span.marks.retain(|m| !matches!(m, Mark::Note { .. }));
+                if let Some((label, _)) = labels.iter().find(|(_, (_, i))| *i == id) {
+                    span.text = format!("[^{label}]");
+                }
+            }
+        });
+        content
+            .blocks
+            .extend(b.footnotes.into_iter().map(|(_, f)| f));
         crate::resolve_links(&mut content);
         (content, b.image_srcs)
     }
@@ -54,6 +79,8 @@ pub mod markdown {
             rows: Vec<Vec<Vec<Block>>>,
         },
         Row(Vec<Vec<Block>>),
+        /// A footnote definition, with its label.
+        Note(String),
     }
 
     /// What the inline buffer becomes when it is flushed.
@@ -73,12 +100,26 @@ pub mod markdown {
         image_src: String,
         image_srcs: Vec<(String, String)>,
         next_id: u32,
+        /// Footnote labels: their number (in order of first reference) and
+        /// block id.
+        notes: std::collections::HashMap<String, (u32, String)>,
+        /// Finished footnotes and their numbers.
+        footnotes: Vec<(u32, Block)>,
     }
 
     impl Builder {
         fn id(&mut self) -> String {
             self.next_id += 1;
             format!("b{}", self.next_id)
+        }
+
+        /// The number and block id of a footnote label.
+        fn note(&mut self, label: &str) -> (u32, String) {
+            let n = self.notes.len() as u32 + 1;
+            self.notes
+                .entry(label.to_string())
+                .or_insert_with(|| (n, format!("fn{n}")))
+                .clone()
         }
 
         fn push_block(&mut self, block: Block) {
@@ -154,12 +195,30 @@ pub mod markdown {
                 Event::Code(t) => self.text(&t, Some(Mark::Simple(SimpleMark::Code))),
                 Event::SoftBreak => self.text(" ", None),
                 Event::HardBreak => self.text("\n", None),
+                Event::FootnoteReference(label) => {
+                    let (n, note) = self.note(&label);
+                    let marks = std::mem::take(&mut self.marks);
+                    self.marks = marks.clone();
+                    self.marks.push(Mark::Note { note });
+                    // Its own span, even next to another reference.
+                    self.spans.push(Span {
+                        text: n.to_string(),
+                        marks: self.marks.clone(),
+                    });
+                    self.marks = marks;
+                }
                 _ => {}
             }
         }
 
         fn start(&mut self, tag: Tag) {
             match tag {
+                Tag::FootnoteDefinition(label) => {
+                    self.flush_inline();
+                    self.note(&label);
+                    self.stack.push(Frame::Note(label.to_string()));
+                    self.stack.push(Frame::Blocks(Vec::new()));
+                }
                 Tag::Paragraph => {
                     self.flush_inline();
                     self.pending = Some(Pending::Paragraph);
@@ -260,6 +319,24 @@ pub mod markdown {
                             text,
                             lang,
                         });
+                    }
+                }
+                TagEnd::FootnoteDefinition => {
+                    self.flush_inline();
+                    if let Some(Frame::Blocks(blocks)) = self.stack.pop() {
+                        if let Some(Frame::Note(label)) = self.stack.pop() {
+                            let (n, id) = self.note(&label);
+                            if !self.footnotes.iter().any(|(_, f)| f.id() == id) {
+                                self.footnotes.push((
+                                    n,
+                                    Block::Footnote {
+                                        id,
+                                        blocks,
+                                        style: Default::default(),
+                                    },
+                                ));
+                            }
+                        }
                     }
                 }
                 TagEnd::BlockQuote(_) => {
@@ -556,7 +633,7 @@ pub(crate) fn resolve_links(content: &mut Content) {
                 Block::Heading { content, .. } | Block::Paragraph { content, .. } => fix(content),
                 Block::Image { caption, .. } => fix(caption),
                 Block::List { items, .. } => items.iter_mut().for_each(|i| walk(i, fix)),
-                Block::Quote { blocks, .. } => walk(blocks, fix),
+                Block::Quote { blocks, .. } | Block::Footnote { blocks, .. } => walk(blocks, fix),
                 Block::Table { rows, .. } => rows
                     .iter_mut()
                     .flatten()
@@ -573,6 +650,27 @@ pub(crate) fn resolve_links(content: &mut Content) {
     if let Some(p) = &mut content.page {
         walk(&mut p.header, &fix);
         walk(&mut p.footer, &fix);
+    }
+}
+
+/// Calls `f` for every span of `blocks`, nested blocks included.
+pub(crate) fn for_each_span(blocks: &mut [Block], f: &mut dyn FnMut(&mut tmo_core::model::Span)) {
+    for b in blocks {
+        match b {
+            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
+                content.iter_mut().for_each(&mut *f)
+            }
+            Block::Image { caption, .. } => caption.iter_mut().for_each(&mut *f),
+            Block::List { items, .. } => items.iter_mut().for_each(|i| for_each_span(i, f)),
+            Block::Quote { blocks, .. } | Block::Footnote { blocks, .. } => {
+                for_each_span(blocks, f)
+            }
+            Block::Table { rows, .. } => rows
+                .iter_mut()
+                .flatten()
+                .for_each(|c| for_each_span(&mut c.blocks, f)),
+            _ => {}
+        }
     }
 }
 

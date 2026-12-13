@@ -151,6 +151,15 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
+    /// A footnote. It is not shown where it stands: `note` marks refer to
+    /// it, and readers show it at the foot of the page of the first
+    /// reference, or on demand.
+    Footnote {
+        id: String,
+        blocks: Vec<Block>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
+    },
     /// A table of contents: readers list the document's headings here,
     /// each linked to its heading, with page numbers on fixed pages.
     Toc {
@@ -429,6 +438,11 @@ pub enum Mark {
     Font {
         font: String,
     },
+    /// A footnote reference: the span (usually a number) refers to the
+    /// `footnote` block with this id.
+    Note {
+        note: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,6 +471,7 @@ impl Block {
             | Block::Image { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
+            | Block::Footnote { id, .. }
             | Block::Toc { id, .. }
             | Block::PageBreak { id, .. } => id,
         }
@@ -509,7 +524,7 @@ impl Block {
                 out.push_str(text);
                 out.push('\n');
             }
-            Block::Quote { blocks, .. } => {
+            Block::Quote { blocks, .. } | Block::Footnote { blocks, .. } => {
                 for b in blocks {
                     b.write_text(out);
                 }
@@ -527,7 +542,9 @@ impl Block {
                 .flatten()
                 .flat_map(|c| &c.blocks)
                 .for_each(|b| b.visit(f)),
-            Block::Quote { blocks, .. } => blocks.iter().for_each(|b| b.visit(f)),
+            Block::Quote { blocks, .. } | Block::Footnote { blocks, .. } => {
+                blocks.iter().for_each(|b| b.visit(f))
+            }
             _ => {}
         }
     }
@@ -599,6 +616,37 @@ impl Content {
                 problem = p.check().err().map(|e| format!("page: {e}"));
             }
         }
+        // Footnotes stand at the top level, and hold plain blocks.
+        let footnotes: std::collections::HashSet<&str> = self
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Footnote { .. }))
+            .map(Block::id)
+            .collect();
+        if problem.is_none() {
+            let mut nested = 0;
+            self.for_each_block(|b| {
+                if matches!(b, Block::Footnote { .. }) {
+                    nested += 1;
+                }
+            });
+            if nested != footnotes.len() {
+                problem = Some("a footnote is inside another block or a page header".into());
+            }
+            for b in &self.blocks {
+                if let Block::Footnote { id, blocks, .. } = b {
+                    for inner in blocks {
+                        inner.visit(&mut |x| {
+                            if matches!(x, Block::Toc { .. } | Block::PageBreak { .. }) {
+                                problem.get_or_insert(format!(
+                                    "footnote `{id}` holds a table of contents or a page break"
+                                ));
+                            }
+                        });
+                    }
+                }
+            }
+        }
         if problem.is_none() {
             self.for_each_block(|b| {
                 let spans: &[Span] = match b {
@@ -607,6 +655,13 @@ impl Content {
                     _ => &[],
                 };
                 for m in spans.iter().flat_map(|s| &s.marks) {
+                    if let Mark::Note { note } = m {
+                        if !footnotes.contains(note.as_str()) {
+                            problem.get_or_insert(format!(
+                                "a footnote reference goes to `{note}`, which is not a footnote"
+                            ));
+                        }
+                    }
                     if let Mark::Link { link } = m {
                         if link.trim().is_empty() {
                             problem.get_or_insert("a link has no target".to_string());
@@ -650,6 +705,9 @@ fn check_spans(spans: &[Span]) -> std::result::Result<(), String> {
             Mark::Size { size } => check_positive(Some(*size), "size")?,
             Mark::Font { font } if font.trim().is_empty() => {
                 return Err("font must not be empty".into())
+            }
+            Mark::Note { note } if note.trim().is_empty() => {
+                return Err("a footnote reference has no target".into())
             }
             _ => {}
         }
@@ -713,6 +771,7 @@ impl Block {
             | Block::Image { style, .. }
             | Block::Code { style, .. }
             | Block::Quote { style, .. }
+            | Block::Footnote { style, .. }
             | Block::Toc { style, .. } => Some(style),
             Block::PageBreak { .. } => None,
         }

@@ -962,3 +962,60 @@ fn a_table_of_contents_lists_headings_with_their_pages_and_links() {
         .iter()
         .any(|(n, g)| *n == 0 && g.block.is_none()));
 }
+
+#[test]
+fn footnotes_sit_at_the_foot_of_the_page_that_refers_to_them() {
+    let note_ref = |n: &str, id: &str| Span {
+        text: n.into(),
+        marks: vec![Mark::Note { note: id.into() }],
+    };
+    let mut blocks = vec![Block::Paragraph {
+        style: Default::default(),
+        id: "p1".into(),
+        content: vec![Span::plain("Text"), note_ref("1", "n1"), Span::plain(".")],
+    }];
+    // Enough text to fill the first page, then a second reference.
+    for i in 0..60 {
+        blocks.push(para(&format!("f{i}"), "filler line of text"));
+    }
+    blocks.push(Block::Paragraph {
+        style: Default::default(),
+        id: "p2".into(),
+        content: vec![Span::plain("More"), note_ref("2", "n2")],
+    });
+    for (id, inner, text) in [("n1", "n1p", "First note."), ("n2", "n2p", "Second note.")] {
+        blocks.push(Block::Footnote {
+            id: id.into(),
+            blocks: vec![para(inner, text)],
+            style: Default::default(),
+        });
+    }
+    let fixed = typeset(&doc(Direction::Ltr, blocks), &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let items = glyph_items(&fixed);
+    let at = |id: &str| {
+        items
+            .iter()
+            .find(|(_, g)| g.block.as_deref() == Some(id))
+            .map(|(n, g)| (*n, g.y))
+            .unwrap()
+    };
+    let (p1, n1, p2, n2) = (at("p1"), at("n1p"), at("p2"), at("n2p"));
+    assert_eq!(n1.0, p1.0, "note 1 on the page of its reference");
+    assert_eq!(n2.0, p2.0, "note 2 on the page of its reference");
+    assert!(p2.0 > p1.0);
+    // Below all the body text of its page.
+    let last_body = items
+        .iter()
+        .filter(|(n, g)| *n == n1.0 && g.block.as_deref().is_some_and(|b| b.starts_with('f')))
+        .map(|(_, g)| g.y)
+        .max()
+        .unwrap();
+    assert!(n1.1 > last_body);
+    // The reference links to the note.
+    let pages = &fixed.layout.as_ref().unwrap().pages;
+    assert!(pages[p1.0]
+        .items
+        .iter()
+        .any(|i| matches!(i, Item::Link(l) if l.href == "#n1p")));
+}

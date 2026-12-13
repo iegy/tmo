@@ -504,6 +504,27 @@
     "description": "A link item whose internal target does not exist."
   },
   {
+    "file": "valid/footnote.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A footnote and its reference, drawn at the foot of the page."
+  },
+  {
+    "file": "invalid/note-to-missing-footnote.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A footnote reference to a block that is not a footnote."
+  },
+  {
+    "file": "invalid/nested-footnote.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A footnote inside a quote."
+  },
+  {
     "file": "invalid/fixed-without-layout.tmo",
     "expect": "reject",
     "level": "MUST",

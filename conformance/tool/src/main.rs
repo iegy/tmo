@@ -1083,6 +1083,43 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Footnotes.
+    let noted = || {
+        explode(&typeset(
+            "نص فيه حاشية[^1].\n\n[^1]: نص الحاشية.\n",
+            "a5",
+            &[],
+        ))
+    };
+    s.accept(
+        "footnote",
+        "§4.2",
+        "A footnote and its reference, drawn at the foot of the page.",
+        Raw::new(noted()).bytes(),
+    );
+    let mut chunks = noted();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][0]["content"][1]["marks"] = json!([{"note": "nope"}]);
+    });
+    s.reject(
+        "note-to-missing-footnote",
+        "§4.2",
+        "A footnote reference to a block that is not a footnote.",
+        Raw::new(chunks).bytes(),
+    );
+    let mut chunks = noted();
+    edit_json(&mut chunks, "CONT", |c| {
+        let note = c["blocks"].as_array_mut().unwrap().pop().unwrap();
+        c["blocks"][0] =
+            json!({"id": "q", "type": "quote", "blocks": [c["blocks"][0].clone(), note]});
+    });
+    s.reject(
+        "nested-footnote",
+        "§4.2",
+        "A footnote inside a quote.",
+        Raw::new(chunks).bytes(),
+    );
+
     let mut chunks = reflow_chunks();
     edit_json(&mut chunks, "MANI", |m| {
         m["profile"] = json!("fixed");
