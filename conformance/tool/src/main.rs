@@ -837,6 +837,132 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Styling (§4.2.1–§4.2.3).
+    let styled = || {
+        let mut chunks = reflow_chunks();
+        edit_json(&mut chunks, "CONT", |c| {
+            c["page"] = json!({
+                "width": 59528, "height": 84189,
+                "margins": {"top": 5000, "bottom": 5000, "start": 4000, "end": 6000},
+                "columns": 2, "column_gap": 2000, "numbers": true, "first_number": 3,
+                "header": [{"id": "hd", "type": "paragraph", "content": [{"text": "رأس"}]}],
+                "footer": [{"id": "ft", "type": "paragraph", "style": {"align": "center"},
+                            "content": [{"text": "1", "marks": ["page"]}, {"text": "/"},
+                                        {"text": "1", "marks": ["pages"]}]}]
+            });
+            let blocks = c["blocks"].as_array_mut().unwrap();
+            blocks[1]["style"] = json!({
+                "align": "justify", "dir": "rtl", "line_height": 150,
+                "space_before": 0, "space_after": 600, "indent_start": 1200,
+                "indent_end": 0, "first_line": -600, "color": "#1F2328",
+                "background": "#E3F2FD", "size": 1300, "font": "Noto Naskh Arabic"
+            });
+            blocks[1]["content"] = json!([
+                {"text": "أحمر ", "marks": [{"color": "#C62828"}, "bold"]},
+                {"text": "مظلل ", "marks": [{"highlight": "#FFF59D"}, {"size": 1600}]},
+                {"text": "بخط آخر", "marks": [{"font": "Amiri"}, "italic"]}
+            ]);
+            blocks.push(
+                json!({"id": "t", "type": "table", "widths": [1, 2], "header_rows": 1,
+                "border": {"width": 30, "color": "#000000"},
+                "rows": [
+                    [[{"id": "c1", "type": "paragraph", "content": [{"text": "أ"}]}],
+                     {"blocks": [{"id": "c2", "type": "paragraph", "content": [{"text": "ب"}]}],
+                      "rowspan": 2, "valign": "middle", "background": "#FFE0B2"}],
+                    [[{"id": "c3", "type": "paragraph", "content": [{"text": "ج"}]}]],
+                    [{"blocks": [{"id": "c4", "type": "paragraph", "content": [{"text": "د"}]}],
+                      "colspan": 2}]
+                ]}),
+            );
+            blocks.push(
+                json!({"id": "img", "type": "image", "image": 0, "alt": "صورة",
+                "caption": [{"text": "شكل ١"}], "style": {"align": "start"}}),
+            );
+            blocks.push(json!({"id": "br", "type": "page_break",
+                "page": {"width": 84189, "height": 59528, "columns": 1}}));
+        });
+        chunks
+    };
+    s.accept(
+        "styled-content",
+        "§4.2.1",
+        "Every block style, styled marks, a table with spans, a caption and page setups.",
+        Raw::new(styled()).bytes(),
+    );
+    let bad: [(&str, &str, &str, fn(&mut Value)); 7] = [
+        (
+            "bad-mark-color",
+            "§4.2",
+            "A color mark that is not #RRGGBB.",
+            |c| c["blocks"][1]["content"][0]["marks"] = json!([{"color": "red"}]),
+        ),
+        ("bad-mark-size", "§4.2", "A size mark of 0.", |c| {
+            c["blocks"][1]["content"][0]["marks"] = json!([{"size": 0}])
+        }),
+        (
+            "bad-style-spacing",
+            "§4.2.1",
+            "A negative space_after.",
+            |c| c["blocks"][1]["style"] = json!({"space_after": -10}),
+        ),
+        (
+            "bad-style-align",
+            "§4.2.1",
+            "An alignment 1.0 does not define.",
+            |c| c["blocks"][1]["style"] = json!({"align": "left"}),
+        ),
+        (
+            "bad-colspan",
+            "§4.2.2",
+            "A table cell with colspan 0.",
+            |c| {
+                c["blocks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id": "t", "type": "table",
+                "rows": [[{"blocks": [], "colspan": 0}]]}))
+            },
+        ),
+        (
+            "bad-column-width",
+            "§4.2.2",
+            "A table column width of 0.",
+            |c| {
+                c["blocks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"id": "t", "type": "table",
+                "widths": [0], "rows": [[[]]]}))
+            },
+        ),
+        (
+            "bad-page-columns",
+            "§4.2.3",
+            "A page setup with 0 columns.",
+            |c| c["page"] = json!({"columns": 0}),
+        ),
+    ];
+    for (name, section, description, edit) in bad {
+        let mut chunks = reflow_chunks();
+        edit_json(&mut chunks, "CONT", edit);
+        s.reject(name, section, description, Raw::new(chunks).bytes());
+    }
+
+    let mut chunks = fixed_chunks();
+    edit_json(&mut chunks, "LAYT", |l| {
+        let items = l["pages"][0]["items"].as_array_mut().unwrap();
+        for run in items.iter_mut().filter(|i| i["kind"] == "glyphs") {
+            run["bold"] = json!(36);
+            run["slant"] = json!(200);
+        }
+    });
+    s.accept(
+        "glyphs-bold-slant",
+        "§4.3",
+        "Glyph runs drawn in synthetic bold and italic.",
+        Raw::new(chunks).bytes(),
+    );
+
     let mut chunks = reflow_chunks();
     edit_json(&mut chunks, "MANI", |m| {
         m["profile"] = json!("fixed");

@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # TMO conformance suite
 
 Files for checking that a TMO reader follows the
-specification ([1.0 candidate](../spec/tmo-spec-v1.0-rc1.md), [0.1](../spec/tmo-spec-v0.1.md)). `valid/` holds files a
+specification ([1.0 candidate](../spec/tmo-spec-v1.0-rc2.md), [0.1](../spec/tmo-spec-v0.1.md)). `valid/` holds files a
 conforming reader must open; `invalid/` holds files it must refuse. Each
 invalid file breaks exactly one rule and is otherwise well formed, CRCs
 included, so a reader that opens it has missed that rule.

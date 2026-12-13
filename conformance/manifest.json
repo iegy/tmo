@@ -378,6 +378,69 @@
     "description": "A mark that 1.0 does not define."
   },
   {
+    "file": "valid/styled-content.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2.1",
+    "description": "Every block style, styled marks, a table with spans, a caption and page setups."
+  },
+  {
+    "file": "invalid/bad-mark-color.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A color mark that is not #RRGGBB."
+  },
+  {
+    "file": "invalid/bad-mark-size.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A size mark of 0."
+  },
+  {
+    "file": "invalid/bad-style-spacing.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2.1",
+    "description": "A negative space_after."
+  },
+  {
+    "file": "invalid/bad-style-align.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2.1",
+    "description": "An alignment 1.0 does not define."
+  },
+  {
+    "file": "invalid/bad-colspan.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2.2",
+    "description": "A table cell with colspan 0."
+  },
+  {
+    "file": "invalid/bad-column-width.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2.2",
+    "description": "A table column width of 0."
+  },
+  {
+    "file": "invalid/bad-page-columns.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2.3",
+    "description": "A page setup with 0 columns."
+  },
+  {
+    "file": "valid/glyphs-bold-slant.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "Glyph runs drawn in synthetic bold and italic."
+  },
+  {
     "file": "invalid/fixed-without-layout.tmo",
     "expect": "reject",
     "level": "MUST",

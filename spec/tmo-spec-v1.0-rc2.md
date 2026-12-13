@@ -1,8 +1,10 @@
-# TMO File Format Specification — Version 1.0, Release Candidate 1
+# TMO File Format Specification — Version 1.0, Release Candidate 2
 
 > Status: **Release candidate**. Version 1.0 keeps the file layout of
-> version 0.1 and states the rules that 0.1 left implicit (Appendix B lists
-> every change). Unless review finds a problem, this text becomes 1.0.
+> version 0.1, states the rules that 0.1 left implicit, and adds styling:
+> colors, sizes, fonts, alignment, spacing, page setup and richer tables
+> (Appendix B lists every change). Unless review finds a problem, this text
+> becomes 1.0.
 > Author: Mohammed Hussein ([iegy.net](https://iegy.net)).
 > Copyright © 2026 Mohammed Hussein. All rights not granted by the license below are reserved.
 > License: this specification is published under
@@ -244,8 +246,14 @@ with a block type or a mark this version does not define (see "Versions",
 §2.1), so that it never shows a document with parts silently missing.
 
 Inline content is a list of **spans**: `{ "text": "...", "marks": [...] }`.
-Marks in 0.1: `bold`, `italic`, `underline`, `strike`, `code`, `sup`, `sub`,
-and `{ "link": "https://..." }`.
+Marks: `bold`, `italic`, `underline`, `strike`, `code`, `sup`, `sub`,
+`page`, `pages`, and the marks with a value: `{ "link": "https://..." }`,
+`{ "color": "#C62828" }`, `{ "highlight": "#FFF59D" }` (a shade behind the
+text), `{ "size": 1600 }` (font size in tu, > 0) and `{ "font": "Amiri" }`
+(a font family name, not empty). Colors here and everywhere in `CONT` have
+the form given in §4.3. A span marked `page` or `pages` in a page header or
+footer (§4.2.4) shows the number of the page it is drawn on, or the number
+of pages, in place of its text; elsewhere its text is shown as is.
 
 Text MUST be stored in **logical order** (the order it is typed and read),
 never in visual order. This one rule is what makes Arabic copy and search
@@ -267,7 +275,84 @@ name an `IMAG` chunk of the file. An `image` block MAY have a `width`: the
 preferred width in tu (> 0), for example the size the picture had in the
 document it was converted from. Without one, a layout engine SHOULD use
 the picture's natural size at 96 pixels per inch (1 px = 75 tu). Either
-way it is scaled down to fit the text width and the page.
+way it is scaled down to fit the text width and the page. An `image`
+block MAY have a `caption`: spans shown under the picture.
+
+#### 4.2.1 Block styles
+
+Every block except `page_break` MAY have a `style` object. Each field is
+optional; what is left out comes from the reader's defaults, and `color`,
+`size`, `font`, `align` and `dir` are also inherited by the blocks inside
+a list, quote or table. Lengths are in tu.
+
+```json
+{ "id": "b4", "type": "paragraph",
+  "style": { "align": "justify", "line_height": 150, "first_line": 1200,
+             "space_after": 600, "color": "#1F2328", "background": "#E3F2FD" },
+  "content": [ { "text": "..." } ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `align` | `start`, `end`, `center` or `justify`. `start` is the side lines start on: the right in Arabic, the left in English. A justified paragraph's last line is set like `start`. Images use `start`, `end` and `center`. |
+| `dir` | `rtl` or `ltr`: the base direction of the text, instead of its first strong letter. |
+| `line_height` | Distance between baselines in percent of the font's own line height (100 single, 200 double); > 0. |
+| `space_before`, `space_after` | Space above and below the block, instead of the reader's default; ≥ 0. |
+| `indent_start`, `indent_end` | Indents on the start side and the other side; ≥ 0. |
+| `first_line` | Extra indent of a paragraph's first line; negative for a hanging indent. |
+| `color` | Text color. |
+| `background` | Shade behind the block. |
+| `size` | Font size; > 0. |
+| `font` | Font family name; not empty. A reader without that font uses its own. |
+
+#### 4.2.2 Tables
+
+A table's `rows` are lists of **cells**. A cell is a list of blocks, or,
+when it has settings, an object:
+
+```json
+{ "blocks": [ ... ], "colspan": 2, "rowspan": 1,
+  "background": "#FFE0B2", "valign": "middle" }
+```
+
+`colspan` and `rowspan` (≥ 1, default 1) are the columns and rows the
+cell covers; a cell that another cell covers is left out of its row. Each
+cell goes in the first column of its row that no earlier cell covers.
+`valign` is `top`, `middle` or `bottom`. A table MAY have `widths`
+(relative column widths, each > 0, one per column), `header_rows` (the
+number of rows at the top that head the table and are repeated on each
+page) and `border` (`{ "width": 50, "color": "#D0D7DE" }`, width ≥ 0;
+0 draws no lines). The first column is on the start side.
+
+#### 4.2.3 Page setup
+
+The content MAY have a `page` object, and a `page_break` block MAY have
+one too: it then applies to the pages from that break on. What a page
+setup leaves out stays as it was before it.
+
+```json
+{ "page": {
+    "width": 59528, "height": 84189,
+    "margins": { "top": 5669, "bottom": 5669, "start": 5669, "end": 5669 },
+    "columns": 2, "column_gap": 2400,
+    "header": [ { "id": "hd", "type": "paragraph",
+                  "content": [ { "text": "تقرير الربع الأول" } ] } ],
+    "footer": [ { "id": "ft", "type": "paragraph", "style": { "align": "center" },
+                  "content": [ { "text": "صفحة " }, { "text": "1", "marks": ["page"] },
+                               { "text": " من " }, { "text": "1", "marks": ["pages"] } ] } ],
+    "numbers": true, "first_number": 1 } }
+```
+
+`width` and `height` are > 0; margins ≥ 0, with `start` on the side lines
+start on; `columns` ≥ 1, filled from the start side; `column_gap` ≥ 0.
+`header` and `footer` are blocks drawn in the top and bottom margin of
+every page; their ids are block ids like any other. `numbers` asks for a
+page number at the foot of pages that have no footer. `first_number` is
+the number of the first page this setup applies to.
+
+Styles and page setups are instructions to layout engines. A fixed
+document's `LAYT` (§4.3) already shows their result, and is what readers
+draw.
 
 ### 4.3 `LAYT`: fixed layout
 
@@ -315,6 +400,12 @@ The origin is the **top-left** corner of the page, y grows downward.
     point inside the run's glyphs and the block's text, in increasing
     glyph order.
   - `size` is the font size in tu and MUST be greater than 0.
+  - `bold` (tu, ≥ 0) asks for **synthetic bold**: the outlines are filled
+    and also stroked in the run's color with a line this wide. `slant`
+    asks for **synthetic italic**: the glyphs lean right by `slant`
+    thousandths of their height above the baseline (`x' = x + slant/1000 ×
+    height`). Both are for fonts that have no bold or italic face; 0 or
+    absent means none.
 - `font` is the `id` of a `FONT` chunk. Writers SHOULD number fonts from 1.
 - `image` items draw an `IMAG` chunk scaled into the given box (`x`, `y`
   is its top-left corner; `w`, `h` ≥ 0). The `image` MUST name an `IMAG`
@@ -584,3 +675,12 @@ and 1.0 readers read both. What changed is what the text says:
   glyph sizes, colours and page sizes are checked (§4.2, §4.3).
 - Unknown block types and marks are refused rather than skipped (§4.2).
 - Conformance refers to the conformance suite (§8).
+
+Release candidate 2 adds styling. Files that use none of it are unchanged.
+
+- Marks `color`, `highlight`, `size`, `font`, `page` and `pages` (§4.2).
+- Block `style` (§4.2.1), table cells with spans, backgrounds and vertical
+  alignment, column `widths`, `header_rows` and `border` (§4.2.2), image
+  `caption` (§4.2), and page setups for the document and at page breaks
+  (§4.2.3).
+- `bold` and `slant` on `glyphs` items (§4.3).
