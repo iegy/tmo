@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "tmo-conformance"
+description = "Writes the TMO conformance files and checks the reference reader against them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "tmo-conformance"
+path = "src/main.rs"
+
+[dependencies]
+tmo-core.workspace = true
+tmo-wasm = { path = "../../crates/tmo-wasm", features = ["create"] }
+tmo-sign = { workspace = true, features = ["write"] }
+crc32fast = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -17,6 +17,14 @@ sign, lock with a password and import Word, PDF and HTML. Both use the
 same native API in `tmo-wasm`, so they give the same answers as the
 viewer.
 
+**A conformance suite.** `conformance/` holds 58 files with a manifest of
+what a reader must do with each: 16 valid files (fixed and reflow
+documents, mixed page sizes, revisions, signatures, encryption) and 42
+invalid ones (wrong passwords included), each breaking exactly one rule of the specification with
+CRCs otherwise intact. The reference reader, the JavaScript package and
+the Python package pass all of them; `cargo test` checks the reference
+reader on every change.
+
 ## v0.3.0
 
 <div dir="rtl">

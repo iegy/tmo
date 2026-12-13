@@ -1,0 +1,438 @@
+[
+  {
+    "file": "valid/reflow-minimal.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§3",
+    "description": "A reflow-only document: a manifest and content, nothing else.",
+    "pages": 0,
+    "text": "عنوان"
+  },
+  {
+    "file": "valid/fixed-arabic.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A fixed Arabic document as the reference writer makes it, zstd chunks included.",
+    "pages": 1,
+    "text": "عنوان"
+  },
+  {
+    "file": "valid/fixed-stored.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "The same kind of document with every chunk stored (encoding 0).",
+    "pages": 1,
+    "text": "عنوان"
+  },
+  {
+    "file": "valid/mixed-page-sizes.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "Two pages of different sizes: A5 portrait, then landscape.",
+    "pages": 2
+  },
+  {
+    "file": "valid/unknown-ancillary.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§3",
+    "description": "An ancillary chunk the reader does not know is ignored."
+  },
+  {
+    "file": "valid/higher-minor-version.tmo",
+    "expect": "accept",
+    "level": "SHOULD",
+    "section": "§2.1",
+    "description": "Version 0.9: a higher minor version of a supported major version."
+  },
+  {
+    "file": "valid/meta-unknown-fields.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.6",
+    "description": "Metadata with a field the reader does not know."
+  },
+  {
+    "file": "valid/image-zero.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "An image block whose picture is not in the file (image 0) shows its alt text."
+  },
+  {
+    "file": "valid/nested-blocks.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "Lists, quotes, code, marks and links nested in the content tree."
+  },
+  {
+    "file": "valid/revision-update.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§6",
+    "description": "Revision 2 replaces the content; the reader shows the latest revision.",
+    "text": "النسخة الثانية"
+  },
+  {
+    "file": "valid/signed.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.1",
+    "description": "One valid signature.",
+    "signatures": [
+      "valid"
+    ]
+  },
+  {
+    "file": "valid/signed-twice.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.1",
+    "description": "Two signatures, one after the other; both cover the document as it is.",
+    "signatures": [
+      "valid",
+      "valid"
+    ]
+  },
+  {
+    "file": "valid/signed-then-changed.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.1",
+    "description": "Signed, then changed in a later revision: the signature is valid but reports the change.",
+    "signatures": [
+      "modified_after_signing"
+    ]
+  },
+  {
+    "file": "valid/signature-invalid.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.1",
+    "description": "A signature whose bytes were altered: the document opens, the signature is invalid.",
+    "signatures": [
+      "invalid"
+    ]
+  },
+  {
+    "file": "valid/encrypted.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "Locked with a password; opened with it.",
+    "password": "كلمة-سر",
+    "text": "عنوان"
+  },
+  {
+    "file": "invalid/encrypted-wrong-password.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "Locked with a password; the password given is wrong.",
+    "password": "wrong"
+  },
+  {
+    "file": "invalid/encrypted-no-password.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "Locked with a password; none given."
+  },
+  {
+    "file": "valid/encrypted-signed.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "Encrypted, then signed: the signature is checked without decrypting.",
+    "password": "كلمة-سر",
+    "signatures": [
+      "valid"
+    ]
+  },
+  {
+    "file": "invalid/bad-magic.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.1",
+    "description": "The magic number is wrong."
+  },
+  {
+    "file": "invalid/bad-header-crc.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.1",
+    "description": "header_crc does not match the header."
+  },
+  {
+    "file": "invalid/unsupported-major-version.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.1",
+    "description": "Version 1.1: a major version the reader does not support."
+  },
+  {
+    "file": "invalid/bad-end-magic.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.4",
+    "description": "The trailer's end magic is wrong."
+  },
+  {
+    "file": "invalid/table-offset-outside-file.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§5",
+    "description": "The trailer points past the end of the file."
+  },
+  {
+    "file": "invalid/table-offset-wrong.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.4",
+    "description": "The trailer points four bytes before the table."
+  },
+  {
+    "file": "invalid/bad-table-magic.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.2",
+    "description": "The table magic is wrong."
+  },
+  {
+    "file": "invalid/bad-table-crc.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.2",
+    "description": "table_crc does not match the table."
+  },
+  {
+    "file": "invalid/truncated.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§5",
+    "description": "The file is cut short."
+  },
+  {
+    "file": "invalid/bad-chunk-crc.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "A chunk's CRC does not match its stored bytes."
+  },
+  {
+    "file": "invalid/raw-len-mismatch.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "A stored chunk whose raw_len differs from its length."
+  },
+  {
+    "file": "invalid/chunk-outside-file.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§5",
+    "description": "A chunk's offset is past the end of the file."
+  },
+  {
+    "file": "invalid/chunk-in-header.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "A chunk's data overlaps the header."
+  },
+  {
+    "file": "invalid/overlapping-chunks.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "Two entries share the same stored bytes."
+  },
+  {
+    "file": "invalid/duplicate-chunk.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "Two entries with the same (type, id)."
+  },
+  {
+    "file": "invalid/reserved-entry-flag.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "An entry sets a reserved flag bit."
+  },
+  {
+    "file": "invalid/unknown-encoding.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§2.3",
+    "description": "An entry uses an encoding that does not exist."
+  },
+  {
+    "file": "invalid/unknown-critical.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§3",
+    "description": "A critical chunk the reader does not know."
+  },
+  {
+    "file": "invalid/missing-manifest.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§3",
+    "description": "No MANI chunk."
+  },
+  {
+    "file": "invalid/missing-content.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§3",
+    "description": "No CONT chunk."
+  },
+  {
+    "file": "invalid/manifest-wrong-format.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.1",
+    "description": "The manifest's format is not \"tmo\"."
+  },
+  {
+    "file": "invalid/content-not-json.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§3",
+    "description": "The content is not valid JSON."
+  },
+  {
+    "file": "invalid/duplicate-block-id.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "Two blocks share an id."
+  },
+  {
+    "file": "invalid/empty-block-id.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A block with an empty id."
+  },
+  {
+    "file": "invalid/heading-level.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A heading of level 7."
+  },
+  {
+    "file": "invalid/image-block-missing-picture.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "An image block names an IMAG chunk the file does not have."
+  },
+  {
+    "file": "invalid/image-without-alt.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "An image block without alt text."
+  },
+  {
+    "file": "invalid/unknown-block-type.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A block type that 0.1 does not define."
+  },
+  {
+    "file": "invalid/fixed-without-layout.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.1",
+    "description": "The profile is fixed but there is no LAYT."
+  },
+  {
+    "file": "invalid/page-count-mismatch.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.1",
+    "description": "page_count does not match the layout."
+  },
+  {
+    "file": "invalid/layout-font-missing.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.4",
+    "description": "The layout uses a font the file does not embed."
+  },
+  {
+    "file": "invalid/layout-image-missing.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "The layout draws a picture the file does not have."
+  },
+  {
+    "file": "invalid/decoration-with-clusters.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A glyph run without a block (decoration) that has clusters."
+  },
+  {
+    "file": "invalid/layout-unknown-block.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A glyph run names a block the content does not have."
+  },
+  {
+    "file": "invalid/bad-color.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A colour that is not #RRGGBB or #RRGGBBAA."
+  },
+  {
+    "file": "invalid/image-too-wide.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.5",
+    "description": "A picture wider than 16384 pixels."
+  },
+  {
+    "file": "invalid/image-too-many-pixels.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.5",
+    "description": "A picture of more than 64,000,000 pixels."
+  },
+  {
+    "file": "invalid/image-unknown-format.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.5",
+    "description": "A picture that is not PNG, JPEG or WebP."
+  },
+  {
+    "file": "invalid/encrypted-plain-chunk.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "An encrypted file that also holds an unencrypted chunk.",
+    "password": "كلمة-سر"
+  },
+  {
+    "file": "invalid/encrypted-kdf-too-costly.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§7.2",
+    "description": "Argon2 memory above 524288 KiB.",
+    "password": "كلمة-سر"
+  }
+]

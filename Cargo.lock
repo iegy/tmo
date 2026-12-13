@@ -1674,6 +1674,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tmo-conformance"
+version = "0.3.0"
+dependencies = [
+ "crc32fast",
+ "serde",
+ "serde_json",
+ "tmo-core",
+ "tmo-sign",
+ "tmo-wasm",
+]
+
+[[package]]
 name = "tmo-convert"
 version = "0.3.0"
 dependencies = [

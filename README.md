@@ -39,7 +39,7 @@
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
 - [ ] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)، ✅ الصور (PNG وJPEG وWebP)، ✅ من PDF (أفضل محاولة)، ✅ من HTML؛ لسه: النماذج والتعليقات
-- [ ] **المرحلة 6:** الانتشار. ✅ مكتبة JavaScript ومكتبة Python؛ لسه: ملفات اختبار التوافق، ومواصفات v1.0، وعارض لسطح المكتب
+- [ ] **المرحلة 6:** الانتشار. ✅ مكتبة JavaScript ومكتبة Python، ✅ ملفات اختبار التوافق ([`conformance/`](conformance/)، ٥٨ ملف)؛ لسه: مواصفات v1.0، وعارض لسطح المكتب
 
 ## إزاي تعمل ملف .tmo؟
 
@@ -167,13 +167,14 @@ crates/tmo-sign/   Signatures (Ed25519) and password encryption (AES-256-GCM, Ar
 crates/tmo-wasm/   The library behind the viewer and both packages (WebAssembly bindings)
 packages/js/       The JavaScript package (Node.js, browsers, bundlers)
 packages/python/   The Python package (PyO3)
+conformance/       Conformance files, their manifest, and the tool that writes and checks them
 viewer/            The web viewer and create page (static HTML/CSS/JS, no build step besides the wasm)
 fonts/             Noto Naskh Arabic (OFL): the built-in font
 examples/          Sample documents
 ```
 
-Planned: forms and comments, public-key encryption, a desktop viewer,
-a conformance suite and spec v1.0.
+Planned: forms and comments, public-key encryption, a desktop viewer and
+spec v1.0.
 
 ## Author
 

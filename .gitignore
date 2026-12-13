@@ -4,6 +4,8 @@
 /target
 *.tmo
 !examples/*.tmo
+!conformance/valid/*.tmo
+!conformance/invalid/*.tmo
 
 # Viewer build output
 /viewer/pkg/
