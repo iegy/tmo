@@ -9,6 +9,7 @@
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
 import { textSpans, preparePrint, printDocument, cleanupPrint } from "./print.js";
 import { renderBlocks, headings } from "./content.js";
+import { handOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -51,12 +52,13 @@ async function openBytes(bytes, name) {
     showError(`تعذّر فتح «${name}»: ${messageOf(e)}`);
     return;
   }
-  adopt(doc, name);
+  adopt(doc, name, bytes);
 }
 
-function adopt(doc, name) {
+function adopt(doc, name, bytes) {
   if (state.doc) state.doc.free();
   state.doc = doc;
+  state.bytes = bytes;
   state.info = JSON.parse(doc.info());
   state.name = name;
   $("error").hidden = true;
@@ -138,7 +140,7 @@ $("unlock").addEventListener("submit", async (e) => {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const doc = TmoDocument.withPassword(locked.bytes, password);
-    adopt(doc, locked.name);
+    adopt(doc, locked.name, locked.bytes);
   } catch (err) {
     setUnlockStatus(messageOf(err), true);
     $("password").select();
@@ -291,9 +293,34 @@ function buildDocument(name) {
   }
   const narrow = window.matchMedia("(max-width: 600px)").matches;
   setMode(count === 0 ? "read" : saved || (narrow ? "read" : "pages"));
+  fitBar();
   $("desk").scrollTop = 0;
   $("desk").focus({ preventScroll: true });
 }
+
+// The toolbar takes the roomiest of its forms that fits (see viewer.css).
+const BAR_STEPS = ["icons", "tight", "tighter", "tightest"];
+function fitBar() {
+  const bar = document.querySelector(".bar");
+  const tools = $("tools");
+  if (tools.hidden) return;
+  bar.classList.remove(...BAR_STEPS);
+  const seal = $("seal");
+  const crowded = () => {
+    if (tools.scrollWidth > tools.clientWidth + 1) return true;
+    if (seal.hidden) return false;
+    // In right-to-left order the seal sits after (to the left of) the tools.
+    const kids = [...tools.children].filter((k) => k.offsetParent);
+    const left = Math.min(...kids.map((k) => k.getBoundingClientRect().left));
+    return seal.getBoundingClientRect().right > left;
+  };
+  for (const step of BAR_STEPS) {
+    if (!crowded()) return;
+    bar.classList.add(step);
+  }
+}
+window.addEventListener("resize", fitBar);
+new ResizeObserver(() => fitBar()).observe($("searchHits"));
 
 function onVisible(entries) {
   for (const e of entries) {
@@ -505,6 +532,18 @@ function buildInfo() {
   add("أنشأه", info.generator);
   if (info.encrypted) add("التشفير", "AES-256-GCM بكلمة سر، وفُك داخل المتصفح");
   box.append(facts);
+
+  const edit = document.createElement("button");
+  edit.className = "edit-doc";
+  edit.type = "button";
+  edit.textContent = "عدّل المستند ده";
+  edit.addEventListener("click", editDocument);
+  const editNote = document.createElement("p");
+  editNote.className = "empty-note";
+  editNote.textContent = info.signatures.length
+    ? "بيفتح في صفحة الكتابة. التعديل بيعمل مستند جديد، والتوقيعات مبتتنقلش له."
+    : "بيفتح في صفحة الكتابة، وتنزّل منه ملف جديد.";
+  box.append(edit, editNote);
 
   if (info.signatures.length) {
     const hs = document.createElement("h2");
@@ -969,6 +1008,19 @@ $("fileInput").addEventListener("change", (e) => {
   e.target.value = "";
 });
 $("openOther").addEventListener("click", () => $("fileInput").click());
+
+// "Edit" hands the file to the create page, which opens it in the editor.
+async function editDocument() {
+  if (!state.bytes) return;
+  try {
+    await handOff(state.name || "document.tmo", state.bytes);
+  } catch {
+    toast("المتصفح ده مش سامح نحفظ الملف مؤقتًا. نزّله وافتحه من «فتح ملف» في صفحة الكتابة.", 7000);
+    return;
+  }
+  location.href = "create.html?edit=1";
+}
+$("editDoc").addEventListener("click", editDocument);
 $("openSample").addEventListener("click", () => openSample());
 document.querySelectorAll("[data-sample]").forEach((b) =>
   b.addEventListener("click", () => openSample(b.dataset.sample)));

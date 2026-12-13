@@ -375,11 +375,19 @@ pub struct EditorImport {
     /// remains).
     pub missing: usize,
     /// Where the content came from: `word`, `html`, `pdf` (rebuilt from
-    /// the pages), or `tmo` (the original file a PDF exported from TMO
-    /// carries).
+    /// the pages), `tmo` (the original file a PDF exported from TMO
+    /// carries) or `tmo-file` (a `.tmo` file opened for editing).
     pub source: &'static str,
     /// PDF pages whose text could not be read.
     pub unreadable: Vec<u32>,
+    /// For a `.tmo` file: how many signatures it carried. Editing makes a
+    /// new document, so they do not carry over.
+    pub signatures: usize,
+    /// For a `.tmo` file: whether it was locked with a password.
+    pub encrypted: bool,
+    /// The first page's width and height in tu, or zeros for a document
+    /// without fixed pages, so the editor can pick the same paper.
+    pub page: [i32; 2],
 }
 
 /// A picture from an imported document.
@@ -416,6 +424,11 @@ fn editor_import(
         })
         .collect();
     let meta = doc.meta.clone().unwrap_or_default();
+    let page = doc
+        .layout
+        .as_ref()
+        .and_then(|l| l.pages.first())
+        .map_or([0, 0], |p| [p.width, p.height]);
     EditorImport {
         markdown,
         title: meta.title.unwrap_or_default(),
@@ -428,7 +441,43 @@ fn editor_import(
         missing,
         source,
         unreadable,
+        signatures: 0,
+        encrypted: false,
+        page,
     }
+}
+
+/// Reads a `.tmo` file for the editor, decrypting it with the password if
+/// it is locked. On failure the error is a short code: `encrypted` (needs
+/// a password), `password` (the password is wrong), `damaged` (a chunk
+/// fails its checksum) or `invalid`.
+#[cfg(feature = "import")]
+pub fn tmo_import(bytes: &[u8], password: Option<&str>) -> Result<EditorImport, &'static str> {
+    let file = TmoFile::parse(bytes.to_vec()).map_err(|_| "invalid")?;
+    file.verify_all().map_err(|_| "damaged")?;
+    let signatures = tmo_sign::verify(&file).map_or(0, |s| s.len());
+    let encrypted = tmo_sign::is_encrypted(&file);
+    let doc = if encrypted {
+        let password = password.ok_or("encrypted")?;
+        let plain = tmo_sign::decrypt(&file, password).map_err(|_| "password")?;
+        let plain = TmoFile::parse(plain).map_err(|_| "invalid")?;
+        Document::from_file(&plain).map_err(|_| "invalid")?
+    } else {
+        Document::from_file(&file).map_err(|_| "invalid")?
+    };
+    doc.validate().map_err(|_| "invalid")?;
+    let mut import = editor_import(&doc, "tmo-file", Vec::new());
+    import.signatures = signatures;
+    import.encrypted = encrypted;
+    Ok(import)
+}
+
+/// [`tmo_import`] for JavaScript: a JSON [`EditorImport`].
+#[cfg(feature = "import")]
+#[wasm_bindgen(js_name = importTmo)]
+pub fn import_tmo(bytes: &[u8], password: Option<String>) -> Result<String, JsError> {
+    let import = tmo_import(bytes, password.as_deref()).map_err(JsError::new)?;
+    serde_json::to_string(&import).map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Reads a Word (.docx) file for the editor. On failure the error is a

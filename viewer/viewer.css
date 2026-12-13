@@ -104,6 +104,8 @@ a.mark { text-decoration: none; }
   border: 0; background: transparent; border-radius: 8px; height: 36px; padding: 0 10px;
   cursor: pointer; font-size: 14px; color: var(--ink-soft); white-space: nowrap;
 }
+.act { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.act svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* The seal: the one bold element. */
 .seal {
@@ -176,6 +178,13 @@ a.mark { text-decoration: none; }
 .facts { margin: 0 0 16px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
 .facts dt { color: var(--ink-soft); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.edit-doc {
+  display: block; width: 100%; margin: 0 0 6px; padding: 9px 14px;
+  font: inherit; font-size: 14px; font-weight: 700; color: var(--ink);
+  background: var(--chrome); border: 1.5px solid var(--ink); border-radius: 8px; cursor: pointer;
+}
+.edit-doc:hover { background: var(--ink); color: #fff; }
+.edit-doc:focus-visible { outline: 3px solid var(--seal); outline-offset: 2px; }
 .info-h { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin: 18px 0 6px; }
 .promises { margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.6; }
 .promises li { padding: 6px 0; border-top: 1px solid var(--chrome-line); }
@@ -344,11 +353,21 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
 .credit > a { margin-inline-start: auto; font-weight: 400; }
 
 /* ---------- Small screens ---------- */
-@media (max-width: 1320px) {
-  #openOther, #toCreate { display: none; }
-}
+/* When the toolbar runs short (viewer.js measures it), the actions keep
+   only their icons, with the name as the tooltip and for screen readers;
+   then the title and the search box narrow; then two buttons go (a file
+   can be dropped anywhere, and copying works on a selection); last, the
+   seal keeps only its mark and the title goes. */
+.bar.icons .act { padding: 0; width: 36px; justify-content: center; }
+.bar.icons .act .lbl { display: none; }
+.bar.icons .tools { gap: 6px; }
+.bar.tight .name { max-width: 16vw; }
+.bar.tight .search input { width: 120px; }
+.bar.tight .zoom { min-width: 46px; }
+.bar.tighter #openOther, .bar.tighter #copyAll { display: none; }
+.bar.tightest .seal-text, .bar.tightest .name { display: none; }
 @media (max-width: 900px) {
-  .copy-wide, #copyAll, #openOther, #toCreate { display: none; }
+  .copy-wide, #copyAll, #openOther, #editDoc { display: none; }
   #savePdf { padding: 0 6px; }
   .search input { width: 110px; }
   .seal-text { display: none; }

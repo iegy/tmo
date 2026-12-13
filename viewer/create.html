@@ -73,9 +73,9 @@
     <div class="meta-row">
       <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" aria-label="العنوان">
       <input id="author" type="text" placeholder="الكاتب" aria-label="الكاتب">
-      <button class="import" id="wordBtn" type="button" title="افتح ملف Word ‎(.docx)‎ أو PDF أو صفحة HTML واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)">
+      <button class="import" id="wordBtn" type="button" title="افتح ملف .tmo أو Word ‎(.docx)‎ أو PDF أو صفحة HTML واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13l1.2 4 1.8-4 1.8 4L15 13"/></svg>
-        استيراد ملف
+        فتح ملف
       </button>
     </div>
     <div class="fmt" role="toolbar" aria-label="التنسيق">
@@ -121,8 +121,21 @@
   </form>
 </dialog>
 
+<dialog class="lock" id="openDlg" aria-labelledby="openTitle">
+  <form id="openForm">
+    <h2 id="openTitle">الملف ده مقفول بكلمة سر</h2>
+    <p>اكتب كلمة السر بتاعة <bdi id="openName"></bdi> علشان تعدّله. الفتح بيتم في متصفحك، وكلمة السر مبتخرجش من جهازك.</p>
+    <input type="password" id="openPw" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="current-password" required>
+    <p class="lock-status" id="openStatus" role="status" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button class="primary small" type="submit">افتح</button>
+      <button class="text" type="button" id="openCancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
+
 <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
-<input type="file" id="wordFile" accept=".docx,.pdf,.html,.htm,.xhtml,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/html" hidden>
+<input type="file" id="wordFile" accept=".tmo,.docx,.pdf,.html,.htm,.xhtml,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/html" hidden>
 <input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf" hidden>
 <div class="toast" id="toast" role="status" hidden></div>
 

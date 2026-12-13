@@ -28,7 +28,7 @@
       <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" value="1">
       <span class="of">من <span id="pageTotal">١</span></span>
     </div>
-    <button class="text read-toggle" id="readMode" aria-pressed="false" title="النص وحده بحجم الشاشة">وضع القراءة</button>
+    <button class="text act read-toggle" id="readMode" aria-pressed="false" aria-label="وضع القراءة" title="وضع القراءة: النص وحده بحجم الشاشة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c2.5-1 6-1 9 1 3-2 6.5-2 9-1V19c-2.5-1-6-1-9 1-3-2-6.5-2-9-1zM12 6.5V20"/></svg><span class="lbl">وضع القراءة</span></button>
     <div class="group zoom-group" role="group" aria-label="التكبير">
       <button class="icon" id="zoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
       <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض">١٠٠٪</button>
@@ -40,11 +40,11 @@
       <button type="button" class="icon small" id="prevHit" aria-label="النتيجة السابقة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></button>
       <button type="button" class="icon small" id="nextHit" aria-label="النتيجة التالية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
     </form>
-    <button class="text" id="copyAll">نسخ النص كله</button>
-    <button class="text" id="printDoc" title="طباعة (Ctrl+P)">طباعة</button>
-    <button class="text" id="savePdf">تنزيل PDF</button>
-    <button class="text" id="openOther">فتح ملف آخر</button>
-    <a class="text" id="toCreate" href="create.html">إنشاء</a>
+    <button class="text act" id="copyAll" aria-label="نسخ النص كله" title="نسخ النص كله"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h10v11H9zM5 15V5a1 1 0 0 1 1-1h9"/></svg><span class="lbl">نسخ النص كله</span></button>
+    <button class="text act" id="printDoc" aria-label="طباعة" title="طباعة (Ctrl+P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg><span class="lbl">طباعة</span></button>
+    <button class="text act" id="savePdf" aria-label="تنزيل PDF" title="تنزيل PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lbl">تنزيل PDF</span></button>
+    <button class="text act" id="openOther" aria-label="فتح ملف آخر" title="فتح ملف آخر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">فتح ملف آخر</span></button>
+    <button class="text act" id="editDoc" aria-label="تعديل" title="تعديل: افتح المستند في صفحة الكتابة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span class="lbl">تعديل</span></button>
   </div>
 
   <button class="seal" id="seal" hidden aria-controls="side">

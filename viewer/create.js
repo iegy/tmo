@@ -8,6 +8,7 @@
 
 import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, cleanupPrint } from "./print.js";
+import { takeHandOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -56,6 +57,13 @@ async function start() {
     return;
   }
   rebuild();
+  // "Edit" in the viewer left a file here to open.
+  const params = new URLSearchParams(location.search);
+  if (params.has("edit")) {
+    history.replaceState(null, "", location.pathname);
+    const file = await takeHandOff().catch(() => null);
+    if (file) loadImport(file, "tmo");
+  }
 }
 
 async function fetchFont() {
@@ -324,7 +332,7 @@ $("fontReset").addEventListener("click", () => {
   rebuild();
 });
 
-// --------------------------------------------------- Word, PDF and HTML
+// ----------------------------------------------- Word, PDF, HTML and .tmo
 
 const IMPORT_ERRORS = {
   word: {
@@ -344,12 +352,56 @@ const IMPORT_ERRORS = {
     toocomplex: "صفحة HTML دي فيها عناصر كتير أو متداخلة لعمق كبير، ومقدرناش نقراها.",
     invalid: "مقدرناش نقرا صفحة HTML دي.",
   },
+  tmo: {
+    damaged: "ملف .tmo ده اتغيّر أو اتلف بعد ما اتعمل (جزء منه مش مطابق لبصمته)، فمش هنفتحه للتعديل.",
+    invalid: "الملف ده مش ملف .tmo سليم.",
+  },
 };
-const KIND_NAME = { word: "Word", pdf: "PDF", html: "HTML" };
+const KIND_NAME = { word: "Word", pdf: "PDF", html: "HTML", tmo: "TMO" };
+
+// The paper a document's first page was set on, in tu (1/100 pt).
+const PAPER_SIZES = {
+  a3: [84189, 119055], a4: [59528, 84189], a5: [41953, 59528],
+  b5: [49890, 70866], letter: [61200, 79200], legal: [61200, 100800],
+};
+function paperFor([w, h]) {
+  if (!w || !h) return null;
+  const near = (a, b) => Math.abs(a - b) <= 60;
+  for (const [name, [pw, ph]] of Object.entries(PAPER_SIZES)) {
+    if (near(w, pw) && near(h, ph)) return name;
+    if (near(w, ph) && near(h, pw)) return `${name}-landscape`;
+  }
+  return null;
+}
+
+// Asks for the password of a locked .tmo file; null when cancelled.
+function askPassword(name, wrong) {
+  const dialog = $("openDlg");
+  $("openName").textContent = name;
+  $("openStatus").textContent = wrong ? "كلمة السر مش صح. جرّب تاني." : "";
+  $("openPw").value = "";
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      $("openForm").onsubmit = null;
+      $("openCancel").onclick = null;
+      dialog.onclose = null;
+      if (dialog.open) dialog.close();
+      resolve(value);
+    };
+    $("openForm").onsubmit = (e) => {
+      e.preventDefault();
+      finish($("openPw").value);
+    };
+    $("openCancel").onclick = () => finish(null);
+    dialog.onclose = () => finish(null);
+    dialog.showModal();
+    $("openPw").focus();
+  });
+}
 
 // Reads the file in a worker that is thrown away afterwards (see
 // import-worker.js).
-function readImport(kind, bytes) {
+function readImport(kind, bytes, password) {
   return new Promise((resolve, reject) => {
     const worker = new Worker("import-worker.js", { type: "module" });
     const done = () => worker.terminate();
@@ -363,11 +415,12 @@ function readImport(kind, bytes) {
       e.preventDefault();
       reject(new Error(e.message || "worker"));
     };
-    worker.postMessage({ kind, bytes }, [bytes.buffer]);
+    worker.postMessage({ kind, bytes, password }, [bytes.buffer]);
   });
 }
 
 function importKind(file) {
+  if (/\.tmo$/i.test(file.name)) return "tmo";
   if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") return "pdf";
   if (/\.docx$/i.test(file.name)) return "word";
   if (/\.(html?|xhtml)$/i.test(file.name) || file.type === "text/html") return "html";
@@ -380,15 +433,28 @@ async function loadImport(file, kind = importKind(file)) {
     return;
   }
   if (!kind) {
-    toast("الملف ده مش Word ‎(.docx)‎ ولا PDF ولا صفحة HTML.");
+    toast("الملف ده مش .tmo ولا Word ‎(.docx)‎ ولا PDF ولا صفحة HTML.");
     return;
   }
   const name = KIND_NAME[kind];
   const data = new Uint8Array(await file.arrayBuffer());
   const reading = setTimeout(() => toast(`بنقرا ملف ${name}…`, 60000), 400);
   let doc;
+  let password;
   try {
-    doc = await readImport(kind, data);
+    for (;;) {
+      try {
+        // The worker takes the bytes; keep them for another try with a password.
+        doc = await readImport(kind, kind === "tmo" ? data.slice() : data, password);
+        break;
+      } catch (e) {
+        if (kind !== "tmo" || (e.message !== "encrypted" && e.message !== "password")) throw e;
+        clearTimeout(reading);
+        hideToast();
+        password = await askPassword(file.name, e.message === "password");
+        if (password === null) return;
+      }
+    }
   } catch (e) {
     toast(IMPORT_ERRORS[kind][e.message] || `تعذّر فتح ملف ${name}: ${e.message || e}`, 7000);
     return;
@@ -412,13 +478,25 @@ async function loadImport(file, kind = importKind(file)) {
   $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
   $("author").value = doc.author;
   $("dir").value = doc.dir;
+  const paper = paperFor(doc.page);
+  if (paper) $("paper").value = paper;
   $("src").scrollTop = 0;
   saveDraft();
   rebuild();
   saveImages();
   const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
   let note = "";
-  if (doc.source === "tmo") {
+  if (doc.source === "tmo-file") {
+    if (doc.signatures) {
+      const count = doc.signatures === 1 ? "توقيع" : doc.signatures === 2 ? "توقيعين"
+        : `${n(doc.signatures)} ${doc.signatures <= 10 ? "توقيعات" : "توقيع"}`;
+      note += ` الملف كان عليه ${count}، والتوقيع مبيتنقلش: أي تعديل بيعمل مستند جديد، ويتوقّع من جديد.`;
+    }
+    if (doc.encrypted) {
+      note += " الملف كان مقفول بكلمة سر، والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».";
+    }
+    if (!note) note = " عدّل اللي تحبه، وبعدين نزّل الملف.";
+  } else if (doc.source === "tmo") {
     note = " الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.";
   } else {
     if (doc.missing) {
@@ -433,7 +511,8 @@ async function loadImport(file, kind = importKind(file)) {
       ? " اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف."
       : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
   }
-  toast(`اتنقل محتوى «${file.name}»${pics}.${note}`, doc.source === "tmo" ? 5000 : 8000);
+  const opened = doc.source === "tmo-file" ? "اتفتح" : "اتنقل محتوى";
+  toast(`${opened} «${file.name}»${pics}.${note}`, doc.source === "tmo" ? 5000 : 8000);
 }
 
 $("wordBtn").addEventListener("click", () => $("wordFile").click());
@@ -443,7 +522,7 @@ $("wordFile").addEventListener("change", (e) => {
   if (file) loadImport(file);
 });
 
-// Dropping a Word, PDF, HTML or Markdown file on the editor opens it.
+// Dropping a .tmo, Word, PDF, HTML or Markdown file on the editor opens it.
 const writeArea = document.querySelector(".write");
 writeArea.addEventListener("dragover", (e) => {
   if (![...e.dataTransfer.types].includes("Files")) return;

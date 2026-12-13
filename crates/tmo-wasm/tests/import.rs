@@ -71,3 +71,60 @@ fn imports_a_page_for_the_editor() {
         Err("empty")
     ));
 }
+
+#[test]
+fn opens_a_tmo_file_for_editing() {
+    let read = |name: &str| {
+        std::fs::read(format!(
+            "{}/../../examples/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    };
+    let Ok(plain) = tmo_wasm::tmo_import(&read("report-ar.tmo"), None) else {
+        panic!("import")
+    };
+    assert_eq!(plain.source, "tmo-file");
+    assert_eq!(plain.dir, "rtl");
+    assert_eq!((plain.signatures, plain.encrypted), (0, false));
+    assert_eq!(plain.page, [59528, 84189]);
+    assert!(plain.markdown.starts_with("# "));
+    // Opened for editing and written again, the content is the same.
+    let original =
+        tmo_core::Document::from_file(&tmo_core::TmoFile::parse(read("report-ar.tmo")).unwrap())
+            .unwrap();
+    assert_eq!(
+        tmo_convert::markdown::to_content(&plain.markdown).blocks,
+        original.content.blocks
+    );
+
+    let Ok(signed) = tmo_wasm::tmo_import(&read("report-ar-signed.tmo"), None) else {
+        panic!("import")
+    };
+    assert!(signed.signatures > 0);
+    assert_eq!(signed.markdown, plain.markdown);
+
+    let locked = read("report-ar-locked.tmo");
+    assert!(matches!(
+        tmo_wasm::tmo_import(&locked, None),
+        Err("encrypted")
+    ));
+    assert!(matches!(
+        tmo_wasm::tmo_import(&locked, Some("wrong")),
+        Err("password")
+    ));
+    let Ok(unlocked) = tmo_wasm::tmo_import(&locked, Some("tmo-2026")) else {
+        panic!("import")
+    };
+    assert!(unlocked.encrypted);
+    assert_eq!(unlocked.markdown, plain.markdown);
+
+    let mut damaged = read("report-ar.tmo");
+    let at = damaged.len() / 2;
+    damaged[at] ^= 0xff;
+    assert!(tmo_wasm::tmo_import(&damaged, None).is_err());
+    assert!(matches!(
+        tmo_wasm::tmo_import(b"not a tmo file", None),
+        Err("invalid")
+    ));
+}

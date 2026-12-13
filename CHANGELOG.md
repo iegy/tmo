@@ -21,6 +21,12 @@ the width of the screen, in a Naskh face at a size you choose, with search
 and the outline still working. Phones open in reading mode; documents
 without fixed pages always use it, and print on the chosen paper.
 
+**Editing .tmo files.** The create page opens `.tmo` files (asking for the
+password of a locked one) and keeps their paper size; "Edit" in the viewer
+hands the open document over. Editing makes a new document, so signatures
+do not carry over, and the page says so. When the viewer's toolbar runs
+short of room, its actions keep only their icons rather than spilling out.
+
 ## v0.2.0
 
 <div dir="rtl">
