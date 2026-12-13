@@ -173,14 +173,14 @@ fn main() -> ExitCode {
     {
         let code = dropped_files(&args[1..]);
         if own_window {
-            pause();
+            more_files();
         }
         return code;
     }
     // Double-clicked: a window that would otherwise flash and close.
     if args.len() == 1 && own_window {
         println!("{WELCOME}");
-        pause();
+        more_files();
         return ExitCode::SUCCESS;
     }
     let cli = Cli::parse();
@@ -251,9 +251,9 @@ https://iegy.net/tmo/
 
 This is a command-line tool: it has no window of its own.
 
-  * Drop a Word, PDF, HTML or Markdown file on tmo.exe to make a .tmo
-    file next to it.
-  * Drop a .tmo file on tmo.exe to check it and its signatures.
+  * Drop a Word, PDF, HTML or Markdown file into this window and press
+    Enter (or drop it on tmo.exe) to make a .tmo file next to it.
+  * Drop a .tmo file the same way to check it and its signatures.
   * To read, print or write documents, use the viewer in your browser,
     https://iegy.net/tmo/view.html, and install it as an app from there.
   * For everything else, open a terminal in this folder (type cmd in the
@@ -277,11 +277,58 @@ fn own_console_window() -> bool {
     false
 }
 
-fn pause() {
+/// Keeps the window open: a file dropped into a console window is typed
+/// in as its path, so each line of paths is converted or checked in turn,
+/// until an empty line closes the window.
+fn more_files() {
     use std::io::Write;
-    print!("\nPress Enter to close this window.");
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stdin().read_line(&mut String::new());
+    loop {
+        print!("\nDrop a file into this window and press Enter, or press Enter to close: ");
+        let _ = std::io::stdout().flush();
+        let mut line = String::new();
+        match std::io::stdin().read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let paths = typed_paths(&line);
+        if paths.is_empty() {
+            return;
+        }
+        println!();
+        let _ = dropped_files(&paths);
+    }
+}
+
+/// The paths in a line typed by dropping files into a console: separated by
+/// spaces, and quoted when they contain one.
+fn typed_paths(line: &str) -> Vec<std::ffi::OsString> {
+    let mut paths = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    for c in line.trim().chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    paths.push(std::mem::take(&mut current).into());
+                    any = false;
+                }
+            }
+            c => {
+                current.push(c);
+                any = true;
+            }
+        }
+    }
+    if any && !current.is_empty() {
+        paths.push(current.into());
+    }
+    paths.retain(|p: &std::ffi::OsString| !p.is_empty());
+    paths
 }
 
 /// Converts dropped documents to `.tmo` next to them, and checks dropped
@@ -919,4 +966,30 @@ fn render(file: PathBuf, out: PathBuf, page: usize) -> Res {
     std::fs::write(&out, output)?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_paths;
+
+    fn paths(line: &str) -> Vec<String> {
+        typed_paths(line)
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn reads_paths_dropped_into_a_console() {
+        assert_eq!(
+            paths("\"C:\\Users\\NooR\\Desktop\\New folder (2)\\1.docx\"\r\n"),
+            ["C:\\Users\\NooR\\Desktop\\New folder (2)\\1.docx"]
+        );
+        assert_eq!(
+            paths("C:\\a\\تقرير.pdf \"C:\\b c\\مستند.md\""),
+            ["C:\\a\\تقرير.pdf", "C:\\b c\\مستند.md"]
+        );
+        assert!(paths("   \n").is_empty());
+        assert!(paths("\"\"").is_empty());
+    }
 }

@@ -5,9 +5,10 @@ https://github.com/iegy/tmo
 tmo is a command-line tool: it has no window of its own. On Windows,
 double-clicking tmo.exe shows how to use it. Without a terminal:
 
-    Drop a Word, PDF, HTML or Markdown file on tmo.exe: a .tmo file
-    appears next to it.
-    Drop a .tmo file on tmo.exe: it checks the file and its signatures.
+    Drop a Word, PDF, HTML or Markdown file on tmo.exe, or into the
+    window that a double-click opens and press Enter: a .tmo file
+    appears next to the original.
+    Drop a .tmo file the same way: it checks the file and its signatures.
 
 To read, print and write documents with a window, use the viewer
 (https://iegy.net/tmo/view.html) and install it as an app from there:

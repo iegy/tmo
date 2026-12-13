@@ -7,7 +7,19 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
-## Unreleased
+## v0.3.2
+
+<div dir="rtl">
+
+- **ويندوز:** لو فتحت `tmo.exe` بدبل كليك وبعدين سحبت ملف جوه النافذة السودا، كان الملف بيتكتب اسمه بس ومفيش حاجة بتحصل. دلوقتي دوس Enter بعد ما ترميه فيتحول لـ `.tmo` جنب الأصلي، وتقدر ترمي ملف ورا التاني في نفس النافذة. Enter على سطر فاضي بيقفلها.
+- **مسودة المواصفات 1.0** للمراجعة.
+
+</div>
+
+**The tool on Windows takes files dropped into its window.** Dropping a
+file into a console window types its path; the window that a
+double-click opens now reads those paths and converts or checks each
+file, one drop after another, until an empty line closes it.
 
 **Specification 1.0, release candidate 1** (`spec/tmo-spec-v1.0-rc1.md`).
 The file layout is that of 0.1, so every 0.1 file is a 1.0 file. The text
