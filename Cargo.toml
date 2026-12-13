@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "2"
-members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf", "crates/tmo-sign"]
+members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf", "crates/tmo-sign", "packages/python"]
 
 [workspace.package]
 version = "0.3.0"

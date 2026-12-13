@@ -3,11 +3,15 @@
 
 //! # tmo-wasm
 //!
-//! The TMO reader and page renderer compiled to WebAssembly, for the web
-//! viewer in `viewer/`. Opening a file checks every chunk's checksum and
+//! The library behind the web viewer, the JavaScript package and the
+//! Python package. Opening a file checks every chunk's checksum and
 //! validates the document before anything is shown, verifies its
 //! signatures, and decrypts it when given the password. The API passes plain
 //! strings and numbers; structured results are JSON.
+//!
+//! [`Opened`], [`Typesetter`] and the `*_import` functions are the native
+//! API, with errors as readable strings; the `wasm_bindgen` types wrap
+//! them for JavaScript.
 
 use serde::Serialize;
 use tmo_core::model::{Direction, Profile};
@@ -15,9 +19,19 @@ use tmo_core::{Document, TmoFile};
 use tmo_render::TextLine;
 use wasm_bindgen::prelude::*;
 
-/// An opened, verified TMO document.
-#[wasm_bindgen]
-pub struct TmoDocument {
+/// Errors of the native API, as a readable message.
+pub type Error = String;
+
+fn fail(e: impl std::fmt::Display) -> Error {
+    e.to_string()
+}
+
+fn js(e: Error) -> JsError {
+    JsError::new(&e)
+}
+
+/// An opened, verified TMO document (the native API).
+pub struct Opened {
     doc: Document,
     layers: Vec<Vec<TextLine>>,
     info: String,
@@ -69,37 +83,26 @@ pub fn is_encrypted(bytes: &[u8]) -> bool {
     TmoFile::parse(bytes.to_vec()).is_ok_and(|f| tmo_sign::is_encrypted(&f))
 }
 
-#[wasm_bindgen]
-impl TmoDocument {
-    /// Parses, verifies and validates a `.tmo` file.
-    #[wasm_bindgen(constructor)]
-    pub fn new(bytes: Vec<u8>) -> Result<TmoDocument, JsError> {
-        Self::open(bytes, None)
-    }
-
-    /// Opens a password-encrypted `.tmo` file.
-    #[wasm_bindgen(js_name = withPassword)]
-    pub fn with_password(bytes: Vec<u8>, password: &str) -> Result<TmoDocument, JsError> {
-        Self::open(bytes, Some(password))
-    }
-
-    fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<TmoDocument, JsError> {
+impl Opened {
+    /// Parses, verifies and validates a `.tmo` file, decrypting it with
+    /// `password` if it is locked.
+    pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Opened, Error> {
         let file_size = bytes.len();
-        let file = TmoFile::parse(bytes)?;
-        file.verify_all()?;
+        let file = TmoFile::parse(bytes).map_err(fail)?;
+        file.verify_all().map_err(fail)?;
         // Signatures are checked on the file as received, before decryption.
-        let signatures = tmo_sign::verify(&file)?;
+        let signatures = tmo_sign::verify(&file).map_err(fail)?;
         let encrypted = tmo_sign::is_encrypted(&file);
         let doc = if encrypted {
-            let password = password.ok_or_else(|| JsError::new("the document is encrypted"))?;
-            let plain = TmoFile::parse(tmo_sign::decrypt(&file, password)?)?;
-            Document::from_file(&plain)?
+            let password = password.ok_or("the document is encrypted")?;
+            let plain = tmo_sign::decrypt(&file, password).map_err(fail)?;
+            Document::from_file(&TmoFile::parse(plain).map_err(fail)?).map_err(fail)?
         } else {
-            Document::from_file(&file)?
+            Document::from_file(&file).map_err(fail)?
         };
-        doc.validate()?;
+        doc.validate().map_err(fail)?;
         let layers = if doc.layout.is_some() {
-            tmo_render::text_layers(&doc)?
+            tmo_render::text_layers(&doc).map_err(fail)?
         } else {
             Vec::new()
         };
@@ -118,7 +121,7 @@ impl TmoDocument {
             generator: doc.manifest.generator.as_deref(),
             format_version: format!("{major}.{minor}"),
             file_size,
-            revisions: file.revisions()?.len(),
+            revisions: file.revisions().map_err(fail)?.len(),
             pages: tmo_render::page_count(&doc),
             fonts: doc.fonts.len(),
             chunks: file
@@ -137,9 +140,9 @@ impl TmoDocument {
             encrypted,
             signatures,
         };
-        let info = serde_json::to_string(&info)?;
+        let info = serde_json::to_string(&info).map_err(fail)?;
         let bytes = file.into_bytes();
-        Ok(TmoDocument {
+        Ok(Opened {
             doc,
             layers,
             info,
@@ -147,33 +150,39 @@ impl TmoDocument {
         })
     }
 
+    /// The document itself.
+    pub fn document(&self) -> &Document {
+        &self.doc
+    }
+
+    /// The file as opened (still encrypted, if it was).
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// Number of fixed pages (0 for a reflow-only document).
-    #[wasm_bindgen(js_name = pageCount)]
     pub fn page_count(&self) -> usize {
         tmo_render::page_count(&self.doc)
     }
 
     /// `[width, height]` of a page in points.
-    #[wasm_bindgen(js_name = pageSize)]
-    pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
+    pub fn page_size(&self, index: usize) -> Result<[f64; 2], Error> {
         let page = self
             .doc
             .layout
             .as_ref()
             .and_then(|l| l.pages.get(index))
-            .ok_or_else(|| JsError::new(&format!("page {} does not exist", index + 1)))?;
-        Ok(vec![page.width as f64 / 100.0, page.height as f64 / 100.0])
+            .ok_or_else(|| format!("page {} does not exist", index + 1))?;
+        Ok([page.width as f64 / 100.0, page.height as f64 / 100.0])
     }
 
     /// The page drawn as SVG, from the embedded fonts only.
-    #[wasm_bindgen(js_name = pageSvg)]
-    pub fn page_svg(&self, index: usize) -> Result<String, JsError> {
-        Ok(tmo_render::page_to_svg(&self.doc, index)?)
+    pub fn page_svg(&self, index: usize) -> Result<String, Error> {
+        tmo_render::page_to_svg(&self.doc, index).map_err(fail)
     }
 
     /// The page's text lines as JSON (lengths in points).
-    #[wasm_bindgen(js_name = textLayer)]
-    pub fn text_layer(&self, index: usize) -> Result<String, JsError> {
+    pub fn text_layer(&self, index: usize) -> Result<String, Error> {
         #[derive(Serialize)]
         struct Line<'a> {
             block: &'a str,
@@ -191,7 +200,7 @@ impl TmoDocument {
         let lines = self
             .layers
             .get(index)
-            .ok_or_else(|| JsError::new(&format!("page {} does not exist", index + 1)))?;
+            .ok_or_else(|| format!("page {} does not exist", index + 1))?;
         let pt = |v: i32| v as f64 / 100.0;
         let out: Vec<Line> = lines
             .iter()
@@ -208,11 +217,11 @@ impl TmoDocument {
                 boxes: l.boxes.iter().map(|&[a, b]| [pt(a), pt(b)]).collect(),
             })
             .collect();
-        Ok(serde_json::to_string(&out)?)
+        serde_json::to_string(&out).map_err(fail)
     }
 
     /// Headings as JSON: `[{block, level, text, page, top}]`, top in points.
-    pub fn outline(&self) -> Result<String, JsError> {
+    pub fn outline(&self) -> Result<String, Error> {
         #[derive(Serialize)]
         struct Entry<'a> {
             block: &'a str,
@@ -221,7 +230,7 @@ impl TmoDocument {
             page: usize,
             top: f64,
         }
-        let entries = tmo_render::outline(&self.doc)?;
+        let entries = tmo_render::outline(&self.doc).map_err(fail)?;
         let out: Vec<Entry> = entries
             .iter()
             .map(|e| Entry {
@@ -232,76 +241,154 @@ impl TmoDocument {
                 top: e.top as f64 / 100.0,
             })
             .collect();
-        Ok(serde_json::to_string(&out)?)
+        serde_json::to_string(&out).map_err(fail)
     }
 
     /// The bytes of image `id` (an `IMAG` chunk: PNG, JPEG or WebP), for
     /// showing the document's content without its pages.
-    #[wasm_bindgen(js_name = imageData)]
     pub fn image_data(&self, id: u32) -> Option<Vec<u8>> {
         self.doc.images.get(&id).cloned()
     }
 
     /// The MIME type of image `id`, when it is a known picture format.
-    #[wasm_bindgen(js_name = imageType)]
     pub fn image_type(&self, id: u32) -> Option<String> {
         let data = self.doc.images.get(&id)?;
         Some(tmo_core::image::image_info(data)?.format.mime().to_owned())
     }
 
     /// The whole document as plain text, in logical order.
-    #[wasm_bindgen(js_name = plainText)]
     pub fn plain_text(&self) -> String {
         self.doc.content.plain_text()
     }
 
     /// The semantic content tree as JSON (the `CONT` chunk).
+    pub fn content_json(&self) -> Result<String, Error> {
+        serde_json::to_string(&self.doc.content).map_err(fail)
+    }
+
+    /// The document as a tagged PDF with the same look, the real text, and
+    /// the original `.tmo` attached under `name`.
+    pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let opts = tmo_pdf::PdfOptions {
+            attach: Some((name, &self.bytes)),
+            actual_text: false,
+        };
+        tmo_pdf::to_pdf(&self.doc, &opts).map_err(fail)
+    }
+
+    /// Metadata, integrity and structure as JSON.
+    pub fn info(&self) -> &str {
+        &self.info
+    }
+}
+
+/// An opened, verified TMO document.
+#[wasm_bindgen]
+pub struct TmoDocument(Opened);
+
+#[wasm_bindgen]
+impl TmoDocument {
+    /// Parses, verifies and validates a `.tmo` file.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>) -> Result<TmoDocument, JsError> {
+        Opened::open(bytes, None).map(TmoDocument).map_err(js)
+    }
+
+    /// Opens a password-encrypted `.tmo` file.
+    #[wasm_bindgen(js_name = withPassword)]
+    pub fn with_password(bytes: Vec<u8>, password: &str) -> Result<TmoDocument, JsError> {
+        Opened::open(bytes, Some(password))
+            .map(TmoDocument)
+            .map_err(js)
+    }
+
+    /// Number of fixed pages (0 for a reflow-only document).
+    #[wasm_bindgen(js_name = pageCount)]
+    pub fn page_count(&self) -> usize {
+        self.0.page_count()
+    }
+
+    /// `[width, height]` of a page in points.
+    #[wasm_bindgen(js_name = pageSize)]
+    pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
+        self.0.page_size(index).map(Vec::from).map_err(js)
+    }
+
+    /// The page drawn as SVG, from the embedded fonts only.
+    #[wasm_bindgen(js_name = pageSvg)]
+    pub fn page_svg(&self, index: usize) -> Result<String, JsError> {
+        self.0.page_svg(index).map_err(js)
+    }
+
+    /// The page's text lines as JSON (lengths in points).
+    #[wasm_bindgen(js_name = textLayer)]
+    pub fn text_layer(&self, index: usize) -> Result<String, JsError> {
+        self.0.text_layer(index).map_err(js)
+    }
+
+    /// Headings as JSON: `[{block, level, text, page, top}]`, top in points.
+    pub fn outline(&self) -> Result<String, JsError> {
+        self.0.outline().map_err(js)
+    }
+
+    /// The bytes of image `id` (PNG, JPEG or WebP).
+    #[wasm_bindgen(js_name = imageData)]
+    pub fn image_data(&self, id: u32) -> Option<Vec<u8>> {
+        self.0.image_data(id)
+    }
+
+    /// The MIME type of image `id`, when it is a known picture format.
+    #[wasm_bindgen(js_name = imageType)]
+    pub fn image_type(&self, id: u32) -> Option<String> {
+        self.0.image_type(id)
+    }
+
+    /// The whole document as plain text, in logical order.
+    #[wasm_bindgen(js_name = plainText)]
+    pub fn plain_text(&self) -> String {
+        self.0.plain_text()
+    }
+
+    /// The semantic content tree as JSON (the `CONT` chunk).
     #[wasm_bindgen(js_name = contentJson)]
     pub fn content_json(&self) -> Result<String, JsError> {
-        Ok(serde_json::to_string(&self.doc.content)?)
+        self.0.content_json().map_err(js)
     }
 
     /// The document as a tagged PDF with the same look, the real text, and
     /// the original `.tmo` attached under `name`.
     #[wasm_bindgen(js_name = toPdf)]
     pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, JsError> {
-        let opts = tmo_pdf::PdfOptions {
-            attach: Some((name, &self.bytes)),
-            actual_text: false,
-        };
-        Ok(tmo_pdf::to_pdf(&self.doc, &opts)?)
+        self.0.to_pdf(name).map_err(js)
     }
 
     /// Metadata, integrity and structure as JSON.
     pub fn info(&self) -> String {
-        self.info.clone()
+        self.0.info().to_owned()
     }
 }
 
-/// Typesets Markdown into fixed `.tmo` files, for the viewer's create page.
-/// Keeps its fonts parsed between builds, so live previews stay fast.
+/// Typesets Markdown into fixed `.tmo` files (the native API). Keeps its
+/// fonts parsed between builds, so live previews stay fast.
 #[cfg(feature = "create")]
-#[wasm_bindgen]
-pub struct TmoBuilder {
+pub struct Typesetter {
     fonts: tmo_text::FontStack,
     /// Images the Markdown can show, by the name it uses: `![alt](name)`.
     images: std::collections::HashMap<String, tmo_convert::Image>,
 }
 
 #[cfg(feature = "create")]
-#[wasm_bindgen]
-impl TmoBuilder {
+impl Typesetter {
     /// `default_font` is the built-in font (the last fallback); an optional
     /// `user_font` is tried first.
-    #[wasm_bindgen(constructor)]
-    pub fn new(default_font: Vec<u8>, user_font: Option<Vec<u8>>) -> Result<TmoBuilder, JsError> {
+    pub fn new(default_font: Vec<u8>, user_font: Option<Vec<u8>>) -> Result<Typesetter, Error> {
         let mut fonts = Vec::new();
         if let Some(f) = user_font {
-            fonts.push(tmo_text::Font::from_bytes(f, 0)?);
+            fonts.push(tmo_text::Font::from_bytes(f, 0).map_err(fail)?);
         }
-        fonts.push(tmo_text::Font::from_bytes(default_font, 0)?);
-        Ok(TmoBuilder {
-            fonts: tmo_text::FontStack::new(fonts)?,
+        fonts.push(tmo_text::Font::from_bytes(default_font, 0).map_err(fail)?);
+        Ok(Typesetter {
+            fonts: tmo_text::FontStack::new(fonts).map_err(fail)?,
             images: Default::default(),
         })
     }
@@ -309,7 +396,6 @@ impl TmoBuilder {
     /// Makes an image available as `![alt](name)`. `width` is a preferred
     /// width in tu, or 0. Returns false (and keeps nothing) unless the bytes
     /// are a PNG, JPEG or WebP file within the size limits.
-    #[wasm_bindgen(js_name = setImage)]
     pub fn set_image(&mut self, name: &str, data: Vec<u8>, width: i32) -> bool {
         let ok = tmo_core::image::image_info(&data).is_some_and(|i| i.within_limits());
         if ok {
@@ -320,13 +406,13 @@ impl TmoBuilder {
         ok
     }
 
-    #[wasm_bindgen(js_name = removeImage)]
     pub fn remove_image(&mut self, name: &str) {
         self.images.remove(name);
     }
 
-    /// Builds a `.tmo` file. `paper` is `a4` or `letter`; `dir` is `auto`,
-    /// `rtl` or `ltr`; empty `title` means the first heading.
+    /// Builds a `.tmo` file. `paper` is a paper name such as `a4`, `letter`
+    /// or `a5-landscape` (A4 when unknown); `dir` is `auto`, `rtl` or
+    /// `ltr`; empty `title` means the first heading.
     pub fn build(
         &self,
         markdown: &str,
@@ -334,7 +420,7 @@ impl TmoBuilder {
         dir: &str,
         title: &str,
         author: &str,
-    ) -> Result<Vec<u8>, JsError> {
+    ) -> Result<Vec<u8>, Error> {
         use tmo_core::model::Direction;
         let opts = tmo_convert::DocOptions {
             dir: match dir {
@@ -355,8 +441,53 @@ impl TmoBuilder {
         });
         let layout =
             tmo_layout::LayoutOptions::paper(paper).unwrap_or_else(tmo_layout::LayoutOptions::a4);
-        let doc = tmo_layout::typeset(&doc, &self.fonts, &layout)?;
-        Ok(doc.to_bytes()?)
+        let doc = tmo_layout::typeset(&doc, &self.fonts, &layout).map_err(fail)?;
+        doc.to_bytes().map_err(fail)
+    }
+}
+
+/// Typesets Markdown into fixed `.tmo` files, for the viewer's create page.
+#[cfg(feature = "create")]
+#[wasm_bindgen]
+pub struct TmoBuilder(Typesetter);
+
+#[cfg(feature = "create")]
+#[wasm_bindgen]
+impl TmoBuilder {
+    /// `default_font` is the built-in font (the last fallback); an optional
+    /// `user_font` is tried first.
+    #[wasm_bindgen(constructor)]
+    pub fn new(default_font: Vec<u8>, user_font: Option<Vec<u8>>) -> Result<TmoBuilder, JsError> {
+        Typesetter::new(default_font, user_font)
+            .map(TmoBuilder)
+            .map_err(js)
+    }
+
+    /// Makes an image available as `![alt](name)`. `width` is a preferred
+    /// width in tu, or 0. Returns false unless the bytes are a PNG, JPEG or
+    /// WebP file within the size limits.
+    #[wasm_bindgen(js_name = setImage)]
+    pub fn set_image(&mut self, name: &str, data: Vec<u8>, width: i32) -> bool {
+        self.0.set_image(name, data, width)
+    }
+
+    #[wasm_bindgen(js_name = removeImage)]
+    pub fn remove_image(&mut self, name: &str) {
+        self.0.remove_image(name)
+    }
+
+    /// Builds a `.tmo` file; see [`Typesetter::build`].
+    pub fn build(
+        &self,
+        markdown: &str,
+        paper: &str,
+        dir: &str,
+        title: &str,
+        author: &str,
+    ) -> Result<Vec<u8>, JsError> {
+        self.0
+            .build(markdown, paper, dir, title, author)
+            .map_err(js)
     }
 }
 
@@ -570,17 +701,19 @@ pub fn import_html(bytes: &[u8]) -> Result<String, JsError> {
 
 /// Encrypts a `.tmo` file with a password (spec §7.2).
 #[cfg(feature = "create")]
+pub fn encrypt(bytes: Vec<u8>, password: &str) -> Result<Vec<u8>, Error> {
+    if password.is_empty() {
+        return Err("empty password".into());
+    }
+    let file = TmoFile::parse(bytes).map_err(fail)?;
+    tmo_sign::encrypt(&file, password, tmo_sign::KdfParams::default()).map_err(fail)
+}
+
+/// [`encrypt`] for JavaScript.
+#[cfg(feature = "create")]
 #[wasm_bindgen(js_name = encryptTmo)]
 pub fn encrypt_tmo(bytes: Vec<u8>, password: &str) -> Result<Vec<u8>, JsError> {
-    if password.is_empty() {
-        return Err(JsError::new("empty password"));
-    }
-    let file = TmoFile::parse(bytes)?;
-    Ok(tmo_sign::encrypt(
-        &file,
-        password,
-        tmo_sign::KdfParams::default(),
-    )?)
+    encrypt(bytes, password).map_err(js)
 }
 
 /// The library version.

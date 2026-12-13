@@ -29,3 +29,35 @@ jobs:
       - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm
       - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features create
       - run: cargo build --target wasm32-unknown-unknown -p tmo-wasm --profile wasm --features import
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install wasm-bindgen (same version as Cargo.lock)
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          curl -sSfL "https://github.com/rustwasm/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          echo "$PWD/wasm-bindgen-$v-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - run: ./packages/js/build.sh
+      - run: npm test
+        working-directory: packages/js
+      - run: npm pack --dry-run
+        working-directory: packages/js
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ./packages/python
+      - run: python -m unittest discover -s packages/python/tests -v

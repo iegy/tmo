@@ -11,3 +11,13 @@
 /viewer/pkg-import/
 /viewer/NotoNaskhArabic-Regular.ttf
 /viewer/report-ar.tmo
+
+# JavaScript package build output
+/packages/js/dist/
+/packages/js/LICENSE
+/packages/js/NOTICE
+/packages/js/*.tgz
+
+# Python package build output
+__pycache__/
+/packages/python/python/tmo/*.so

@@ -1,0 +1,25 @@
+{
+  "name": "@iegy/tmo",
+  "version": "0.3.0",
+  "description": "Read, verify, draw, convert and create TMO (.tmo) documents: an open, Arabic-first replacement for PDF",
+  "license": "Apache-2.0",
+  "author": "Mohammed Hussein (https://iegy.net)",
+  "homepage": "https://iegy.net/tmo/",
+  "repository": { "type": "git", "url": "git+https://github.com/iegy/tmo.git", "directory": "packages/js" },
+  "keywords": ["tmo", "pdf", "arabic", "rtl", "document", "signature", "wasm"],
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./web": { "types": "./dist/web/tmo_wasm.d.ts", "default": "./dist/web/tmo_wasm.js" },
+    "./font": "./dist/fonts/NotoNaskhArabic-Regular.ttf",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "index.d.ts", "dist/", "LICENSE", "NOTICE", "README.md"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "./build.sh",
+    "test": "node --test test/*.test.js"
+  }
+}

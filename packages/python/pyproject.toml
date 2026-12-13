@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "tmo-format"
+description = "Read, verify, draw, convert and create TMO (.tmo) documents: an open, Arabic-first replacement for PDF"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Mohammed Hussein" }]
+requires-python = ">=3.9"
+keywords = ["tmo", "pdf", "arabic", "rtl", "document", "signature"]
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
+  "Topic :: Text Processing",
+  "Natural Language :: Arabic",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://iegy.net/tmo/"
+Source = "https://github.com/iegy/tmo"
+
+[tool.maturin]
+python-source = "python"
+module-name = "tmo._tmo"
+features = ["pyo3/extension-module"]

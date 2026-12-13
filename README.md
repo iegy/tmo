@@ -39,6 +39,7 @@
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
 - [ ] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)، ✅ الصور (PNG وJPEG وWebP)، ✅ من PDF (أفضل محاولة)، ✅ من HTML؛ لسه: النماذج والتعليقات
+- [ ] **المرحلة 6:** الانتشار. ✅ مكتبة JavaScript ومكتبة Python؛ لسه: ملفات اختبار التوافق، ومواصفات v1.0، وعارض لسطح المكتب
 
 ## إزاي تعمل ملف .tmo؟
 
@@ -55,9 +56,18 @@ tmo build صفحة.html -o صفحة.tmo
 
 ومقاس الورق بـ `--paper`: ‏`a3` و`a4` و`a5` و`b5` و`letter` و`legal`، وللورق بالعرض زوّد `-landscape` (مثلًا `--paper a4-landscape`).
 
-**الطباعة:** زرار «طباعة» في العارض وصفحة الكتابة (أو Ctrl+P) بيطبع كل صفحة بمقاسها الحقيقي وألوانها، من غير هوامش أو عناوين يضيفها المتصفح، والخطوط حادة لأنها رسوم متجهة. ولو اخترت «حفظ كـ PDF» من نافذة الطباعة، النص بيفضل قابل للبحث والنسخ. وملف PDF اللي TMO بيصدّره بيطلب من الطابعة المقاس الفعلي من غير تصغير.
+**الطباعة:** زرار «طباعة» في العارض وصفحة الكتابة (أو Ctrl+P) بيطبع كل صفحة بمقاسها الحقيقي وألوانها، من غير هوامش أو عناوين يضيفها المتصفح، والخطوط حادة لأنها رسوم متجهة. وعلى الكمبيوتر في Chrome وEdge، الزرار بيبعت للطابعة الخطوط الحقيقية للمستند، فالورق بيطلع بنفس حدّة أحسن PDF. ولو اخترت «حفظ كـ PDF» من نافذة الطباعة، النص بيفضل قابل للبحث والنسخ. وملف PDF اللي TMO بيصدّره بيطلب من الطابعة المقاس الفعلي من غير تصغير.
 
 الخط العربي مدمج في الأداة. ولو عندك Rust تقدر تثبّتها كده: `cargo install --git https://github.com/iegy/tmo tmo-cli`.
+
+**من برنامجك:** مكتبة لـ JavaScript ‏([`packages/js`](packages/js)، لـ Node.js والمتصفح) ومكتبة لـ Python ‏([`packages/python`](packages/python))، بنفس كود الأداة: فتح الملف والتحقق منه ومن توقيعاته، والنص والصفحات، والتحويل لـ PDF، والإنشاء من Markdown، والتوقيع والقفل بكلمة سر، والاستيراد من Word وPDF وHTML.
+
+```python
+import tmo
+doc = tmo.open("تقرير.tmo")
+print(doc.title, doc.signatures, doc.text)
+doc.save_pdf("تقرير.pdf")
+```
 
 **أول نسخة شغالة:** ملف Markdown عربي ([`examples/report-ar.md`](examples/report-ar.md)) اتحول لملف [`examples/report-ar.tmo`](examples/report-ar.tmo) من صفحتين، حجمه **29 KB بالخط المدمج**. الصفحات دي مرسومة من الملف لوحده، من غير أي خط من على الجهاز:
 
@@ -154,13 +164,16 @@ crates/tmo-convert/ Markdown, HTML, Word (.docx) and PDF to TMO, TMO content to 
 crates/tmo-cli/    The `tmo` command-line tool
 crates/tmo-pdf/    PDF export: same look, real text, tagged, original attached
 crates/tmo-sign/   Signatures (Ed25519) and password encryption (AES-256-GCM, Argon2id)
-crates/tmo-wasm/   WebAssembly bindings used by the web viewer
+crates/tmo-wasm/   The library behind the viewer and both packages (WebAssembly bindings)
+packages/js/       The JavaScript package (Node.js, browsers, bundlers)
+packages/python/   The Python package (PyO3)
 viewer/            The web viewer and create page (static HTML/CSS/JS, no build step besides the wasm)
 fonts/             Noto Naskh Arabic (OFL): the built-in font
 examples/          Sample documents
 ```
 
-Planned: forms and comments, public-key encryption, a desktop viewer.
+Planned: forms and comments, public-key encryption, a desktop viewer,
+a conformance suite and spec v1.0.
 
 ## Author
 

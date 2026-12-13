@@ -7,6 +7,16 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+**Libraries for JavaScript and Python.** `packages/js` (Node.js, browsers
+and bundlers, from the WebAssembly build) and `packages/python` (PyO3)
+open and verify documents and their signatures, give the text, pages as
+SVG, the outline and content, export PDF, typeset Markdown with pictures,
+sign, lock with a password and import Word, PDF and HTML. Both use the
+same native API in `tmo-wasm`, so they give the same answers as the
+viewer.
+
 ## v0.3.0
 
 <div dir="rtl">
