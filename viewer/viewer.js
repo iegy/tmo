@@ -978,7 +978,10 @@ $("savePdf").addEventListener("click", () => {
 // on the chosen paper.
 $("printDoc").addEventListener("click", () => {
   if (!state.doc) return;
-  if (!printDocument(state.doc)) window.print();
+  const doc = state.doc;
+  printDocument(doc, { pdf: () => doc.toPdf(state.name || "document.tmo") }).then((done) => {
+    if (!done) window.print();
+  });
 });
 window.addEventListener("beforeprint", () => {
   if (state.doc && state.doc.pageCount()) {
@@ -1112,7 +1115,7 @@ if (fileParam) {
     if (!ok) showError(`تعذّر تحميل «${fileParam}».`);
     // ?print=1 (the home page's "print the sample") opens the print dialog
     // once the pages are on screen.
-    else if (params.get("print") === "1" && state.doc) setTimeout(() => printDocument(state.doc), 400);
+    else if (params.get("print") === "1" && state.doc) setTimeout(() => $("printDoc").click(), 400);
   });
 }
 

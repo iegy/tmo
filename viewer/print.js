@@ -10,6 +10,11 @@
 // invisible text, so "Save as PDF" in the print dialog gives a file whose
 // text can still be searched and copied.
 //
+// Where the browser shows PDFs itself (Chrome, Edge and the like on a
+// computer), `printDocument` prints the document's exported PDF instead:
+// the browser's PDF printing keeps the embedded fonts and prints sharper
+// than a web page does.
+//
 // Use `printDocument(doc)` for a print button. For Ctrl+P, call
 // `preparePrint(doc)` from a `beforeprint` listener unless `printReady()`.
 //
@@ -73,14 +78,14 @@ ${pages}
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
   #${ROOT_ID} .tmo-print-page:last-child { break-after: auto; }
-  #${ROOT_ID} svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #${ROOT_ID} svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
   #${ROOT_ID} .tmo-print-text {
     position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr;
     transform: scale(${PT_TO_PX});
   }
   #${ROOT_ID} .tmo-print-text span {
     position: absolute; white-space: pre; line-height: 1; font-family: sans-serif;
-    color: transparent; transform-origin: 0 0;
+    color: #fff; transform-origin: 0 0;
   }
 }`;
 }
@@ -135,12 +140,15 @@ export function preparePrint(doc, { pages = null } = {}) {
       page.append(svg);
     }
 
+    // The text lies under the drawing (whose first shape is a white
+    // sheet) rather than over it in transparent ink: any transparency on
+    // the page makes some browsers print it as a low-resolution picture.
     const text = document.createElement("div");
     text.className = "tmo-print-text";
     text.style.width = `${w}px`;
     text.style.height = `${h}px`;
     text.append(...textSpans(JSON.parse(doc.textLayer(i))));
-    page.append(text);
+    page.prepend(text);
     root.append(page);
   }
 
@@ -158,8 +166,61 @@ export function printReady() {
   return !!root && Date.now() - Number(root.dataset.at) < 2000;
 }
 
-/** Opens the browser's print dialog for `doc`. */
-export function printDocument(doc, options) {
+const FRAME_ID = "tmo-print-pdf";
+
+// Chromium browsers print a PDF shown in a frame of the page reliably.
+// Firefox and Safari can show PDFs too but not always print them from a
+// frame, so they use the page copy.
+function printsPdfFrames() {
+  const brands = navigator.userAgentData?.brands || [];
+  return navigator.pdfViewerEnabled === true && !navigator.userAgentData?.mobile &&
+    brands.some((b) => b.brand === "Chromium");
+}
+
+// Prints PDF bytes through a hidden frame. Resolves false if the frame
+// could not print, so the caller can fall back.
+function printPdf(bytes) {
+  document.getElementById(FRAME_ID)?.remove();
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const frame = document.createElement("iframe");
+  frame.id = FRAME_ID;
+  frame.title = "print";
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+  return new Promise((resolve) => {
+    frame.addEventListener("load", () => {
+      // The PDF viewer needs a moment after load before it can print.
+      setTimeout(() => {
+        try {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+          resolve(true);
+        } catch {
+          frame.remove();
+          resolve(false);
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }, 250);
+    }, { once: true });
+    frame.src = url;
+    document.body.append(frame);
+  });
+}
+
+/**
+ * Opens the print dialog for `doc`. `pdf` is an optional function that
+ * returns the document's exported PDF bytes. Returns false when `doc` has
+ * no fixed pages.
+ */
+export async function printDocument(doc, options = {}) {
+  if (!doc.pageCount()) return false;
+  if (options.pdf && !options.pages && printsPdfFrames()) {
+    try {
+      if (await printPdf(options.pdf())) return true;
+    } catch {
+      // fall through to the page copy
+    }
+  }
   if (!preparePrint(doc, options)) return false;
   window.print();
   return true;

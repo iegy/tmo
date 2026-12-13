@@ -14,7 +14,11 @@ paper size, as vector drawings, with colours kept and nothing added by the
 browser; "Save as PDF" keeps the text searchable. Documents can use A3,
 A4, A5, B5, Letter or Legal, portrait or landscape (`--paper
 a4-landscape`). Exported PDFs ask readers to print at actual size. The
-specification gains a section on printing.
+specification gains a section on printing. On a computer, Chrome, Edge
+and other Chromium browsers print the document's PDF, built in the page,
+so the printer gets real fonts at full sharpness; elsewhere the page
+copy has no transparency, which some browsers printed as a blurred
+picture.
 
 **Reading mode.** The viewer can show any document as text that flows to
 the width of the screen, in a Naskh face at a size you choose, with search
