@@ -27,6 +27,11 @@ hands the open document over. Editing makes a new document, so signatures
 do not carry over, and the page says so. When the viewer's toolbar runs
 short of room, its actions keep only their icons rather than spilling out.
 
+**An app that opens .tmo files.** The site can be installed as an app: it
+opens `.tmo` files from the device (double-click, or "Open with") and works
+offline. The create page hands files to the viewer through IndexedDB, so
+large documents with pictures no longer hit the session storage limit.
+
 ## v0.2.0
 
 <div dir="rtl">

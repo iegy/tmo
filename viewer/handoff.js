@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
 // SPDX-License-Identifier: Apache-2.0
 //
-// Hands a file from the viewer to the create page ("Edit"). The bytes wait
-// in this browser's IndexedDB for the next page to take them; nothing leaves
-// the device.
+// Hands a file between the viewer and the create page ("Edit", "Open in
+// the viewer"). The bytes wait in this browser's IndexedDB for the next
+// page to take them; nothing leaves the device.
 
 const DB = "tmo-handoff";
 const STORE = "files";
-const KEY = "edit";
 // A file left behind (the page never opened) is ignored after this long.
 const FRESH_MS = 10 * 60 * 1000;
 
@@ -28,22 +27,22 @@ function done(tx) {
   });
 }
 
-/** Keeps the file for the create page. */
-export async function handOff(name, bytes) {
+/** Keeps the file for the next page, under `key` (`edit` or `view`). */
+export async function handOff(key, name, bytes) {
   const db = await open();
   const tx = db.transaction(STORE, "readwrite");
-  tx.objectStore(STORE).put({ name, bytes, at: Date.now() }, KEY);
+  tx.objectStore(STORE).put({ name, bytes, at: Date.now() }, key);
   await done(tx);
   db.close();
 }
 
-/** Takes the file the viewer left, once: a File, or null. */
-export async function takeHandOff() {
+/** Takes the file left under `key`, once: a File, or null. */
+export async function takeHandOff(key) {
   const db = await open();
   const tx = db.transaction(STORE, "readwrite");
   const store = tx.objectStore(STORE);
-  const req = store.get(KEY);
-  store.delete(KEY);
+  const req = store.get(key);
+  store.delete(key);
   await done(tx);
   db.close();
   const item = req.result;

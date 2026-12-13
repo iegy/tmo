@@ -64,6 +64,8 @@ img { display: block; }
   border-radius: 10px; font-weight: 600; font-size: 16px; text-decoration: none; white-space: nowrap;
   transition: background-color .15s, color .15s, border-color .15s;
 }
+button.btn { font-family: inherit; color: inherit; background: transparent; cursor: pointer; }
+button.btn[hidden] { display: none; }
 .btn.mint { background: var(--mint); color: var(--teal); }
 .btn.mint:hover { background: var(--mint-soft); }
 .btn.ghost { border-color: rgba(255, 255, 255, .55); color: #fff; }
@@ -320,6 +322,7 @@ img { display: block; }
 .way h3 { font-size: 28px; line-height: 1.5; margin-bottom: 6px; }
 .way p { margin: 0 0 18px; font-size: 16px; }
 .main-way h3 { font-size: 34px; }
+.way-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .downloads .others { font-size: 14.5px; margin: 10px 0 0; }
 .downloads .others a { margin-inline-end: 10px; white-space: nowrap; }
 .way pre {

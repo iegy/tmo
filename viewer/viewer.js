@@ -6,10 +6,11 @@
 // Nothing is sent over the network except fetching the viewer itself and,
 // on request, the bundled sample.
 
+import "./app.js";
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
 import { textSpans, preparePrint, printDocument, cleanupPrint } from "./print.js";
 import { renderBlocks, headings } from "./content.js";
-import { handOff } from "./handoff.js";
+import { handOff, takeHandOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -1013,7 +1014,7 @@ $("openOther").addEventListener("click", () => $("fileInput").click());
 async function editDocument() {
   if (!state.bytes) return;
   try {
-    await handOff(state.name || "document.tmo", state.bytes);
+    await handOff("edit", state.name || "document.tmo", state.bytes);
   } catch {
     toast("المتصفح ده مش سامح نحفظ الملف مؤقتًا. نزّله وافتحه من «فتح ملف» في صفحة الكتابة.", 7000);
     return;
@@ -1078,23 +1079,26 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(() => state.fit && layoutPages(), 120);
 });
 
-// A file handed over by the create page (same tab, session storage).
+// A file handed over by the create page ("Open in the viewer").
 const params = new URLSearchParams(location.search);
 if (params.get("from") === "create") {
-  const raw = sessionStorage.getItem("tmo-handoff");
-  sessionStorage.removeItem("tmo-handoff");
   history.replaceState(null, "", location.pathname);
-  if (raw) {
+  takeHandOff("view")
+    .then((file) => file && openFile(file))
+    .catch(() => showError("تعذّر استلام الملف من صفحة الإنشاء."));
+}
+
+// Opened from the system: a .tmo file double-clicked, or "Open with", once
+// the app is installed (manifest.webmanifest, file_handlers).
+if ("launchQueue" in window) {
+  window.launchQueue.setConsumer(async ({ files }) => {
+    if (!files || !files.length) return;
     try {
-      const { name, data } = JSON.parse(raw);
-      const bin = atob(data);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      openBytes(bytes, name);
+      openFile(await files[0].getFile());
     } catch {
-      showError("تعذّر استلام الملف من صفحة الإنشاء.");
+      showError("تعذّر فتح الملف.");
     }
-  }
+  });
 }
 
 // ?file=URL opens a document on load (same origin or CORS-enabled).

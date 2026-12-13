@@ -8,6 +8,8 @@
 //    as fixed pages or as reflowing text;
 //  - the latest release, for the version badge and the download button.
 
+import "./app.js";
+
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---------------------------------------------------------------------------
@@ -350,3 +352,28 @@ function wireLayers() {
 wireCopyTest();
 wireLayers();
 wireRelease();
+
+// "Install the app": shown only when the browser offers to install the site
+// (see manifest.webmanifest and sw.js).
+function wireInstall() {
+  const button = document.getElementById("installApp");
+  if (!button) return;
+  let offer = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    offer = e;
+    button.hidden = false;
+  });
+  button.addEventListener("click", async () => {
+    if (!offer) return;
+    offer.prompt();
+    await offer.userChoice.catch(() => null);
+    offer = null;
+    button.hidden = true;
+  });
+  window.addEventListener("appinstalled", () => {
+    offer = null;
+    button.hidden = true;
+  });
+}
+wireInstall();

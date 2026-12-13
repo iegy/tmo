@@ -6,9 +6,10 @@
 // (crates/tmo-wasm, feature `create`). Nothing leaves the browser; the
 // draft is kept in this browser's local storage.
 
+import "./app.js";
 import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, cleanupPrint } from "./print.js";
-import { takeHandOff } from "./handoff.js";
+import { handOff, takeHandOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -61,7 +62,7 @@ async function start() {
   const params = new URLSearchParams(location.search);
   if (params.has("edit")) {
     history.replaceState(null, "", location.pathname);
-    const file = await takeHandOff().catch(() => null);
+    const file = await takeHandOff("edit").catch(() => null);
     if (file) loadImport(file, "tmo");
   }
 }
@@ -243,17 +244,13 @@ $("pdfBtn").addEventListener("click", () => {
   }
 });
 
-// Hands the file to the viewer through this tab's session storage.
-$("viewBtn").addEventListener("click", () => {
+// Hands the file to the viewer (see handoff.js).
+$("viewBtn").addEventListener("click", async () => {
   if (!needBytes()) return;
-  let bin = "";
-  for (let i = 0; i < state.bytes.length; i += 0x8000) {
-    bin += String.fromCharCode.apply(null, state.bytes.subarray(i, i + 0x8000));
-  }
   try {
-    sessionStorage.setItem("tmo-handoff", JSON.stringify({ name: `${baseName()}.tmo`, data: btoa(bin) }));
+    await handOff("view", `${baseName()}.tmo`, state.bytes);
   } catch {
-    toast("الملف أكبر من إنه يتنقل للعارض؛ نزّله وافتحه");
+    toast("المتصفح ده مش سامح نحفظ الملف مؤقتًا؛ نزّله وافتحه في العارض.");
     return;
   }
   location.href = "view.html?from=create";
