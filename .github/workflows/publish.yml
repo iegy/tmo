@@ -1,0 +1,149 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+#
+# Publishes the libraries: @iegy/tmo on npm and tmo-format on PyPI.
+# Run it by hand (Actions → Publish → Run workflow) after a release.
+#
+# Both registries trust this workflow directly (trusted publishing), so no
+# password is stored here. PyPI: add a publisher for project tmo-format,
+# owner iegy, repository tmo, workflow publish.yml, environment pypi.
+# npm: the first version needs an NPM_TOKEN secret; after that, add a
+# trusted publisher on the package page (workflow publish.yml, environment
+# npm) and the secret can be removed.
+#
+# A version already on a registry is skipped, so running it twice is safe.
+
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      where:
+        description: Which registries
+        type: choice
+        options: [both, npm, pypi]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Versions agree
+        run: |
+          cargo=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          npm=$(node -p 'require("./packages/js/package.json").version')
+          if [ "$cargo" != "$npm" ]; then
+            echo "Cargo.toml says $cargo, packages/js/package.json says $npm" >&2
+            exit 1
+          fi
+          echo "version=$cargo" >> "$GITHUB_OUTPUT"
+
+  npm:
+    if: inputs.where != 'pypi'
+    needs: version
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: npm that can publish by trust
+        run: npm install -g npm@latest
+      - name: Already published?
+        id: have
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if npm view "@iegy/tmo@$VERSION" version >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install wasm-bindgen (same version as Cargo.lock)
+        if: steps.have.outputs.skip != 'true'
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          curl -sSfL "https://github.com/rustwasm/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          echo "$PWD/wasm-bindgen-$v-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - if: steps.have.outputs.skip != 'true'
+        run: ./packages/js/build.sh
+      - if: steps.have.outputs.skip != 'true'
+        run: npm test
+        working-directory: packages/js
+      - if: steps.have.outputs.skip != 'true'
+        run: npm publish --access public --provenance
+        working-directory: packages/js
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  wheels:
+    if: inputs.where != 'npm'
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-latest, target: aarch64 }
+          - { os: macos-latest, target: x86_64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: windows-latest, target: x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: auto
+          args: --release --out dist -m packages/python/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist/*.whl
+
+  sdist:
+    if: inputs.where != 'npm'
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist -m packages/python/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  pypi:
+    needs: [version, wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Test a wheel
+        run: |
+          python -m pip install --no-index --find-links dist tmo-format
+          python -c "import tmo; print(tmo.__name__, 'imports')"
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

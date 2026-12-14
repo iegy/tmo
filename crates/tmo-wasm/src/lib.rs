@@ -389,7 +389,7 @@ impl Opened {
         let fonts = tmo_text::FontStack::new(vec![
             tmo_text::Font::from_bytes(font, 0).map_err(fail)?,
             tmo_text::Font::from_bytes(
-                include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
+                include_bytes!("../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
                 0,
             )
             .map_err(fail)?,
@@ -611,7 +611,7 @@ impl Typesetter {
         // Symbols and mathematical operators the default font lacks.
         fonts.push(
             tmo_text::Font::from_bytes(
-                include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
+                include_bytes!("../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
                 0,
             )
             .map_err(fail)?,

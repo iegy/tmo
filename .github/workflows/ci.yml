@@ -59,5 +59,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install ./packages/python
+      # Installs from the source package, as pip does where no wheel fits,
+      # so a file it needs but leaves out is found here.
+      - run: python -m pip install maturin
+      - run: maturin sdist --out sdist -m packages/python/Cargo.toml
+      - run: python -m pip install sdist/*.tar.gz
       - run: python -m unittest discover -s packages/python/tests -v

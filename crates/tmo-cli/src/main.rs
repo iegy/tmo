@@ -461,8 +461,8 @@ fn free_name(path: &std::path::Path) -> PathBuf {
 /// Noto Naskh Arabic (SIL OFL 1.1, see fonts/OFL.txt): Arabic and Latin.
 const DEFAULT_FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
 /// DejaVu Sans reduced to symbols and mathematical operators (see
-/// fonts/DEJAVU-LICENSE.txt): the last fallback.
-const SYMBOLS_FONT: &[u8] = include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf");
+/// crates/tmo-wasm/fonts/DEJAVU-LICENSE.txt): the last fallback.
+const SYMBOLS_FONT: &[u8] = include_bytes!("../../tmo-wasm/fonts/DejaVuSansSymbols-subset.ttf");
 
 fn inspect(path: PathBuf) -> Res {
     let opts = ReadOptions {
