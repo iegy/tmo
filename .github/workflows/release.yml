@@ -94,3 +94,93 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "TMO $TAG" --notes-file ../notes.md \
             tmo-* SHA256SUMS.txt
+
+  # The viewer and the editor, built once, for the desktop app to carry.
+  web:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-bindgen (same version as Cargo.lock)
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          curl -sSfL "https://github.com/rustwasm/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          echo "$PWD/wasm-bindgen-$v-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - run: ./viewer/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viewer-files
+          path: viewer
+          retention-days: 1
+
+  # TMO Studio for the desktop: installers that open .tmo files.
+  desktop:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, bundles: nsis }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, bundles: dmg }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64, bundles: dmg }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64, bundles: "deb,appimage" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, bundles: "deb,appimage" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-files
+          path: viewer
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-3-dev libsoup-3.0-dev patchelf
+      - name: Build the installers
+        shell: bash
+        working-directory: desktop
+        run: |
+          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} \
+            --config "{\"version\":\"${TAG#v}\"}"
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          find "desktop/src-tauri/target/${{ matrix.target }}/release/bundle" -type f \
+            \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) | while read -r f; do
+            ext="${f##*.}"
+            cp "$f" "out/TMO-Studio-$TAG-${{ matrix.name }}.$ext"
+          done
+          ls -l out
+          [ -n "$(ls out)" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: out/*
+
+  attach:
+    needs: [release, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: installers
+          merge-multiple: true
+      - name: Add the installers to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'tmo-*' --dir all
+          cp installers/* all/
+          cd all
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber TMO-Studio-* SHA256SUMS.txt

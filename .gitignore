@@ -23,3 +23,5 @@
 # Python package build output
 __pycache__/
 /packages/python/python/tmo/*.so
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/

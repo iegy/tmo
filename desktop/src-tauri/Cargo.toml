@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "tmo-desktop"
+description = "TMO Studio for the desktop: the viewer and the editor in a window of their own, opening .tmo files"
+version = "0.3.3"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Mohammed Hussein <https://iegy.net>"]
+homepage = "https://iegy.net"
+repository = "https://github.com/iegy/tmo"
+rust-version = "1.85"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+# Not part of the main workspace: it needs the system's web view to build.
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

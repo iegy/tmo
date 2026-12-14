@@ -11,6 +11,7 @@ import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm
 import { preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
 import { markdownToDom, domToMarkdown } from "./studio.js";
+import { isDesktop, saveFile } from "./desktop.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -201,6 +202,10 @@ function firstHeading() {
 }
 
 function download(data, name, type) {
+  if (isDesktop) {
+    saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name).catch((e) => toast(`تعذّر الحفظ: ${e}`, 5000));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");
   a.href = url;

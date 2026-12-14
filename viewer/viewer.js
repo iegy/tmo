@@ -10,6 +10,7 @@ import "./app.js";
 import init, { TmoDocument, isEncrypted } from "./pkg/tmo_wasm.js";
 import { textSpans, preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { renderBlocks, headings } from "./content.js";
+import { isDesktop, saveFile, openLink, watchOpened } from "./desktop.js";
 import { handOff, takeHandOff } from "./handoff.js";
 
 const $ = (id) => document.getElementById(id);
@@ -39,6 +40,8 @@ const READ_SIZES = [14, 15, 16, 17, 18, 19, 20, 22, 24, 27, 30, 34];
 const MODE_KEY = "tmo-viewer-mode";
 
 const ready = init();
+// In the desktop app, the files the system opens with it.
+ready.then(() => watchOpened((bytes, name) => openBytes(bytes, name)));
 
 // ---------------------------------------------------------------- opening
 
@@ -439,6 +442,10 @@ function missingRequired() {
 }
 
 function download(bytes, type, name) {
+  if (isDesktop) {
+    saveFile(bytes, name).catch((e) => toast(`تعذّر الحفظ: ${e}`, 5000));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
   a.href = url;
@@ -485,7 +492,8 @@ function followLink(e, href) {
   // Links are data (spec §5): the address is shown and opened only on
   // the reader's say-so.
   if (window.confirm(`فتح هذا الرابط؟\n\n${href}`)) {
-    window.open(href, "_blank", "noopener,noreferrer");
+    if (isDesktop) openLink(href).catch(() => {});
+    else window.open(href, "_blank", "noopener,noreferrer");
   }
 }
 
@@ -1122,14 +1130,7 @@ function buildExtras() {
         const data = state.doc.attachmentData(f.id);
         if (!data) return;
         // Always as an opaque download, whatever the file claims to be.
-        const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = f.name;
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        download(data, "application/octet-stream", f.name);
       });
       li.append(name, meta, save);
       ul.append(li);
