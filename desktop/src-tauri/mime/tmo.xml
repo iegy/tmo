@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net) -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-tmo">
+    <comment>TMO document</comment>
+    <comment xml:lang="ar">مستند TMO</comment>
+    <magic priority="80">
+      <match type="string" offset="0" value="\x89TMO\r\n\x1a\n"/>
+    </magic>
+    <glob pattern="*.tmo"/>
+  </mime-type>
+</mime-info>

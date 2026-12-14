@@ -7,6 +7,11 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.4.1
+
+**Linux installer registers the `.tmo` file type**, so file managers
+recognise the files and offer TMO Studio for them.
+
 ## v0.4.0
 
 <div dir="rtl">
