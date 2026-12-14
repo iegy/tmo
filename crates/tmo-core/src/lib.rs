@@ -41,6 +41,6 @@ pub mod writer;
 pub use chunk::{ChunkEntry, ChunkType, Encoding};
 pub use document::Document;
 pub use error::{Error, Result};
-pub use extras::{Annotation, AnnotationKind, Attachment};
+pub use extras::{Annotation, AnnotationKind, Attachment, FormValue};
 pub use reader::{ReadOptions, Revision, TmoFile};
 pub use writer::Writer;

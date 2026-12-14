@@ -11,7 +11,68 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::model::{is_valid_color, Content};
+use crate::model::{is_valid_color, Block, Content, FieldKind};
+
+/// The value of a form field (spec §4.9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FormValue {
+    /// The value of a checkbox.
+    Bool(bool),
+    /// The text of a text field, or the chosen option.
+    Text(String),
+}
+
+/// The `form` chunk.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct FormValues {
+    pub values: BTreeMap<String, FormValue>,
+}
+
+/// The longest text a form field takes when it sets no `max_length`.
+pub const MAX_FIELD_TEXT: usize = 100_000;
+
+pub(crate) fn validate_form(values: &BTreeMap<String, FormValue>, content: &Content) -> Result<()> {
+    let mut fields: HashMap<&str, &Block> = HashMap::new();
+    let mut problem = None;
+    content.for_each_block(|b| {
+        if let Block::Field { name, .. } = b {
+            if fields.insert(name.as_str(), b).is_some() {
+                problem.get_or_insert(format!("two fields are named `{name}`"));
+            }
+        }
+    });
+    if let Some(p) = problem {
+        return invalid(p);
+    }
+    for (name, value) in values {
+        let Some(Block::Field {
+            field,
+            options,
+            max_length,
+            ..
+        }) = fields.get(name.as_str())
+        else {
+            return invalid(format!("a value for `{name}`, which is not a field"));
+        };
+        let ok = match (field, value) {
+            (FieldKind::Checkbox, FormValue::Bool(_)) => true,
+            (FieldKind::Choice, FormValue::Text(t)) => t.is_empty() || options.contains(t),
+            (FieldKind::Text, FormValue::Text(t)) => {
+                !t.contains(['\n', '\r'])
+                    && t.chars().count() <= max_length.map_or(MAX_FIELD_TEXT, |m| m as usize)
+            }
+            (FieldKind::Multiline, FormValue::Text(t)) => {
+                t.chars().count() <= max_length.map_or(MAX_FIELD_TEXT, |m| m as usize)
+            }
+            _ => false,
+        };
+        if !ok {
+            return invalid(format!("the value of `{name}` does not fit the field"));
+        }
+    }
+    Ok(())
+}
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T> {
     Err(Error::InvalidDocument(msg.into()))

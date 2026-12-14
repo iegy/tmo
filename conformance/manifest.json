@@ -518,6 +518,69 @@
     "description": "A CMYK colour with a percent above 100."
   },
   {
+    "file": "valid/form-fields.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "Form fields: a choice, a checkbox and a line of text, with their boxes."
+  },
+  {
+    "file": "valid/form-answers.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.9",
+    "description": "Answers to the fields, in the form chunk."
+  },
+  {
+    "file": "invalid/form-answer-for-missing-field.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.9",
+    "description": "An answer for a field that does not exist."
+  },
+  {
+    "file": "invalid/form-answer-wrong-type.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.9",
+    "description": "Text given to a checkbox."
+  },
+  {
+    "file": "invalid/form-answer-not-an-option.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.9",
+    "description": "A choice answered with something that is not one of its options."
+  },
+  {
+    "file": "invalid/form-answer-too-long.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.9",
+    "description": "A text answer longer than the field's max_length."
+  },
+  {
+    "file": "invalid/form-duplicate-name.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "Two fields with the same name."
+  },
+  {
+    "file": "invalid/form-choice-without-options.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A choice field with no options."
+  },
+  {
+    "file": "invalid/field-item-on-other-block.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A field item that names a block that is not a field."
+  },
+  {
     "file": "valid/math.tmo",
     "expect": "accept",
     "level": "MUST",

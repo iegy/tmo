@@ -111,6 +111,16 @@ fn block(b: &Block, names: Names) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Block::Toc { .. } => "[TOC]".to_string(),
+        // A form field is a ```form block of JSON.
+        Block::Field { .. } => {
+            let mut v = serde_json::to_value(b).unwrap_or_default();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("type");
+                o.remove("id");
+                o.remove("style");
+            }
+            format!("```form\n{v}\n```")
+        }
         Block::Math { text, .. } => format!("$$\n{text}\n$$"),
         // Markdown has no drawings: keep the description.
         Block::Drawing { alt, .. } => format!("*[{}]*", escape(alt)),
@@ -270,6 +280,7 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
                 .iter()
                 .flatten()
                 .for_each(|c| collect_inline(&c.blocks, out)),
+            Block::Field { label, .. } => out.push(escape(label)),
             Block::Toc { .. } | Block::PageBreak { .. } | Block::Footnote { .. } => {}
         }
     }

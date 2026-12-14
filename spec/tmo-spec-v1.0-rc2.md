@@ -169,7 +169,7 @@ letter** carries meaning:
 | `IMAG` | critical | 0..n | One image per chunk; `id` = image id (§4.5) |
 | `meta` | ancillary | 0 or 1 | Document metadata (§4.6) |
 | `anno` | ancillary | 0 or 1 | Annotations: comments and highlights (§4.8) |
-| `form` | ancillary | 0 or 1 | Form fields (reserved, 0.2) |
+| `form` | ancillary | 0 or 1 | Answers to the form's fields (§4.9) |
 | `atch` | ancillary | 0 or 1 | The list of attached files (§4.7) |
 | `file` | ancillary | 0..n | One attached file per chunk; `id` = file id (§4.7) |
 | `sign` | ancillary | 0..n | Digital signatures (§7.1) |
@@ -241,7 +241,7 @@ Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
 optional `lang`), `quote` (with `blocks`), `page_break`, `toc`, and
-`footnote` (with `blocks`), `drawing`, and `math`.
+`footnote` (with `blocks`), `drawing`, `math`, and `field`.
 
 A `math` block is a display equation: its `text` (not empty) is written in
 **linear Unicode notation**, for example `x² + y² = z²`, `∑ᵢ aᵢ`, `√(b² − 4ac)`
@@ -250,6 +250,19 @@ read it. Layout engines set it on its own line, centred, **left to right**
 whatever the document's direction, and give it a `block` like a paragraph.
 It MAY have an `alt`: how to read it aloud, which MUST NOT be empty. A
 reader SHOULD use a font that has the mathematical symbols.
+
+A `field` block is a place where the reader types or ticks an answer. It has
+a `name` (not empty, **unique** in the document: the answer is stored under
+it), a `label` (not empty: the question, drawn above the box and used as its
+accessible name) and a `kind`: `text` (one line), `multiline`, `checkbox` or
+`choice`. A `choice` has `options` (a list of different, non-empty strings)
+and no other kind has any. Optional: `required` (the reader's software asks
+for it before saving; default false), `max_length` (characters, > 0, only for
+`text` and `multiline`) and `width` (tu, > 0; the text width when absent;
+ignored for a checkbox, which is square). The answers are **not** part of the
+content: they live in the `form` chunk (§4.9), so filling a form changes
+nothing that was signed. In Markdown a field is a ` ```form ` block holding
+this object as JSON.
 
 A `drawing` block is a vector picture: a `width` and `height` in tu (> 0)
 and `shapes`, drawn in that box and scaled down, shapes and all, to fit
@@ -445,7 +458,7 @@ The origin is the **top-left** corner of the page, y grows downward.
     index (Unicode scalar values) in the block's text. Selection and copy
     use this map. The text itself always comes from `CONT`.
   - `block`, when present, MUST name a `CONT` block that has text (a
-    heading, paragraph, code or math block), and every `clusters` pair MUST
+    heading, paragraph, code, math or field block; for a field, its label), and every `clusters` pair MUST
     point inside the run's glyphs and the block's text, in increasing
     glyph order.
   - `size` is the font size in tu and MUST be greater than 0.
@@ -472,6 +485,11 @@ The origin is the **top-left** corner of the page, y grows downward.
   nothing. A layout engine writes one for each linked run of text and for
   each entry of a table of contents.
   Vector shapes are `path` items.
+- `field` items (`block`, `x`, `y`, `w`, `h`, with `w`, `h` > 0) are the box of
+  a `field` block, which `block` MUST name. A layout engine draws the label as
+  text and the empty box as rectangles, then writes one `field` item; readers
+  put their control (a text box, a check box, a menu) over it. The item draws
+  nothing itself.
 - Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB, or `cmyk(c, m, y, k)` for
   print: four whole percents from 0 to 100, separated by commas (spaces
   allowed), no transparency. A reader MUST refuse any other form. A CMYK
@@ -618,6 +636,29 @@ Readers show annotations over the page or the text and MAY hide them; they
 are never part of the document's text, so copying and searching ignore
 them. Exporters may map them to the target format's own annotations.
 
+### 4.9 `form`: answers to form fields
+
+What readers filled into the document's `field` blocks (§4.2). Like
+annotations (§4.8), answers live outside `CONT` and are added in a new
+revision (§6), so the content and everything signed before stay as they were.
+
+```json
+{ "values": { "full_name": "محمد حسين", "city": "أسوان", "agree": true } }
+```
+
+Each key MUST be the `name` of a `field` block, and the value MUST fit it:
+a `checkbox` takes `true` or `false`; a `choice` takes one of its `options`
+(or the empty string for none); `text` takes a string with no line break and
+`multiline` a string, both of at most `max_length` characters (at most
+100 000 when it is absent). A reader MUST refuse a file whose answers do not
+fit. A field with no answer has no entry. The chunk is ancillary: a reader that
+ignores it shows the empty form.
+
+A reader that lets people fill a form MUST keep the original bytes: it writes
+the answers as a new revision of a copy (§6) and MUST NOT alter the file it
+opened. It SHOULD ask for `required` fields before saving. An exporter to PDF
+maps each field to the PDF's own form field and fills it with the answer.
+
 ## 5. Security requirements
 
 These are not options. They define the format.
@@ -635,6 +676,8 @@ These are not options. They define the format.
    against the file size before reading.
 5. Attached files (§4.7) are data. A reader MUST NOT open or run them; it
    may only save them where the user chooses.
+6. Form answers (§4.9) are data. They have no calculations, scripts or
+   validation code, and a reader MUST NOT send them anywhere by itself.
 
 ## 6. Incremental updates (revisions)
 
@@ -819,3 +862,5 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - Vector drawings: the `drawing` block (§4.2) and `path` items (§4.3).
 - Equations: the `math` block (§4.2).
 - Print colours: `cmyk(c, m, y, k)` wherever a colour is allowed (§4.3).
+- Forms: the `field` block (§4.2), `field` items (§4.3) and the `form` chunk,
+  reserved until now, is defined (§4.9).

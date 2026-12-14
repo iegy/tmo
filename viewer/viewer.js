@@ -31,6 +31,8 @@ const state = {
   readSize: 19,   // reading mode text size, px
   imageUrls: [],
   readHits: [],   // reading mode search: Range objects
+  fields: [],     // form fields of the open document
+  answers: {},    // what the reader filled in, by field name
 };
 
 const READ_SIZES = [14, 15, 16, 17, 18, 19, 20, 22, 24, 27, 30, 34];
@@ -252,6 +254,7 @@ function buildDocument(name) {
   state.hit = -1;
   $("searchHits").textContent = "";
 
+  buildForm();
   buildReading();
 
   for (let i = 0; i < count; i++) {
@@ -356,7 +359,115 @@ function onVisible(entries) {
       p.layer.append(link);
     }
     p.el.prepend(svg);
+    addControls(p, +e.target.dataset.index);
   }
+}
+
+// ---------------------------------------------------------------- forms
+
+function buildForm() {
+  state.fields = [];
+  state.answers = {};
+  try {
+    state.fields = JSON.parse(state.doc.fields());
+  } catch {}
+  for (const f of state.fields) if (f.value != null) state.answers[f.name] = f.value;
+  $("saveForm").hidden = state.fields.length === 0;
+}
+
+/** Real controls over the boxes the page leaves for fields. Nothing here
+ *  runs the document's code: the answers are plain values. */
+function addControls(p, index) {
+  for (const f of state.fields) {
+    for (const b of f.boxes) {
+      if (b.page !== index) continue;
+      let el;
+      if (f.kind === "checkbox") {
+        el = document.createElement("input");
+        el.type = "checkbox";
+        el.checked = state.answers[f.name] === true;
+        el.addEventListener("change", () => (state.answers[f.name] = el.checked));
+      } else if (f.kind === "choice") {
+        el = document.createElement("select");
+        el.append(new Option("", ""));
+        for (const o of f.options) el.append(new Option(o, o));
+        el.value = state.answers[f.name] || "";
+        el.addEventListener("change", () => (state.answers[f.name] = el.value));
+      } else {
+        el = document.createElement(f.kind === "multiline" ? "textarea" : "input");
+        if (f.kind === "text") el.type = "text";
+        if (f.max_length) el.maxLength = f.max_length;
+        el.value = state.answers[f.name] || "";
+        el.addEventListener("input", () => (state.answers[f.name] = el.value));
+      }
+      el.className = "field-ctl";
+      el.dataset.field = f.name;
+      el.setAttribute("aria-label", f.label);
+      if (f.required) el.required = true;
+      if (state.info && state.info.rtl) el.dir = "rtl";
+      el.style.left = `${b.x}px`;
+      el.style.top = `${b.y}px`;
+      el.style.width = `${b.w}px`;
+      el.style.height = `${b.h}px`;
+      el.style.fontSize = `${Math.max(8, Math.min(b.h * 0.55, 14))}px`;
+      p.layer.append(el);
+    }
+  }
+}
+
+/** Shows the same answers in every control of the document, whichever mode
+ *  made them. */
+function syncFields() {
+  for (const el of document.querySelectorAll("[data-field]")) {
+    const v = state.answers[el.dataset.field];
+    if (el.type === "checkbox") el.checked = v === true;
+    else el.value = v || "";
+  }
+}
+
+/** The open document with what the reader filled in. */
+function filledBytes() {
+  return state.doc.fill(JSON.stringify(state.answers));
+}
+
+function missingRequired() {
+  return state.fields.filter((f) => {
+    if (!f.required) return false;
+    const v = state.answers[f.name];
+    return f.kind === "checkbox" ? v !== true : !v;
+  });
+}
+
+function download(bytes, type, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+$("saveForm").addEventListener("click", () => {
+  const missing = missingRequired();
+  if (missing.length) {
+    toast(`حقول مطلوبة لم تُملأ: ${missing.map((f) => f.label).join("، ")}`, 5000);
+    return;
+  }
+  try {
+    const name = (state.name || "document.tmo").replace(/\.tmo$/i, "") + "-معبأ.tmo";
+    download(filledBytes(), "application/octet-stream", name);
+    toast("حُفظت نسخة معبّأة. الأصل لم يتغير، والتوقيعات القديمة ما زالت صالحة");
+  } catch (e) {
+    toast(`تعذّر الحفظ: ${messageOf(e)}`, 5000);
+  }
+});
+
+/** The document to export: with the answers, when there are any. */
+function exportDoc() {
+  if (!Object.keys(state.answers).length) return { doc: state.doc, free: false };
+  return { doc: new TmoDocument(filledBytes()), free: true };
 }
 
 /** A link on a page: a place in the document, or an address shown first. */
@@ -702,6 +813,7 @@ function buildReading() {
   box.lang = state.info.lang || "";
   const urls = new Map();
   renderBlocks(box, state.content.blocks, {
+    answers: state.answers,
     image: (id) => {
       if (urls.has(id)) return urls.get(id);
       const data = state.doc.imageData(id);
@@ -745,6 +857,7 @@ function setMode(mode, remember = false) {
       // Private mode: the choice lasts for this page only.
     }
   }
+  syncFields();
   clearHits();
   if (read) setReadSize(state.readSize);
   else layoutPages();
@@ -1083,15 +1196,14 @@ function toast(text, ms = 2200) {
 $("savePdf").addEventListener("click", () => {
   try {
     const name = state.name || "document.tmo";
-    const pdf = state.doc.toPdf(name);
-    const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name.replace(/\.tmo$/i, "") + ".pdf";
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const out = exportDoc();
+    let pdf;
+    try {
+      pdf = out.doc.toPdf(name);
+    } finally {
+      if (out.free) out.doc.free();
+    }
+    download(pdf, "application/pdf", name.replace(/\.tmo$/i, "") + ".pdf");
     toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله");
   } catch (e) {
     toast(`تعذّر إنشاء PDF: ${e.message || e}`);
@@ -1105,7 +1217,16 @@ $("savePdf").addEventListener("click", () => {
 $("printDoc").addEventListener("click", () => {
   if (!state.doc) return;
   const doc = state.doc;
-  printDocument(doc, { pdf: () => doc.toPdf(state.name || "document.tmo") }).then((done) => {
+  printDocument(doc, {
+    pdf: () => {
+      const out = exportDoc();
+      try {
+        return out.doc.toPdf(state.name || "document.tmo");
+      } finally {
+        if (out.free) out.doc.free();
+      }
+    },
+  }).then((done) => {
     if (!done) window.print();
   });
 });

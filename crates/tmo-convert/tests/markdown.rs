@@ -248,3 +248,41 @@ fn display_math_becomes_a_math_block_and_back() {
     let again = to_content(&back);
     assert_eq!(again.plain_text(), c.plain_text());
 }
+
+#[test]
+fn form_blocks_become_fields_and_back() {
+    let md = "# طلب\n\n```form\n{\"name\":\"city\",\"kind\":\"choice\",\"label\":\"المدينة\",\"options\":[\"القاهرة\",\"أسوان\"],\"required\":true}\n```\n\n```form\n{\"name\":\"agree\",\"kind\":\"checkbox\",\"label\":\"أوافق\"}\n```\n\n```form\nnot a field\n```\n";
+    let c = to_content(md);
+    c.validate().unwrap();
+    let Block::Field {
+        name,
+        field,
+        options,
+        required,
+        ..
+    } = &c.blocks[1]
+    else {
+        panic!("{:?}", c.blocks[1]);
+    };
+    assert_eq!(
+        (name.as_str(), *field, options.len(), *required),
+        ("city", FieldKind::Choice, 2, true)
+    );
+    assert!(matches!(
+        c.blocks[2],
+        Block::Field {
+            field: FieldKind::Checkbox,
+            ..
+        }
+    ));
+    // Something that is not a field stays code.
+    assert!(matches!(c.blocks[3], Block::Code { .. }));
+    // A field with no options is no field.
+    let bad = to_content("```form\n{\"name\":\"x\",\"kind\":\"choice\",\"label\":\"س\"}\n```\n");
+    assert!(matches!(bad.blocks[0], Block::Code { .. }));
+    let back = tmo_convert::markdown::from_content(&c);
+    assert!(back.contains("```form\n{"), "{back}");
+    let again = to_content(&back);
+    assert_eq!(again.plain_text(), c.plain_text());
+    assert!(matches!(&again.blocks[1], Block::Field { name, .. } if name == "city"));
+}

@@ -14,9 +14,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tmo_core::model::{
-    Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout,
-    LinkItem, Margins, Mark, Page, PageSetup, PathItem, Profile, RectItem, Shape, SimpleMark, Span,
-    VAlign,
+    Align, Block, BlockStyle, Border, Cell, Direction, FieldItem, FieldKind, GlyphItem, ImageItem,
+    Item, Layout, LinkItem, Margins, Mark, Page, PageSetup, PathItem, Profile, RectItem, Shape,
+    SimpleMark, Span, VAlign,
 };
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle, SpanStyle};
@@ -209,6 +209,7 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
         images: doc.images.clone(),
         attachments: doc.attachments.clone(),
         annotations: doc.annotations.clone(),
+        form: doc.form.clone(),
     };
     out.validate()?;
     Ok(out)
@@ -798,6 +799,7 @@ impl Engine<'_> {
             Block::Quote { .. } => (0, base / 4),
             Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
             Block::Math { .. } => (base / 4, base),
+            Block::Field { .. } => (0, base),
             Block::Image { .. } | Block::Drawing { .. } => (0, base * 3 / 4),
             Block::Toc { .. } => (0, base * 3 / 4),
             Block::PageBreak { page, .. } => {
@@ -899,6 +901,13 @@ impl Engine<'_> {
                 caption,
                 ..
             } => self.drawing(flow, id, (*width, *height), shapes, caption, inner, ctx)?,
+            Block::Field {
+                id,
+                field,
+                label,
+                width,
+                ..
+            } => self.field(flow, id, *field, label, *width, inner, ctx)?,
             Block::Toc { levels, .. } => self.toc(flow, *levels, inner, ctx)?,
             Block::PageBreak { .. } | Block::Footnote { .. } => None,
         };
@@ -1902,6 +1911,69 @@ impl Engine<'_> {
         Ok(None)
     }
 
+    /// A form field: its label, then the box a reader fills in.
+    #[allow(clippy::too_many_arguments)]
+    fn field(
+        &self,
+        flow: &mut Flow,
+        id: &str,
+        kind: FieldKind,
+        label: &str,
+        width: Option<i32>,
+        area: Area,
+        ctx: Ctx,
+    ) -> Result<Baseline> {
+        let base = self.opts.base_size;
+        let (bw, bh) = match kind {
+            FieldKind::Checkbox => (base * 3 / 2, base * 3 / 2),
+            FieldKind::Multiline => (width.unwrap_or(area.width), base * 6),
+            FieldKind::Text | FieldKind::Choice => (width.unwrap_or(area.width), base * 2),
+        };
+        let bw = bw.clamp(1, area.width.max(1));
+        let gap = base / 4;
+        let rich = Rich::plain(label);
+        let set = TextSet {
+            align: ctx.align.unwrap_or(Align::Start),
+            rtl: ctx.rtl,
+            keep: bh + gap,
+            ..TextSet::new(base, self.color(ctx))
+        };
+        let first = self.text(flow, Some(id), &rich, &set, area)?;
+        flow.y += gap;
+        flow.ensure(bh);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+        let x = if rtl {
+            area.x + area.width - bw
+        } else {
+            area.x
+        };
+        let y = flow.y;
+        let edge = (base / 14).max(6);
+        flow.push(Item::Rect(RectItem {
+            x,
+            y,
+            w: bw,
+            h: bh,
+            fill: self.opts.muted_color.clone(),
+        }));
+        flow.push(Item::Rect(RectItem {
+            x: x + edge,
+            y: y + edge,
+            w: (bw - 2 * edge).max(0),
+            h: (bh - 2 * edge).max(0),
+            fill: "#FFFFFF".to_owned(),
+        }));
+        flow.push(Item::Field(FieldItem {
+            block: id.to_owned(),
+            x,
+            y,
+            w: bw,
+            h: bh,
+        }));
+        flow.y += bh;
+        Ok(first)
+    }
+
     fn image_placeholder(&self, flow: &mut Flow, alt: &str, area: Area) -> Result<()> {
         let base = self.opts.base_size;
         let h = base * 6;
@@ -2170,6 +2242,11 @@ fn translate(item: Item, dx: i32, dy: i32) -> Item {
             p.x += dx;
             p.y += dy;
             Item::Path(p)
+        }
+        Item::Field(mut f) => {
+            f.x += dx;
+            f.y += dy;
+            Item::Field(f)
         }
     }
 }

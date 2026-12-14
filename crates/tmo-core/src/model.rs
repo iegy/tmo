@@ -137,6 +137,30 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
+    /// A form field a reader fills in. Its value is not part of the
+    /// content: it goes in the `form` chunk (spec §4.9).
+    Field {
+        id: String,
+        /// The name the value is stored under; unique in the document.
+        name: String,
+        #[serde(rename = "kind")]
+        field: FieldKind,
+        /// What the field asks for.
+        label: String,
+        /// The choices of a `choice` field.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
+        /// The most characters a text field takes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_length: Option<u32>,
+        /// Width of the box in tu; the text width when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<i32>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
+    },
     /// A display equation in linear Unicode notation (`x² + y² = z²`),
     /// centred and set left to right.
     Math {
@@ -495,6 +519,7 @@ impl Block {
             | Block::Image { id, .. }
             | Block::Drawing { id, .. }
             | Block::Math { id, .. }
+            | Block::Field { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
             | Block::Footnote { id, .. }
@@ -554,6 +579,10 @@ impl Block {
                 for b in blocks {
                     b.write_text(out);
                 }
+            }
+            Block::Field { label, .. } => {
+                out.push_str(label);
+                out.push('\n');
             }
             Block::Toc { .. } | Block::PageBreak { .. } => {}
         }
@@ -797,6 +826,7 @@ impl Block {
             | Block::Image { style, .. }
             | Block::Drawing { style, .. }
             | Block::Math { style, .. }
+            | Block::Field { style, .. }
             | Block::Code { style, .. }
             | Block::Quote { style, .. }
             | Block::Footnote { style, .. }
@@ -815,6 +845,38 @@ impl Block {
                 check_spans(content)
             }
             Block::Image { caption, .. } => check_spans(caption),
+            Block::Field {
+                name,
+                label,
+                field,
+                options,
+                max_length,
+                width,
+                ..
+            } => {
+                if name.trim().is_empty() || label.trim().is_empty() {
+                    return Err("a field needs a name and a label".into());
+                }
+                if *field == FieldKind::Choice {
+                    if options.is_empty() || options.iter().any(|o| o.trim().is_empty()) {
+                        return Err("a choice field needs non-empty options".into());
+                    }
+                    let mut seen = std::collections::HashSet::new();
+                    if !options.iter().all(|o| seen.insert(o)) {
+                        return Err("a choice field has an option twice".into());
+                    }
+                } else if !options.is_empty() {
+                    return Err("only a choice field has options".into());
+                }
+                if max_length.is_some() && !matches!(field, FieldKind::Text | FieldKind::Multiline)
+                {
+                    return Err("only a text field has a max_length".into());
+                }
+                if max_length == &Some(0) || width.is_some_and(|w| w <= 0) {
+                    return Err("max_length and width must be greater than 0".into());
+                }
+                Ok(())
+            }
             Block::Math { text, alt, .. } => {
                 if text.trim().is_empty() {
                     return Err("an equation is empty".into());
@@ -900,6 +962,7 @@ impl Block {
                 Some(content.iter().map(|s| s.text.as_str()).collect())
             }
             Block::Code { text, .. } | Block::Math { text, .. } => Some(text.clone()),
+            Block::Field { label, .. } => Some(label.clone()),
             _ => None,
         }
     }
@@ -930,6 +993,19 @@ pub enum Item {
     Link(LinkItem),
     /// A vector shape.
     Path(PathItem),
+    /// Where a form field's box is: readers put the control here.
+    Field(FieldItem),
+}
+
+/// The box of a form field on a page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FieldItem {
+    /// The `field` block it belongs to.
+    pub block: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 /// A vector shape: path data (see [`crate::path`]), filled, stroked or
@@ -1051,6 +1127,20 @@ pub struct RectItem {
 
 fn default_toc_levels() -> u8 {
     3
+}
+
+/// What kind of value a form field takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    /// One line of text.
+    Text,
+    /// Several lines of text.
+    Multiline,
+    /// On or off.
+    Checkbox,
+    /// One of the field's options.
+    Choice,
 }
 
 /// A colour: sRGB with optional transparency, or CMYK for print.

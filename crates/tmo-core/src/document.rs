@@ -9,8 +9,8 @@ use crate::chunk::ChunkType;
 use crate::chunk::Encoding;
 use crate::error::{Error, Result};
 use crate::extras::{
-    validate_annotations, validate_attachments, Annotation, AnnotationList, Attachment,
-    AttachmentEntry, AttachmentList,
+    validate_annotations, validate_attachments, validate_form, Annotation, AnnotationList,
+    Attachment, AttachmentEntry, AttachmentList, FormValue, FormValues,
 };
 use crate::model::{is_valid_color, Block, Content, Item, Layout, Manifest, Metadata, Profile};
 use crate::reader::TmoFile;
@@ -33,6 +33,8 @@ pub struct Document {
     pub attachments: BTreeMap<u32, Attachment>,
     /// The `anno` chunk: readers' comments and marks.
     pub annotations: Vec<Annotation>,
+    /// The `form` chunk: what was filled in, by field name.
+    pub form: BTreeMap<String, FormValue>,
 }
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T> {
@@ -51,6 +53,7 @@ impl Document {
             images: BTreeMap::new(),
             attachments: BTreeMap::new(),
             annotations: Vec::new(),
+            form: BTreeMap::new(),
         }
     }
 
@@ -98,6 +101,10 @@ impl Document {
             true => serde_json::from_slice::<AnnotationList>(&json(ChunkType::ANNO)?)?.annotations,
             false => Vec::new(),
         };
+        let form = match file.has(ChunkType::FORM, 0) {
+            true => serde_json::from_slice::<FormValues>(&json(ChunkType::FORM)?)?.values,
+            false => BTreeMap::new(),
+        };
         let doc = Document {
             manifest,
             content,
@@ -107,6 +114,7 @@ impl Document {
             images,
             attachments,
             annotations,
+            form,
         };
         doc.validate_against(file)?;
         Ok(doc)
@@ -119,6 +127,7 @@ impl Document {
         self.content.validate()?;
         validate_attachments(&self.attachments)?;
         validate_annotations(&self.annotations, &self.content)?;
+        validate_form(&self.form, &self.content)?;
         for (&id, data) in &self.images {
             if id == 0 {
                 return invalid("image ids start at 1");
@@ -168,8 +177,12 @@ impl Document {
         // Length in characters of every block that has text.
         let mut text_len: HashMap<&str, usize> = HashMap::new();
         let mut ids = std::collections::HashSet::new();
+        let mut field_ids = std::collections::HashSet::new();
         self.content.for_each_block(|b| {
             ids.insert(b.id());
+            if matches!(b, Block::Field { .. }) {
+                field_ids.insert(b.id());
+            }
             if let Some(t) = b.own_text() {
                 text_len.insert(b.id(), t.chars().count());
             }
@@ -245,6 +258,11 @@ impl Document {
                             return invalid(format!("page {page_no}: bad rectangle"));
                         }
                     }
+                    Item::Field(f) => {
+                        if !field_ids.contains(f.block.as_str()) || f.w <= 0 || f.h <= 0 {
+                            return invalid(format!("page {page_no}: bad form field box"));
+                        }
+                    }
                     Item::Path(p) => {
                         if let Some(block) = &p.block {
                             if !ids.contains(block.as_str()) {
@@ -276,6 +294,44 @@ impl Document {
         Ok(())
     }
 
+    /// The form fields in the content, in reading order.
+    pub fn fields(&self) -> Vec<&Block> {
+        let mut out = Vec::new();
+        self.content.for_each_block(|b| {
+            if matches!(b, Block::Field { .. }) {
+                out.push(b);
+            }
+        });
+        out
+    }
+
+    /// Fills in the field called `name` from text as a person would type it:
+    /// `yes`/`no`/`true`/`false`/`on`/`off` for a checkbox, an option for a
+    /// choice. An empty value clears the field.
+    pub fn set_field(&mut self, name: &str, raw: &str) -> Result<()> {
+        let Some(Block::Field { field, .. }) = self
+            .fields()
+            .into_iter()
+            .find(|b| matches!(b, Block::Field { name: n, .. } if n == name))
+        else {
+            return invalid(format!("no field is named `{name}`"));
+        };
+        if raw.is_empty() {
+            self.form.remove(name);
+            return Ok(());
+        }
+        let value = match field {
+            crate::model::FieldKind::Checkbox => match raw.to_ascii_lowercase().as_str() {
+                "yes" | "true" | "on" | "1" => FormValue::Bool(true),
+                "no" | "false" | "off" | "0" => FormValue::Bool(false),
+                _ => return invalid(format!("`{raw}` is not yes or no")),
+            },
+            _ => FormValue::Text(raw.to_owned()),
+        };
+        self.form.insert(name.to_owned(), value);
+        validate_form(&self.form, &self.content)
+    }
+
     /// Writes the document's attachments and annotations into `existing`
     /// (the file it was read from) as a new revision. Nothing else changes,
     /// so earlier revisions and their signatures stay valid. Attached files
@@ -283,6 +339,7 @@ impl Document {
     pub fn write_extras(&self, existing: Vec<u8>) -> Result<Vec<u8>> {
         validate_attachments(&self.attachments)?;
         validate_annotations(&self.annotations, &self.content)?;
+        validate_form(&self.form, &self.content)?;
         let file = TmoFile::parse(existing)?;
         if file.has(ChunkType::LOCK, 0) {
             return invalid("the file is encrypted: decrypt it first");
@@ -300,7 +357,12 @@ impl Document {
         let old: Vec<(ChunkType, u32)> = file
             .entries()
             .iter()
-            .filter(|e| matches!(e.ty, ChunkType::ATCH | ChunkType::ANNO | ChunkType::FILE))
+            .filter(|e| {
+                matches!(
+                    e.ty,
+                    ChunkType::ATCH | ChunkType::ANNO | ChunkType::FILE | ChunkType::FORM
+                )
+            })
             .map(|e| (e.ty, e.id))
             .collect();
         let mut w = Writer::update(file.into_bytes())?;
@@ -323,6 +385,12 @@ impl Document {
                 annotations: self.annotations.clone(),
             };
             w.add_chunk_auto(ChunkType::ANNO, 0, &serde_json::to_vec(&list)?)?;
+        }
+        if !self.form.is_empty() {
+            let values = FormValues {
+                values: self.form.clone(),
+            };
+            w.add_chunk_auto(ChunkType::FORM, 0, &serde_json::to_vec(&values)?)?;
         }
         w.finish()
     }
@@ -373,6 +441,12 @@ impl Document {
                 annotations: self.annotations.clone(),
             };
             w.add_chunk_auto(ChunkType::ANNO, 0, &serde_json::to_vec(&list)?)?;
+        }
+        if !self.form.is_empty() {
+            let values = FormValues {
+                values: self.form.clone(),
+            };
+            w.add_chunk_auto(ChunkType::FORM, 0, &serde_json::to_vec(&values)?)?;
         }
         w.finish()
     }

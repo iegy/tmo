@@ -37,6 +37,7 @@ fn sample_doc() -> Document {
         images: Default::default(),
         attachments: Default::default(),
         annotations: Default::default(),
+        form: Default::default(),
     }
 }
 
@@ -462,4 +463,107 @@ fn colours_are_srgb_or_cmyk() {
     ] {
         assert!(!is_valid_color(bad), "{bad}");
     }
+}
+
+fn field(id: &str, name: &str, kind: FieldKind) -> Block {
+    Block::Field {
+        id: id.into(),
+        name: name.into(),
+        field: kind,
+        label: format!("سؤال {name}"),
+        options: if kind == FieldKind::Choice {
+            vec!["نعم".into(), "لا".into()]
+        } else {
+            Vec::new()
+        },
+        required: false,
+        max_length: if kind == FieldKind::Text {
+            Some(5)
+        } else {
+            None
+        },
+        width: None,
+        style: Default::default(),
+    }
+}
+
+fn form_doc() -> Document {
+    let mut doc = sample_doc();
+    doc.content.blocks.extend([
+        field("f1", "name", FieldKind::Text),
+        field("f2", "agree", FieldKind::Checkbox),
+        field("f3", "answer", FieldKind::Choice),
+        field("f4", "notes", FieldKind::Multiline),
+    ]);
+    doc
+}
+
+#[test]
+fn form_answers_are_a_new_revision_and_must_fit_their_fields() {
+    let doc = form_doc();
+    let first = doc.to_bytes().unwrap();
+
+    let mut filled = doc.clone();
+    filled.set_field("name", "محمد").unwrap();
+    filled.set_field("agree", "yes").unwrap();
+    filled.set_field("answer", "نعم").unwrap();
+    filled.set_field("notes", "سطر\nثان").unwrap();
+    let second = filled.write_extras(first.clone()).unwrap();
+    assert!(second.starts_with(&first), "earlier bytes are not touched");
+    let back = Document::from_file(&TmoFile::parse(second.clone()).unwrap()).unwrap();
+    assert_eq!(back.form["agree"], FormValue::Bool(true));
+    assert_eq!(back.form["notes"], FormValue::Text("سطر\nثان".into()));
+    assert_eq!(back, filled);
+
+    // Clearing a field takes it out; nothing left, no chunk left.
+    let mut cleared = back.clone();
+    for n in ["name", "agree", "answer", "notes"] {
+        cleared.set_field(n, "").unwrap();
+    }
+    let third = cleared.write_extras(second).unwrap();
+    let back = Document::from_file(&TmoFile::parse(third).unwrap()).unwrap();
+    assert!(back.form.is_empty());
+
+    // What does not fit is refused, whatever way it got there.
+    let mut d = doc.clone();
+    assert!(d.set_field("nope", "x").is_err(), "no such field");
+    assert!(d.set_field("name", "ستة أحرف").is_err(), "over max_length");
+    assert!(
+        d.set_field("name", "a\nb").is_err(),
+        "line break in one line"
+    );
+    assert!(d.set_field("agree", "maybe").is_err(), "not yes or no");
+    assert!(d.set_field("answer", "ربما").is_err(), "not an option");
+    d.form.insert("agree".into(), FormValue::Text("yes".into()));
+    assert!(d.to_bytes().is_err(), "text in a checkbox");
+    let mut d = doc.clone();
+    d.form.insert("ghost".into(), FormValue::Bool(true));
+    assert!(d.to_bytes().is_err(), "value for a missing field");
+}
+
+#[test]
+fn fields_need_unique_names_and_sensible_settings() {
+    let mut doc = form_doc();
+    doc.content
+        .blocks
+        .push(field("f5", "name", FieldKind::Text));
+    assert!(doc.to_bytes().is_err(), "two fields with one name");
+
+    let mut doc = form_doc();
+    if let Block::Field { options, .. } = &mut doc.content.blocks[4] {
+        options.clear();
+    }
+    assert!(doc.to_bytes().is_err(), "a choice with no options");
+
+    let mut doc = form_doc();
+    if let Block::Field { options, .. } = &mut doc.content.blocks[2] {
+        options.push("x".into());
+    }
+    assert!(doc.to_bytes().is_err(), "options on a checkbox");
+
+    let mut doc = form_doc();
+    if let Block::Field { name, .. } = &mut doc.content.blocks[2] {
+        name.clear();
+    }
+    assert!(doc.to_bytes().is_err(), "a field with no name");
 }

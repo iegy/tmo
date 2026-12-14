@@ -1109,6 +1109,96 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Forms (§4.2, §4.9).
+    let form = || {
+        explode(&typeset(
+            "# استمارة\n\n```form\n{\"name\":\"city\",\"kind\":\"choice\",\"label\":\"المدينة\",\"options\":[\"القاهرة\",\"أسوان\"],\"required\":true}\n```\n\n```form\n{\"name\":\"agree\",\"kind\":\"checkbox\",\"label\":\"أوافق\"}\n```\n\n```form\n{\"name\":\"nick\",\"kind\":\"text\",\"label\":\"الاسم\",\"max_length\":8}\n```\n",
+            "a5",
+            &[],
+        ))
+    };
+    s.accept(
+        "form-fields",
+        "§4.2",
+        "Form fields: a choice, a checkbox and a line of text, with their boxes.",
+        Raw::new(form()).bytes(),
+    );
+    let answered = |values: Value| {
+        let mut chunks = form();
+        chunks.push(json_chunk("form", &json!({ "values": values })));
+        chunks
+    };
+    s.accept(
+        "form-answers",
+        "§4.9",
+        "Answers to the fields, in the form chunk.",
+        Raw::new(answered(
+            json!({"city": "أسوان", "agree": true, "nick": "محمد"}),
+        ))
+        .bytes(),
+    );
+    for (name, description, values) in [
+        (
+            "form-answer-for-missing-field",
+            "An answer for a field that does not exist.",
+            json!({"nope": "x"}),
+        ),
+        (
+            "form-answer-wrong-type",
+            "Text given to a checkbox.",
+            json!({"agree": "yes"}),
+        ),
+        (
+            "form-answer-not-an-option",
+            "A choice answered with something that is not one of its options.",
+            json!({"city": "الجيزة"}),
+        ),
+        (
+            "form-answer-too-long",
+            "A text answer longer than the field's max_length.",
+            json!({"nick": "عشرة أحرف طويلة"}),
+        ),
+    ] {
+        s.reject(
+            name,
+            "§4.9",
+            description,
+            Raw::new(answered(values)).bytes(),
+        );
+    }
+    let mut chunks = form();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][2]["name"] = json!("city")
+    });
+    s.reject(
+        "form-duplicate-name",
+        "§4.2",
+        "Two fields with the same name.",
+        Raw::new(chunks).bytes(),
+    );
+    let mut chunks = form();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][1]["options"] = json!([]);
+    });
+    s.reject(
+        "form-choice-without-options",
+        "§4.2",
+        "A choice field with no options.",
+        Raw::new(chunks).bytes(),
+    );
+    let mut chunks = form();
+    edit_json(&mut chunks, "LAYT", |l| {
+        let items = l["pages"][0]["items"].as_array_mut().unwrap();
+        let f = items.iter_mut().find(|i| i["kind"] == "field").unwrap();
+        f["block"] = json!("b1");
+    });
+    s.reject(
+        "field-item-on-other-block",
+        "§4.3",
+        "A field item that names a block that is not a field.",
+        Raw::new(chunks).bytes(),
+    );
+
     // Equations.
     let math = || {
         explode(&typeset(

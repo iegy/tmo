@@ -166,6 +166,20 @@ enum Command {
     },
     /// List the comments and highlights readers added.
     Notes { file: PathBuf },
+    /// List the form fields of a document and what is filled in.
+    Fields { file: PathBuf },
+    /// Fill in form fields, as a new revision (signatures over earlier
+    /// revisions stay valid). Give each answer as `name=value`.
+    Fill {
+        file: PathBuf,
+        /// `name=value`; a checkbox takes yes or no, and an empty value
+        /// clears the field.
+        #[arg(required = true)]
+        answers: Vec<String>,
+        /// Output file; defaults to filling the file in place.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Show the header, revisions and chunks of a file.
     Inspect { file: PathBuf },
     /// Verify every checksum and the document rules. Exit code 1 on failure.
@@ -230,6 +244,8 @@ fn main() -> ExitCode {
         Command::Extract { file, name, out } => extract(file, name, out),
         Command::Detach { file, name, out } => detach(file, name, out),
         Command::Notes { file } => notes(file),
+        Command::Fields { file } => fields(file),
+        Command::Fill { file, answers, out } => fill(file, answers, out),
         Command::Inspect { file } => inspect(file),
         Command::Validate { file } => validate(file),
         Command::Text { file } => text(file),
@@ -606,6 +622,56 @@ fn detach(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
     Ok(())
 }
 
+fn fields(path: PathBuf) -> Res {
+    let doc = Document::from_file(&open_plain(&path)?)?;
+    let list = doc.fields();
+    if list.is_empty() {
+        println!("no form fields");
+    }
+    for b in list {
+        if let Block::Field {
+            name,
+            field,
+            label,
+            options,
+            required,
+            ..
+        } = b
+        {
+            let value = match doc.form.get(name) {
+                Some(tmo_core::FormValue::Bool(v)) => v.to_string(),
+                Some(tmo_core::FormValue::Text(t)) => format!("{t:?}"),
+                None => "-".into(),
+            };
+            let opts = if options.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", options.join(" | "))
+            };
+            let req = if *required { " (required)" } else { "" };
+            println!("{name}: {field:?}{opts}{req} «{label}» = {value}");
+        }
+    }
+    Ok(())
+}
+
+fn fill(path: PathBuf, answers: Vec<String>, out: Option<PathBuf>) -> Res {
+    let file = open_plain(&path)?;
+    let mut doc = Document::from_file(&file)?;
+    for a in answers {
+        let (name, value) = a
+            .split_once('=')
+            .ok_or_else(|| format!("`{a}` is not name=value"))?;
+        doc.set_field(name, value)?;
+        println!("{name} set");
+    }
+    let bytes = doc.write_extras(file.into_bytes())?;
+    let out = out.unwrap_or(path);
+    std::fs::write(&out, bytes)?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
 fn notes(path: PathBuf) -> Res {
     let doc = Document::from_file(&open_plain(&path)?)?;
     if doc.annotations.is_empty() {
@@ -695,6 +761,7 @@ fn sample(out: PathBuf) -> Res {
         images: Default::default(),
         attachments: Default::default(),
         annotations: Default::default(),
+        form: Default::default(),
     };
     std::fs::write(&out, doc.to_bytes()?)?;
     println!("wrote {}", out.display());

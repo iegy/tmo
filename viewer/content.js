@@ -144,7 +144,9 @@ function spans(parent, list) {
  *
  * Options:
  * - `headingBase`: the HTML level of a level-1 heading (default 1);
- * - `image(id)`: a URL for image `id`, or null to show its description.
+ * - `image(id)`: a URL for image `id`, or null to show its description;
+ * - `answers`: an object holding what was filled in, by field name; form
+ *   fields in the content read and write it.
  */
 export function renderBlocks(parent, blocks, options = {}) {
   const base = options.headingBase || 1;
@@ -268,6 +270,41 @@ export function renderBlocks(parent, blocks, options = {}) {
           list.append(li);
         }
         el.append(list);
+        break;
+      }
+      case "field": {
+        el = document.createElement("div");
+        el.className = "form-field";
+        const label = document.createElement("label");
+        const text = document.createElement("span");
+        text.textContent = b.label || "";
+        let input;
+        const answers = options.answers || {};
+        if (b.kind === "checkbox") {
+          input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = answers[b.name] === true;
+          input.addEventListener("change", () => (answers[b.name] = input.checked));
+          label.append(input, text);
+        } else {
+          if (b.kind === "choice") {
+            input = document.createElement("select");
+            input.append(new Option("", ""));
+            for (const o of b.options || []) input.append(new Option(o, o));
+            input.value = answers[b.name] || "";
+            input.addEventListener("change", () => (answers[b.name] = input.value));
+          } else {
+            input = document.createElement(b.kind === "multiline" ? "textarea" : "input");
+            if (b.kind !== "multiline") input.type = "text";
+            if (b.max_length) input.maxLength = b.max_length;
+            input.value = answers[b.name] || "";
+            input.addEventListener("input", () => (answers[b.name] = input.value));
+          }
+          label.append(text, input);
+        }
+        if (b.required) input.required = true;
+        input.dataset.field = b.name;
+        el.append(label);
         break;
       }
       case "page_break":

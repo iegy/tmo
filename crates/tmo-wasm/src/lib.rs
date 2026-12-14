@@ -296,6 +296,80 @@ impl Opened {
         serde_json::to_string(&self.doc.content).map_err(fail)
     }
 
+    /// The form's fields as JSON, with where each box is:
+    /// `[{name, kind, label, options, required, max_length, value,
+    /// boxes: [{page, x, y, w, h}]}]`, boxes in points.
+    pub fn fields(&self) -> Result<String, Error> {
+        use tmo_core::model::{Block, Item};
+        let mut boxes: std::collections::HashMap<&str, Vec<serde_json::Value>> = Default::default();
+        if let Some(layout) = &self.doc.layout {
+            for (p, page) in layout.pages.iter().enumerate() {
+                for item in &page.items {
+                    if let Item::Field(f) = item {
+                        boxes
+                            .entry(f.block.as_str())
+                            .or_default()
+                            .push(serde_json::json!({
+                                "page": p,
+                                "x": f.x as f64 / 100.0,
+                                "y": f.y as f64 / 100.0,
+                                "w": f.w as f64 / 100.0,
+                                "h": f.h as f64 / 100.0,
+                            }));
+                    }
+                }
+            }
+        }
+        let list: Vec<serde_json::Value> = self
+            .doc
+            .fields()
+            .into_iter()
+            .filter_map(|b| {
+                let Block::Field {
+                    id,
+                    name,
+                    field,
+                    label,
+                    options,
+                    required,
+                    max_length,
+                    ..
+                } = b
+                else {
+                    return None;
+                };
+                Some(serde_json::json!({
+                    "name": name,
+                    "kind": field,
+                    "label": label,
+                    "options": options,
+                    "required": required,
+                    "max_length": max_length,
+                    "value": self.doc.form.get(name),
+                    "boxes": boxes.get(id.as_str()).cloned().unwrap_or_default(),
+                }))
+            })
+            .collect();
+        serde_json::to_string(&list).map_err(fail)
+    }
+
+    /// The file with the answers filled in as a new revision, so signatures
+    /// over earlier revisions stay valid. `answers` is JSON,
+    /// `{name: "text" | true | false}`; an empty text clears a field.
+    pub fn fill(&self, answers: &str) -> Result<Vec<u8>, Error> {
+        let answers: std::collections::BTreeMap<String, tmo_core::FormValue> =
+            serde_json::from_str(answers).map_err(fail)?;
+        let mut doc = self.doc.clone();
+        for (name, value) in answers {
+            let raw = match value {
+                tmo_core::FormValue::Bool(b) => b.to_string(),
+                tmo_core::FormValue::Text(t) => t,
+            };
+            doc.set_field(&name, &raw).map_err(fail)?;
+        }
+        doc.write_extras(self.bytes.clone()).map_err(fail)
+    }
+
     /// The document as a tagged PDF with the same look, the real text, and
     /// the original `.tmo` attached under `name`.
     pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, Error> {
@@ -393,6 +467,17 @@ impl TmoDocument {
     /// Comments and highlights readers added, as JSON.
     pub fn annotations(&self) -> Result<String, JsError> {
         self.0.annotations().map_err(js)
+    }
+
+    /// The form's fields as JSON, with where each box is.
+    pub fn fields(&self) -> Result<String, JsError> {
+        self.0.fields().map_err(js)
+    }
+
+    /// The file with the answers (JSON, `{name: value}`) filled in, as a
+    /// new revision.
+    pub fn fill(&self, answers: &str) -> Result<Vec<u8>, JsError> {
+        self.0.fill(answers).map_err(js)
     }
 
     /// The semantic content tree as JSON (the `CONT` chunk).

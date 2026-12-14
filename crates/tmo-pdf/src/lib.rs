@@ -27,8 +27,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
-use tmo_core::model::{Block, GlyphItem, Item};
+use tmo_core::model::{Block, FieldKind, GlyphItem, Item};
 use tmo_core::Document;
+use tmo_core::FormValue;
 use tmo_render::{OutlineEntry, RenderError, TextLine};
 use ttf_parser::{name_id, Face, GlyphId};
 
@@ -270,6 +271,11 @@ impl Tree {
             }
             Block::Math { id, .. } => {
                 let e = self.add("Formula", Some(parent), w);
+                self.by_block.insert(id.clone(), e);
+            }
+            // The label is text; the box is a widget annotation.
+            Block::Field { id, .. } => {
+                let e = self.add("P", Some(parent), w);
                 self.by_block.insert(id.clone(), e);
             }
             Block::Code { id, .. } => {
@@ -899,7 +905,7 @@ fn page_content(
     for (item, slot) in items.iter().zip(&order) {
         match item {
             // Clickable areas are annotations, not drawing.
-            Item::Link(_) => {}
+            Item::Link(_) | Item::Field(_) => {}
             Item::Rect(r) => {
                 out.push_str("/Artifact BMC\nq\n");
                 fill(&mut out, &r.fill, &mut page);
@@ -1424,6 +1430,127 @@ fn links(layout: &tmo_core::model::Layout, page_objs: &[(u32, u32)]) -> Vec<Vec<
         .collect()
 }
 
+/// Form fields as widget annotations, with the values filled in. Returns
+/// the widgets of each page and every field object for the AcroForm.
+fn form_widgets(
+    doc: &Document,
+    layout: &tmo_core::model::Layout,
+    page_objs: &[(u32, u32)],
+    w: &mut Writer,
+) -> (Vec<Vec<u32>>, Vec<u32>) {
+    let mut per_page: Vec<Vec<u32>> = vec![Vec::new(); layout.pages.len()];
+    let mut all = Vec::new();
+    let mut fields: HashMap<&str, &Block> = HashMap::new();
+    doc.content.for_each_block(|b| {
+        if matches!(b, Block::Field { .. }) {
+            fields.insert(b.id(), b);
+        }
+    });
+    let right = doc.manifest.dir == tmo_core::model::Direction::Rtl;
+    for (p, page) in layout.pages.iter().enumerate() {
+        for item in &page.items {
+            let Item::Field(f) = item else { continue };
+            let Some(Block::Field {
+                name,
+                field,
+                label,
+                options,
+                required,
+                max_length,
+                ..
+            }) = fields.get(f.block.as_str())
+            else {
+                continue;
+            };
+            let obj = w.alloc();
+            let rect = format!(
+                "[{} {} {} {}]",
+                num(pt(f.x)),
+                num(pt(page.height - f.y - f.h)),
+                num(pt(f.x + f.w)),
+                num(pt(page.height - f.y))
+            );
+            let value = doc.form.get(name);
+            let mut d = format!(
+                "<< /Type /Annot /Subtype /Widget /Rect {rect} /F 4 /P {} 0 R /T {} /TU {}",
+                page_objs[p].0,
+                text(name),
+                text(label)
+            );
+            let mut flags: u32 = if *required { 2 } else { 0 };
+            match field {
+                FieldKind::Text | FieldKind::Multiline => {
+                    if *field == FieldKind::Multiline {
+                        flags |= 1 << 12;
+                    }
+                    let _ = write!(
+                        d,
+                        " /FT /Tx /DA (/Helv 0 Tf 0 g) /Q {}",
+                        if right { 2 } else { 0 }
+                    );
+                    if let Some(m) = max_length {
+                        let _ = write!(d, " /MaxLen {m}");
+                    }
+                    if let Some(FormValue::Text(t)) = value {
+                        let _ = write!(d, " /V {}", text(t));
+                    }
+                }
+                FieldKind::Choice => {
+                    flags |= 1 << 17;
+                    let opts: Vec<String> = options.iter().map(|o| text(o)).collect();
+                    let _ = write!(d, " /FT /Ch /DA (/Helv 0 Tf 0 g) /Opt [{}]", opts.join(" "));
+                    if let Some(FormValue::Text(t)) =
+                        value.filter(|v| !matches!(v, FormValue::Text(t) if t.is_empty()))
+                    {
+                        let _ = write!(d, " /V {}", text(t));
+                    }
+                }
+                FieldKind::Checkbox => {
+                    let on = matches!(value, Some(FormValue::Bool(true)));
+                    let (cw, ch) = (pt(f.w), pt(f.h));
+                    let yes = w.alloc();
+                    let off = w.alloc();
+                    let cross = format!(
+                        "q 0 G {} w {} {} m {} {} l S {} {} m {} {} l S Q",
+                        num(cw / 10.0),
+                        num(cw * 0.2),
+                        num(ch * 0.2),
+                        num(cw * 0.8),
+                        num(ch * 0.8),
+                        num(cw * 0.2),
+                        num(ch * 0.8),
+                        num(cw * 0.8),
+                        num(ch * 0.2)
+                    );
+                    let bbox = format!("/BBox [0 0 {} {}]", num(cw), num(ch));
+                    w.stream(
+                        yes,
+                        &format!("/Type /XObject /Subtype /Form {bbox}"),
+                        cross.as_bytes(),
+                        true,
+                    );
+                    w.stream(
+                        off,
+                        &format!("/Type /XObject /Subtype /Form {bbox}"),
+                        b"",
+                        true,
+                    );
+                    let state = if on { "Yes" } else { "Off" };
+                    let _ = write!(
+                        d,
+                        " /FT /Btn /V /{state} /AS /{state} /AP << /N << /Yes {yes} 0 R /Off {off} 0 R >> >>"
+                    );
+                }
+            }
+            let _ = write!(d, " /Ff {flags} >>");
+            w.obj(obj, &d);
+            per_page[p].push(obj);
+            all.push(obj);
+        }
+    }
+    (per_page, all)
+}
+
 /// A URL as a PDF string of 7-bit ASCII: other bytes percent-encoded,
 /// parentheses and backslashes escaped.
 fn uri_string(url: &str) -> String {
@@ -1495,6 +1622,17 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     // text is on.
     let annots = annotations(doc, layout, &page_objs, &mut w);
     let link_annots = links(layout, &page_objs);
+    let (widgets, form_fields) = form_widgets(doc, layout, &page_objs, &mut w);
+    let helv = if form_fields.is_empty() {
+        None
+    } else {
+        let o = w.alloc();
+        w.obj(
+            o,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        );
+        Some(o)
+    };
 
     // Pages.
     let texts = texts(doc);
@@ -1555,6 +1693,13 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
                         .map(|o| format!("{o} 0 R"))
                         .collect();
                     refs.extend(link_annots.get(i).into_iter().flatten().cloned());
+                    refs.extend(
+                        widgets
+                            .get(i)
+                            .into_iter()
+                            .flatten()
+                            .map(|o| format!("{o} 0 R")),
+                    );
                     if refs.is_empty() {
                         String::new()
                     } else {
@@ -1769,6 +1914,17 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
             " /Names << /EmbeddedFiles << /Names [{}] >> >> /AF [{}]",
             names.join(" "),
             refs.join(" ")
+        );
+    }
+    if let Some(helv) = helv {
+        // Readers draw the controls themselves (`NeedAppearances`); no
+        // script is involved.
+        let fields: Vec<String> = form_fields.iter().map(|o| format!("{o} 0 R")).collect();
+        let _ = write!(
+            c,
+            " /AcroForm << /Fields [{}] /NeedAppearances true /DA (/Helv 0 Tf 0 g) \
+             /DR << /Font << /Helv {helv} 0 R >> >> >>",
+            fields.join(" ")
         );
     }
     c.push_str(" >>");

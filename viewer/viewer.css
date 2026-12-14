@@ -237,6 +237,14 @@ a.mark { text-decoration: none; }
   line-height: 1;
   font-family: sans-serif;
 }
+.layer .field-ctl {
+  position: absolute; z-index: 2; box-sizing: border-box; margin: 0; padding: 0 6px;
+  background: rgba(9, 105, 218, 0.07); border: 0; border-radius: 2px; color: #0b1f33;
+  font-family: "TMO Naskh", system-ui, sans-serif; resize: none; direction: inherit;
+}
+.layer textarea.field-ctl { padding: 4px 6px; line-height: 1.5; }
+.layer .field-ctl:focus-visible { outline: 2px solid var(--accent, #0969da); background: rgba(9, 105, 218, 0.12); }
+.layer input[type="checkbox"].field-ctl { padding: 0; accent-color: var(--accent, #0969da); cursor: pointer; }
 .layer .page-link { position: absolute; display: block; border-radius: 2px; z-index: 1; }
 .layer .page-link:hover, .layer .page-link:focus-visible { background: rgba(9, 105, 218, 0.12); outline: none; }
 .layer span::selection { background: var(--select); color: transparent; }
@@ -409,3 +417,14 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
   .seal.stamp svg { animation: none; }
   * { scroll-behavior: auto !important; }
 }
+
+/* Form fields in reading mode */
+.reading .form-field { margin: 0 0 1.1em; }
+.reading .form-field label { display: flex; flex-direction: column; gap: 0.35em; font-size: 0.95em; }
+.reading .form-field label:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 0.6em; }
+.reading .form-field input[type="text"], .reading .form-field select, .reading .form-field textarea {
+  font: inherit; padding: 0.5em 0.7em; border: 1px solid var(--line, #c4ccd4); border-radius: 6px;
+  background: rgba(9, 105, 218, 0.05); color: inherit; max-width: 100%;
+}
+.reading .form-field textarea { min-height: 6em; resize: vertical; }
+.reading .form-field input[type="checkbox"] { width: 1.15em; height: 1.15em; accent-color: var(--accent, #0969da); }

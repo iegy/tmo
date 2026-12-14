@@ -207,6 +207,9 @@ fn svg_page(
                     );
                 }
             }
+            // The box is drawn by the rectangles around it; readers add
+            // the control.
+            Item::Field(_) => {}
             Item::Path(p) => {
                 let Ok(path) = tmo_core::path::Path::parse(&p.shape.d) else {
                     continue;

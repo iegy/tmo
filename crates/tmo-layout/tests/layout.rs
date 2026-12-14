@@ -1099,3 +1099,61 @@ fn equations_are_centred_and_left_to_right_in_an_rtl_document() {
         "{middle}"
     );
 }
+
+#[test]
+fn form_fields_get_a_labelled_box_the_reader_can_fill() {
+    let field = |id: &str, name: &str, kind: FieldKind| Block::Field {
+        id: id.into(),
+        name: name.into(),
+        field: kind,
+        label: format!("سؤال {name}"),
+        options: if kind == FieldKind::Choice {
+            vec!["أ".into(), "ب".into()]
+        } else {
+            Vec::new()
+        },
+        required: false,
+        max_length: None,
+        width: if kind == FieldKind::Checkbox {
+            None
+        } else {
+            Some(20_000)
+        },
+        style: Default::default(),
+    };
+    let src = doc(
+        Direction::Rtl,
+        vec![
+            para("p", "املأ البيانات"),
+            field("f1", "one", FieldKind::Text),
+            field("f2", "two", FieldKind::Multiline),
+            field("f3", "three", FieldKind::Checkbox),
+            field("f4", "four", FieldKind::Choice),
+        ],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let page = &fixed.layout.as_ref().unwrap().pages[0];
+    let boxes: Vec<&FieldItem> = page
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Field(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(boxes.len(), 4);
+    // Each box sits below its label, in order, and a multiline box is taller.
+    assert!(boxes.windows(2).all(|w| w[0].y + w[0].h < w[1].y));
+    assert!(boxes[1].h > boxes[0].h);
+    assert_eq!(boxes[0].w, 20_000);
+    assert_eq!(boxes[2].w, boxes[2].h, "a checkbox is square");
+    // In a right-to-left document the boxes start at the right edge.
+    let (margin_right, text_w) = (page.width - boxes[0].x - boxes[0].w, boxes[0].w);
+    assert!(margin_right < page.width / 4 && text_w > 0);
+    // The label is real text in the field's block, so it can be found.
+    assert!(glyph_items(&fixed)
+        .iter()
+        .any(|(_, g)| g.block.as_deref() == Some("f1")));
+    assert!(fixed.content.plain_text().contains("سؤال one"));
+}

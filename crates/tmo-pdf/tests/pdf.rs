@@ -386,3 +386,59 @@ fn cmyk_colours_stay_cmyk_in_the_pdf() {
     let text = String::from_utf8_lossy(&streams(&pdf).concat()).into_owned();
     assert!(text.contains("0 1 1 0 k\n"), "{text}");
 }
+
+#[test]
+fn form_fields_become_acroform_widgets_with_their_answers() {
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let field = |id: &str, name: &str, kind: FieldKind| Block::Field {
+        id: id.into(),
+        name: name.into(),
+        field: kind,
+        label: format!("سؤال {name}"),
+        options: if kind == FieldKind::Choice {
+            vec!["أ".into(), "ب".into()]
+        } else {
+            Vec::new()
+        },
+        required: name == "one",
+        max_length: if kind == FieldKind::Text {
+            Some(30)
+        } else {
+            None
+        },
+        width: None,
+        style: Default::default(),
+    };
+    let mut doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            page: None,
+            blocks: vec![
+                field("f1", "one", FieldKind::Text),
+                field("f2", "two", FieldKind::Checkbox),
+                field("f3", "three", FieldKind::Choice),
+            ],
+        },
+    );
+    doc.set_field("one", "محمد").unwrap();
+    doc.set_field("two", "yes").unwrap();
+    let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let pdf = to_pdf(&fixed, &PdfOptions::default()).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/AcroForm << /Fields ["));
+    assert!(text.contains("/NeedAppearances true"));
+    assert_eq!(text.matches("/Subtype /Widget").count(), 3);
+    assert!(text.contains("/FT /Tx") && text.contains("/FT /Btn") && text.contains("/FT /Ch"));
+    assert!(
+        text.contains(&format!("/V <FEFF{}>", hex16("محمد"))),
+        "the typed answer"
+    );
+    assert!(text.contains("/V /Yes /AS /Yes"), "the ticked box");
+    assert!(text.contains("/MaxLen 30"));
+    // Required: bit 2 of the flags; a combo box: bit 18.
+    assert!(text.contains("/Ff 2 >>") && text.contains("/Ff 131072 >>"));
+    // No script of any kind.
+    assert!(!text.contains("/JavaScript") && !text.contains("/JS "));
+}

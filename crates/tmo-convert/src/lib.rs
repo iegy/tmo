@@ -342,6 +342,16 @@ pub mod markdown {
                                 return;
                             }
                         }
+                        // A ```form block is a form field.
+                        if lang
+                            .as_deref()
+                            .is_some_and(|l| l.eq_ignore_ascii_case("form"))
+                        {
+                            if let Some(b) = crate::form_block(&text, &id) {
+                                self.push_block(b);
+                                return;
+                            }
+                        }
                         self.push_block(Block::Code {
                             style: Default::default(),
                             id,
@@ -479,6 +489,22 @@ mod markdown_out;
 pub mod pdf;
 #[cfg(feature = "svg")]
 pub mod svg;
+
+/// A form field from the JSON of a ```form block, or `None` when it is not
+/// a valid field.
+fn form_block(text: &str, id: &str) -> Option<Block> {
+    let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let o = v.as_object_mut()?;
+    o.insert("type".into(), "field".into());
+    o.insert("id".into(), id.into());
+    let b: Block = serde_json::from_value(v).ok()?;
+    let content = Content {
+        page: None,
+        blocks: vec![b.clone()],
+    };
+    content.validate().ok()?;
+    Some(b)
+}
 
 /// A `drawing` block from SVG markup, if it draws anything.
 #[cfg(feature = "svg")]
