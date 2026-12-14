@@ -141,3 +141,42 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
   .preview { padding: 0 10px 30px; }
   .status { margin: 0 -10px 14px; padding: 8px 12px; }
 }
+
+/* ---------- Visual editor ---------- */
+.fmt .seg {
+  display: inline-flex; margin-inline-start: auto; margin-inline-end: 8px;
+  border: 1px solid var(--chrome-line); border-radius: 8px; overflow: hidden; background: var(--chrome);
+}
+.fmt .seg button { border-radius: 0; height: 28px; font-size: 13px; }
+.fmt .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.fmt .seg + .help { margin-inline-start: 0; }
+.wys {
+  flex: 1; min-height: 0; overflow: auto; outline: 0;
+  padding: 22px 26px 60px;
+  font: 18px/1.95 "TMO Naskh", "Noto Naskh Arabic", serif;
+  color: var(--ink); background: var(--paper);
+}
+.write.dropping .wys { outline: 2px dashed var(--ink); outline-offset: -10px; }
+.wys > * { unicode-bidi: plaintext; text-align: start; }
+.wys p { margin: 0 0 .8em; }
+.wys h1 { font-size: 1.9em; line-height: 1.4; margin: .5em 0 .3em; }
+.wys h2 { font-size: 1.5em; line-height: 1.45; margin: .5em 0 .3em; }
+.wys h3, .wys h4, .wys h5, .wys h6 { font-size: 1.2em; margin: .5em 0 .3em; }
+.wys blockquote { margin: 0 0 .8em; padding: .1em 1em; border-inline-start: 4px solid var(--chrome-line); color: var(--ink-soft); }
+.wys ul, .wys ol { margin: 0 0 .8em; padding-inline-start: 1.8em; unicode-bidi: plaintext; }
+.wys pre { margin: 0 0 .8em; padding: .7em 1em; background: var(--chrome); border-radius: 8px; direction: ltr; text-align: left; font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.wys code { font: .85em ui-monospace, Menlo, Consolas, monospace; background: var(--chrome); padding: .05em .35em; border-radius: 4px; }
+.wys pre code { background: none; padding: 0; }
+.wys table { border-collapse: collapse; margin: 0 0 1em; width: 100%; }
+.wys th, .wys td { border: 1px solid var(--chrome-line); padding: .35em .7em; min-width: 3em; }
+.wys th { background: var(--chrome); }
+.wys hr { border: 0; border-top: 2px solid var(--chrome-line); margin: 1.2em 0; }
+.wys a { color: #0b57b3; }
+.wys img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
+.wys .raw {
+  display: flex; gap: 10px; align-items: center; margin: 0 0 .8em; padding: .5em .8em;
+  border: 1px dashed var(--ink-soft); border-radius: 8px; background: var(--chrome);
+  font-size: 14px; line-height: 1.5; cursor: default; user-select: none;
+}
+.wys .raw-label { flex: none; font-weight: 700; color: var(--ink); }
+.wys .raw code { background: none; direction: ltr; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }

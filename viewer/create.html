@@ -91,9 +91,14 @@
       <button data-fmt="code" title="كود">كود</button>
       <button data-fmt="link" title="رابط">رابط</button>
       <button data-fmt="image" title="صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)">صورة</button>
+      <div class="seg" role="group" aria-label="طريقة الكتابة">
+        <button type="button" id="editVisual" aria-pressed="true" title="اكتب وأنت شايف الشكل">مرئي</button>
+        <button type="button" id="editMd" aria-pressed="false" title="اكتب بصيغة Markdown">Markdown</button>
+      </div>
       <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
     </div>
-    <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)"></textarea>
+    <div id="wys" class="wys" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" spellcheck="true" aria-label="محرر المستند" lang="ar"></div>
+    <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)" hidden></textarea>
   </section>
 
   <section class="preview" aria-label="معاينة الصفحات">

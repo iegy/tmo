@@ -10,6 +10,7 @@ import "./app.js";
 import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
+import { markdownToDom, domToMarkdown } from "./studio.js";
 
 const $ = (id) => document.getElementById(id);
 const nf = new Intl.NumberFormat("ar-EG");
@@ -42,6 +43,10 @@ const state = {
   timer: 0,
   // Images the text can show: name → { data: Uint8Array, width }.
   images: new Map(),
+  // The visual editor is the default; Markdown is a choice.
+  visual: true,
+  // Blob URLs of pictures shown in the visual editor.
+  shown: new Map(),
 };
 
 // ---------------------------------------------------------------- start
@@ -49,10 +54,17 @@ const state = {
 async function start() {
   restoreDraft();
   try {
+    state.visual = localStorage.getItem(EDITOR_KEY) !== "md";
+  } catch {
+    // Private mode: the default stays.
+  }
+  setEditor(state.visual);
+  try {
     await init();
     state.defaultFont = await fetchFont();
     state.builder = new TmoBuilder(state.defaultFont, undefined);
     await restoreImages();
+    renderVisual();
   } catch (e) {
     setStatus(`تعذّر تحميل محرك الصفحات: ${e.message || e}`, true);
     return;
@@ -475,6 +487,7 @@ async function loadImport(file, kind = importKind(file)) {
   }
   feedImages();
   $("src").value = doc.markdown;
+  renderVisual();
   // The title field stays empty when the first heading already says it.
   $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
   $("author").value = doc.author;
@@ -549,6 +562,7 @@ writeArea.addEventListener("drop", async (e) => {
     if (current && current !== STARTER.trim()
         && !confirm("النص اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟")) return;
     $("src").value = text;
+    renderVisual();
     saveDraft();
     rebuild();
   } else {
@@ -592,6 +606,12 @@ async function addPictures(files) {
     added.push(name);
   }
   if (!added.length) return;
+  if (state.visual) {
+    insertPictures(added);
+    saveImages();
+    toast("اكتب وصف للصورة: ده اللي بيتقري لمكفوفي البصر وبيظهر لو الصورة مفتحتش. اضغط على الصورة واكتب في الوصف من وضع Markdown", 6000);
+    return;
+  }
   // Each picture becomes its own line, with the description selected so it
   // can be typed over right away.
   // They go after the line the caret is on, never in the middle of it (or
@@ -615,7 +635,7 @@ $("imageFile").addEventListener("change", (e) => {
 });
 
 // Pasting a picture (a screenshot, say) adds it too.
-$("src").addEventListener("paste", (e) => {
+for (const target of [$("src"), $("wys")]) target.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])].filter(isPicture);
   if (!files.length) return;
   e.preventDefault();
@@ -725,11 +745,173 @@ const FORMATS = {
   image: () => $("imageFile").click(),
 };
 document.querySelectorAll("[data-fmt]").forEach((b) =>
-  b.addEventListener("click", () => FORMATS[b.dataset.fmt]()));
+  b.addEventListener("click", () => (state.visual ? VISUAL_FORMATS : FORMATS)[b.dataset.fmt]()));
+
+// ------------------------------------------------------------ visual editor
+
+const EDITOR_KEY = "tmo-studio-editor";
+const wys = $("wys");
+let caret = null; // the last place the caret was in the visual editor
+
+document.addEventListener("selectionchange", () => {
+  const sel = getSelection();
+  if (sel.rangeCount && wys.contains(sel.anchorNode)) caret = sel.getRangeAt(0).cloneRange();
+});
+
+const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+
+// A URL to show the picture called `name`, or null when there is none.
+function pictureUrl(name) {
+  const img = state.images.get(name);
+  if (!img) return null;
+  const seen = state.shown.get(name);
+  if (seen && seen.data === img.data) return seen.url;
+  if (seen) URL.revokeObjectURL(seen.url);
+  const type = PICTURE_TYPES[name.split(".").pop().toLowerCase()] || "image/png";
+  const url = URL.createObjectURL(new Blob([img.data], { type }));
+  state.shown.set(name, { data: img.data, url });
+  return url;
+}
+
+// Shows the Markdown in the visual editor.
+function renderVisual() {
+  if (!state.visual) return;
+  markdownToDom($("src").value, wys, pictureUrl);
+  wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
+  caret = null;
+}
+
+function setEditor(visual) {
+  state.visual = visual;
+  if (visual) renderVisual();
+  wys.hidden = !visual;
+  $("src").hidden = visual;
+  $("editVisual").setAttribute("aria-pressed", String(visual));
+  $("editMd").setAttribute("aria-pressed", String(!visual));
+  try {
+    localStorage.setItem(EDITOR_KEY, visual ? "visual" : "md");
+  } catch {
+    // Private mode: the choice lasts for this page only.
+  }
+}
+$("editVisual").addEventListener("click", () => {
+  if (!state.visual) {
+    setEditor(true);
+    wys.focus();
+  }
+});
+$("editMd").addEventListener("click", () => {
+  if (state.visual) {
+    setEditor(false);
+    $("src").focus();
+  }
+});
+$("dir").addEventListener("change", () => {
+  wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
+});
+
+// A locked block opens in Markdown, with its text selected.
+wys.addEventListener("dblclick", (e) => {
+  const box = e.target.closest?.(".raw");
+  if (!box) return;
+  const text = box.dataset.raw;
+  setEditor(false);
+  const at = $("src").value.indexOf(text);
+  $("src").focus();
+  if (at >= 0) $("src").setSelectionRange(at, at + text.length);
+});
+
+// Pasting text keeps the words and drops the look it came with.
+wys.addEventListener("paste", (e) => {
+  if ([...(e.clipboardData?.files || [])].some(isPicture)) return;
+  const text = e.clipboardData?.getData("text/plain");
+  if (text == null) return;
+  e.preventDefault();
+  document.execCommand("insertText", false, text);
+});
+
+function refocus() {
+  wys.focus();
+  if (caret) {
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(caret);
+  }
+}
+
+function insertPictures(names) {
+  refocus();
+  for (const name of names) {
+    const url = pictureUrl(name);
+    const img = document.createElement("img");
+    img.alt = "وصف الصورة";
+    img.dataset.src = name;
+    img.src = url;
+    const p = document.createElement("p");
+    p.append(img);
+    // After the block the caret is in, never inside a list or a table.
+    let at = caret ? caret.startContainer : null;
+    while (at && at.parentNode !== wys) at = at.parentNode;
+    if (at) at.after(p);
+    else wys.append(p);
+    caret = null;
+  }
+  wys.dispatchEvent(new Event("input"));
+}
+
+function setBlock(tag) {
+  refocus();
+  const current = document.queryCommandValue("formatBlock").toLowerCase().replace(/[<>]/g, "");
+  document.execCommand("formatBlock", false, current === tag ? "p" : tag);
+  wys.dispatchEvent(new Event("input"));
+}
+
+function command(name, value) {
+  refocus();
+  document.execCommand(name, false, value);
+  wys.dispatchEvent(new Event("input"));
+}
+
+const VISUAL_FORMATS = {
+  h1: () => setBlock("h1"),
+  h2: () => setBlock("h2"),
+  bold: () => command("bold"),
+  ul: () => command("insertUnorderedList"),
+  ol: () => command("insertOrderedList"),
+  quote: () => setBlock("blockquote"),
+  code: () => setBlock("pre"),
+  table: () =>
+    command(
+      "insertHTML",
+      "<table><thead><tr><th>العمود الأول</th><th>العمود الثاني</th></tr></thead><tbody><tr><td>خانة</td><td>خانة</td></tr></tbody></table><p><br></p>",
+    ),
+  link: () => {
+    refocus();
+    const sel = getSelection();
+    const url = prompt("عنوان الرابط (https://…)", "https://");
+    if (!url) return;
+    if (!/^(https?:\/\/|mailto:|#)/i.test(url.trim())) {
+      toast("الرابط لازم يبدأ بـ https:// أو http:// أو mailto:", 4000);
+      return;
+    }
+    if (sel.isCollapsed) command("insertHTML", `<a href="${url.trim().replace(/"/g, "%22")}">${url.trim().replace(/</g, "&lt;")}</a>`);
+    else command("createLink", url.trim());
+  },
+  image: () => $("imageFile").click(),
+};
+try {
+  document.execCommand("defaultParagraphSeparator", false, "p");
+} catch {
+  // Older browsers keep their own separator; the serializer copes with both.
+}
 
 // ---------------------------------------------------------------- input
 
 for (const id of ["src", "title", "author"]) $(id).addEventListener("input", schedule);
+$("wys").addEventListener("input", () => {
+  $("src").value = domToMarkdown($("wys"));
+  schedule();
+});
 for (const id of ["paper", "dir"]) $(id).addEventListener("change", () => {
   saveDraft();
   rebuild();
@@ -740,7 +922,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && e.key === "s") {
     e.preventDefault();
     $("saveBtn").click();
-  } else if (mod && e.key === "b" && document.activeElement === src) {
+  } else if (mod && e.key === "b" && document.activeElement === src && !state.visual) {
     e.preventDefault();
     FORMATS.bold();
   }
