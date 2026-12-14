@@ -52,3 +52,4 @@ required-features = ["import"]
 [dev-dependencies]
 # Tests make signed and encrypted files.
 tmo-sign = { workspace = true, features = ["write"] }
+crc32fast = "1"

@@ -76,7 +76,7 @@ impl Manifest {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Content {
     pub blocks: Vec<Block>,
-    /// How pages are set up, for layout engines (spec §4.2.4).
+    /// How pages are set up, for layout engines (spec §4.2.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<PageSetup>,
 }
@@ -264,7 +264,7 @@ impl Wrap {
     }
 }
 
-/// Where and how a picture is placed (spec §4.2.5). All of it is
+/// Where and how a picture is placed (spec §4.2). All of it is
 /// optional; the default is an upright picture in the flow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImagePlace {
@@ -449,7 +449,7 @@ pub struct Margins {
     pub end: i32,
 }
 
-/// How pages are set up (spec §4.2.4). All lengths in tu.
+/// How pages are set up (spec §4.2.3). All lengths in tu.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PageSetup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -874,7 +874,7 @@ impl Block {
         }
     }
 
-    /// The rules of spec §4.2.2–§4.2.4 for one block's settings.
+    /// The rules of spec §4.2.1–§4.2.3 for one block's settings.
     fn check_settings(&self) -> std::result::Result<(), String> {
         if let Some(style) = self.style() {
             style.check()?;
@@ -883,7 +883,18 @@ impl Block {
             Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
                 check_spans(content)
             }
-            Block::Image { caption, .. } => check_spans(caption),
+            Block::Image { caption, place, .. } => {
+                if !(0..360).contains(&place.rotate) {
+                    return Err("an image's rotate must be 0 to 359".into());
+                }
+                if place
+                    .position
+                    .is_some_and(|p| p.iter().any(|n| n.unsigned_abs() > 1 << 30))
+                {
+                    return Err("an image's position is out of range".into());
+                }
+                check_spans(caption)
+            }
             Block::Field {
                 name,
                 label,

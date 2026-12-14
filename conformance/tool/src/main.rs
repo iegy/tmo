@@ -812,6 +812,37 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    let placed = |extra: serde_json::Value| {
+        let mut chunks = reflow_chunks();
+        edit_json(&mut chunks, "CONT", |c| {
+            let mut b = json!({"id": "b3", "type": "image", "image": 1, "alt": "ختم"});
+            for (k, v) in extra.as_object().unwrap() {
+                b[k] = v.clone();
+            }
+            c["blocks"].as_array_mut().unwrap().push(b);
+        });
+        chunks.push(chunk("IMAG", 1, PNG.to_vec()));
+        Raw::new(chunks).bytes()
+    };
+    s.accept(
+        "image-placement",
+        "§4.2",
+        "A picture turned 15 degrees, behind the text, at a given place.",
+        placed(json!({"rotate": 15, "wrap": "behind", "position": [3000, 5000]})),
+    );
+    s.reject(
+        "image-rotate-out-of-range",
+        "§4.2",
+        "A picture turned 360 degrees (rotate is 0 to 359).",
+        placed(json!({"rotate": 360})),
+    );
+    s.reject(
+        "image-wrap-unknown",
+        "§4.2",
+        "A picture with a wrap this version does not define.",
+        placed(json!({"wrap": "left"})),
+    );
+
     let mut chunks = reflow_chunks();
     edit_json(&mut chunks, "CONT", |c| {
         c["blocks"]

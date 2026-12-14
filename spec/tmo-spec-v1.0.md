@@ -1,10 +1,11 @@
-# TMO File Format Specification — Version 1.0, Release Candidate 2
+# TMO File Format Specification — Version 1.0
 
-> Status: **Release candidate**. Version 1.0 keeps the file layout of
-> version 0.1, states the rules that 0.1 left implicit, and adds styling:
-> colors, sizes, fonts, alignment, spacing, page setup and richer tables
-> (Appendix B lists every change). Unless review finds a problem, this text
-> becomes 1.0.
+> Status: **Final**, 14 December 2026. Version 1.0 keeps the file layout of
+> version 0.1, states the rules that 0.1 left implicit, and adds styling,
+> page setup, richer tables, picture placement, footnotes, drawings,
+> equations, forms, annotations and attached files (Appendix B lists every
+> change). Later 1.x versions only add what a 1.0 reader can safely ignore
+> (§2.1).
 > Author: Mohammed Hussein ([iegy.net](https://iegy.net)).
 > Copyright © 2026 Mohammed Hussein. All rights not granted by the license below are reserved.
 > License: this specification is published under
@@ -27,7 +28,7 @@ shareable documents. It keeps what PDF does well and fixes what it does badly.
 | **G7 Trust** | Built-in modern signatures and encryption; append-only revisions keep signatures valid. |
 | **G8 Escape hatch** | Every TMO document can be converted to PDF without loss of appearance. |
 
-Non-goals for 0.x: scripting, 3D, multimedia, and arbitrary vector art beyond
+Non-goals: scripting, 3D, multimedia, and arbitrary vector art beyond
 what documents need.
 
 ## 1. Conventions
@@ -90,8 +91,9 @@ same layout as 1.0 files: a 1.0 reader MUST read them as 1.0 files.
 ignore: ancillary chunks and optional JSON fields. Anything a reader must
 understand to show a document correctly (a new block type, mark, layout
 item kind or critical chunk) needs a new major version, or is only used in
-files that need it. A writer MUST write the lowest version whose features
-the file uses. A reader SHOULD accept a higher `version_minor` of a
+files that need it. A writer following this text writes `1` and `0` in the
+header and `"1.0"` in the manifest (§4.1), and MUST NOT write a higher
+minor version than the features the file uses need. A reader SHOULD accept a higher `version_minor` of a
 supported major version; it still refuses, as everywhere in this
 specification, anything critical it does not understand.
 
@@ -179,7 +181,8 @@ A document without `LAYT` is **reflow-only**: readers lay it out themselves,
 like an e-book. A document with `LAYT` is **fixed**: readers MUST draw the
 stored layout when showing pages.
 
-For the chunks defined in 0.1, the payload is JSON (RFC 8259). A later
+For the chunks this version defines (except `FONT`, `IMAG` and `file`, which
+hold files), the payload is JSON (RFC 8259). A later
 version may add a compact binary encoding (CBOR) as an alternative
 `encoding` value. The logical data model will not change.
 
@@ -190,8 +193,8 @@ version may add a compact binary encoding (CBOR) as an alternative
 ```json
 {
   "format": "tmo",
-  "version": "0.1",
-  "generator": "tmo-core 0.1.0",
+  "version": "1.0",
+  "generator": "tmo-core 1.0.0",
   "lang": "ar",
   "dir": "rtl",
   "page_count": 3,
@@ -202,7 +205,7 @@ version may add a compact binary encoding (CBOR) as an alternative
 | Field | Required | Meaning |
 |---|---|---|
 | `format` | yes | Always `"tmo"` |
-| `version` | yes | Spec version the writer followed |
+| `version` | yes | Spec version the writer followed: `"1.0"` (files written under 0.1 say `"0.1"`) |
 | `generator` | no | Software that wrote the file |
 | `lang` | yes | Main language, BCP 47 tag (`ar`, `en`, `ar-EG`, ...) |
 | `dir` | yes | Base direction: `"rtl"` or `"ltr"` |
@@ -236,7 +239,7 @@ string, unique in the document) that the layout layer refers to.
 }
 ```
 
-Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
+Block types: `heading` (with `level` 1–6), `paragraph`, `list`
 (with `ordered` and `items`, each item a list of blocks), `table` (with
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
@@ -309,7 +312,7 @@ reference, which MUST name a `footnote` block. The span's text (usually a
 number) is what is shown, raised like `sup`; writers number the notes.
 Colors here and everywhere in `CONT` have
 the form given in §4.3. A span marked `page` or `pages` in a page header or
-footer (§4.2.4) shows the number of the page it is drawn on, or the number
+footer (§4.2.3) shows the number of the page it is drawn on, or the number
 of pages, in place of its text; elsewhere its text is shown as is.
 
 A `link` is an address (`https:`, `http:` or `mailto:`) or an **internal
@@ -479,9 +482,9 @@ The origin is the **top-left** corner of the page, y grows downward.
     index (Unicode scalar values) in the block's text. Selection and copy
     use this map. The text itself always comes from `CONT`.
   - `block`, when present, MUST name a `CONT` block that has text (a
-    heading, paragraph, code, math or field block; for a field, its label), and every `clusters` pair MUST
-    point inside the run's glyphs and the block's text, in increasing
-    glyph order.
+    heading, paragraph, code, math or field block; for a field, its
+    label), and every `clusters` pair MUST point inside the run's glyphs
+    and the block's text, in increasing glyph order.
   - `size` is the font size in tu and MUST be greater than 0.
   - `bold` (tu, ≥ 0) asks for **synthetic bold**: the outlines are filled
     and also stroked in the run's color with a line this wide. `slant`
@@ -493,9 +496,10 @@ The origin is the **top-left** corner of the page, y grows downward.
 - `image` items draw an `IMAG` chunk scaled into the given box (`x`, `y`
   is its top-left corner; `w`, `h` ≥ 0). The `image` MUST name an `IMAG`
   chunk of the file. An item MAY have `rotate` (degrees clockwise, 0–359):
-  the box is then turned about its centre. Items are drawn in order, so a
-  picture behind the text comes before the text items of its page. Readers SHOULD expose the block's `alt` text to
-  assistive technology.
+  the box is then turned about its centre. Readers SHOULD expose the
+  block's `alt` text to assistive technology.
+- Items are drawn in the order they are listed, each over the ones before
+  it: a picture behind the text comes before the text items of its page.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
 - `path` items draw a shape: `x`, `y` (the top-left corner of the
   drawing, in tu) and the fields of a shape (§4.2): `d`, `fill`,
@@ -507,7 +511,6 @@ The origin is the **top-left** corner of the page, y grows downward.
   0) and its `href`, with the rules of a `link` mark (§4.2). They draw
   nothing. A layout engine writes one for each linked run of text and for
   each entry of a table of contents.
-  Vector shapes are `path` items.
 - `field` items (`block`, `x`, `y`, `w`, `h`, with `w`, `h` > 0) are the box of
   a `field` block, which `block` MUST name. A layout engine draws the label as
   text and the empty box as rectangles, then writes one `field` item; readers
@@ -782,7 +785,7 @@ signature over `M`; `digest` is never trusted. It then reports one of:
 public key: readers SHOULD show its **fingerprint**, the first 10 bytes of
 SHA-256(public key) as upper-case hex in groups of four, so people can
 compare it with one they received another way. Certificate chains and
-trusted timestamps are planned for 0.2.
+trusted timestamps are left to a later version.
 
 ### 7.2 Encryption (`LOCK`)
 
@@ -824,7 +827,7 @@ misreading it.
   revisions and signatures are not kept. Sign after encrypting to have a
   signature that anyone can check without the password.
 
-Public-key recipients are planned for 0.2.
+Public-key recipients are left to a later version.
 
 ## 8. Conformance
 
@@ -832,6 +835,8 @@ Public-key recipients are planned for 0.2.
 - A **conforming reader** verifies all CRCs, enforces §5, refuses every
   file this specification says to refuse, and, for fixed documents, draws
   `LAYT` exactly.
+- A **conforming converter** to PDF keeps the appearance of every page and
+  SHOULD write the semantic structure as Tagged PDF.
 
 The **conformance suite** (`conformance/` in the reference repository)
 holds files a reader must open and files it must refuse, each invalid one
@@ -839,8 +844,6 @@ breaking a single rule, with a manifest of what to expect. A conforming
 reader passes every `MUST` file in it. The suite is part of the
 specification's test material, not of its text: where they disagree, the
 text wins and the suite is corrected.
-- A **conforming converter** to PDF keeps the appearance of every page and
-  SHOULD write the semantic structure as Tagged PDF.
 
 ## Appendix A. Why not ...
 
@@ -869,7 +872,7 @@ and 1.0 readers read both. What changed is what the text says:
 - Unknown block types and marks are refused rather than skipped (§4.2).
 - Conformance refers to the conformance suite (§8).
 
-Release candidate 2 adds styling. Files that use none of it are unchanged.
+Release candidate 2 added styling. Files that use none of it are unchanged.
 
 - Marks `color`, `highlight`, `size`, `font`, `page` and `pages` (§4.2).
 - Block `style` (§4.2.1), table cells with spans, backgrounds and vertical
@@ -887,3 +890,11 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - Print colours: `cmyk(c, m, y, k)` wherever a colour is allowed (§4.3).
 - Forms: the `field` block (§4.2), `field` items (§4.3) and the `form` chunk,
   reserved until now, is defined (§4.9).
+
+Version 1.0, after release candidate 2:
+
+- Picture placement: `rotate`, `wrap` and `position` on `image` blocks
+  (§4.2), and `rotate` on `image` items (§4.3). Items are drawn in order
+  (§4.3).
+- Writers write version 1.0 (§2.1, §4.1); certificate chains, trusted
+  timestamps and public-key recipients are left to a later version.

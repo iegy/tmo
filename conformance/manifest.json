@@ -364,6 +364,27 @@
     "description": "An image block without alt text."
   },
   {
+    "file": "valid/image-placement.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A picture turned 15 degrees, behind the text, at a given place."
+  },
+  {
+    "file": "invalid/image-rotate-out-of-range.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A picture turned 360 degrees (rotate is 0 to 359)."
+  },
+  {
+    "file": "invalid/image-wrap-unknown.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A picture with a wrap this version does not define."
+  },
+  {
     "file": "invalid/unknown-block-type.tmo",
     "expect": "reject",
     "level": "MUST",

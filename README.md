@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Spec](https://img.shields.io/badge/spec-CC%20BY%204.0-lightgrey)](spec/LICENSE.md)
 
-**[الموقع](https://iegy.net/tmo/)** · **[اكتب مستند](https://iegy.net/tmo/create.html)** · **[افتح ملف](https://iegy.net/tmo/view.html)** · **[نزّل الأداة](https://github.com/iegy/tmo/releases/latest)** · **[المواصفات](spec/tmo-spec-v0.1.md)**
+**[الموقع](https://iegy.net/tmo/)** · **[اكتب مستند](https://iegy.net/tmo/create.html)** · **[افتح ملف](https://iegy.net/tmo/view.html)** · **[نزّل الأداة](https://github.com/iegy/tmo/releases/latest)** · **[المواصفات](spec/tmo-spec-v1.0.md)**
 
 <div dir="rtl">
 
@@ -39,7 +39,7 @@
 - [x] **المرحلة 3:** عارض للمتصفح ([`viewer/`](viewer/))، والتحويل لـ PDF بنفس الشكل والنص الحقيقي (`tmo-pdf`)
 - [x] **المرحلة 4:** التوقيع الرقمي والتشفير (`tmo-sign`)
 - [x] **المرحلة 5:** الاستيراد. ✅ من Word ‏(DOCX)، ✅ الصور (PNG وJPEG وWebP)، ✅ من PDF (أفضل محاولة)، ✅ من HTML، ✅ حواشي سفلية، ✅ رسم متجه (SVG)، ✅ معادلات، ✅ فهرس وروابط داخلية، ✅ تعليقات ومرفقات، ✅ ألوان CMYK للطباعة، ✅ استمارات تتعبّى (من غير أي سكربت)
-- [x] **المرحلة 6:** الانتشار. ✅ TMO Studio: محرر مرئي بالعربي، وتطبيق لسطح المكتب ([`desktop/`](desktop/)) بيفتح ملفات .tmo؛ ✅ مكتبة JavaScript ومكتبة Python، ✅ ملفات اختبار التوافق ([`conformance/`](conformance/)، ١٠١ ملف)، ✅ مسودة مواصفات v1.0 للمراجعة ([`spec/tmo-spec-v1.0-rc2.md`](spec/tmo-spec-v1.0-rc2.md))
+- [x] **المرحلة 6:** الانتشار. ✅ TMO Studio: محرر مرئي بالعربي، وتطبيق لسطح المكتب ([`desktop/`](desktop/)) بيفتح ملفات .tmo؛ ✅ مكتبة JavaScript ومكتبة Python، ✅ ملفات اختبار التوافق ([`conformance/`](conformance/)، ١٠٤ ملف)، ✅ مواصفات v1.0 النهائية ([`spec/tmo-spec-v1.0.md`](spec/tmo-spec-v1.0.md))
 
 ## إزاي تعمل ملف .tmo؟
 
@@ -173,8 +173,8 @@ fonts/             Noto Naskh Arabic (OFL): the built-in font
 examples/          Sample documents
 ```
 
-Planned: forms and comments, public-key encryption, a desktop viewer and
-spec v1.0.
+Planned: public-key encryption, certificate chains and trusted timestamps
+for signatures.
 
 ## Author
 

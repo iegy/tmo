@@ -7,12 +7,12 @@
 pub const MAGIC: [u8; 8] = [0x89, b'T', b'M', b'O', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// Major version written by this implementation.
-pub const VERSION_MAJOR: u16 = 0;
+pub const VERSION_MAJOR: u16 = 1;
 /// Minor version written by this implementation.
-pub const VERSION_MINOR: u16 = 1;
+pub const VERSION_MINOR: u16 = 0;
 
-/// Major versions this implementation reads. Version 1.0 has the same
-/// layout as 0.1 (spec v1.0, Appendix B), so readers take both.
+/// Major versions this implementation reads. Version 0.1 has the same
+/// layout as 1.0 (spec v1.0, Appendix B), so readers take both.
 pub const READ_MAJORS: [u16; 2] = [0, 1];
 
 /// Length of the file header.

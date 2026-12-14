@@ -405,7 +405,7 @@ fn embed_fonts(
 }
 
 /// Page geometry in effect: the defaults with a document's page setups
-/// applied (spec §4.2.4).
+/// applied (spec §4.2.3).
 #[derive(Clone, Debug)]
 struct Setup {
     width: i32,

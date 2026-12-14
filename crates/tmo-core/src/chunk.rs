@@ -33,7 +33,7 @@ impl ChunkType {
     /// Encryption parameters and wrapped keys (spec §7.2).
     pub const LOCK: ChunkType = ChunkType(*b"LOCK");
 
-    /// Chunk types defined by spec 0.1.
+    /// Chunk types defined by the specification.
     pub const KNOWN: [ChunkType; 12] = [
         Self::MANI,
         Self::CONT,
@@ -72,7 +72,7 @@ impl ChunkType {
         self.0[0].is_ascii_uppercase()
     }
 
-    /// Whether spec 0.1 defines this chunk type.
+    /// Whether the specification defines this chunk type.
     pub fn is_known(&self) -> bool {
         Self::KNOWN.contains(self)
     }

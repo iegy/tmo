@@ -18,6 +18,7 @@ Each version's section is also its release notes on GitHub.
 - **بحث واستبدال (Ctrl+F):** بيلوّن كل الأماكن، وEnter بينقلك من واحد للتاني، واستبدال واحد أو الكل مرة واحدة. والبحث بيتجاهل التشكيل والفرق بين أ وإ وآ وا، وة وه، وى وي (وتقدر تقفل الاختيار ده)، وفيه اختيار «كلمة كاملة».
 - **تعليقات القرّاء مبقتش بتضيع:** لو عدّلت في فقرة عليها تعليق أو تظليل، التعليق بيفضل على نفس الكلام حتى لو كتبت قبله أو بعده. بيتشال بس لو الكلام اللي عليه نفسه اتمسح.
 - **التراجع بقى بيرجّع كل حاجة:** Ctrl+Z وزرار التراجع بيرجّعوا أي تغيير، مش الكتابة بس: الصور، والجداول، والمسافات، والتنسيق.
+- **المواصفات بقت نهائية (1.0):** صيغة الملف اتثبّتت، وأي ملف بيتعمل دلوقتي بيتكتب بالإصدار 1.0، وأي قارئ للإصدار 1.0 هيفتحه بنفس الشكل.
 - الصور الملفوفة واللي قدام النص أو وراه بتطلع زي ما هي في PDF وفي الطباعة، وملفات Word اللي فيها صور ملفوفة أو عائمة بتتفتح بنفس الشكل.
 
 </div>
@@ -38,6 +39,14 @@ Notes kept from an opened document now follow their words: when a noted
 block's text changes, a note on part of it moves to the same words in the
 new text (nearest to where they were) and is dropped only when they are
 gone (`tmo_wasm::reanchor`); a note on a whole block stays with the block.
+
+The specification is final: `spec/tmo-spec-v1.0.md` (was `-rc2`). Writers
+now write format version 1.0. Readers refuse an image `rotate` outside
+0–359 and a `position` beyond ±2^30 tu; the conformance suite gained
+`image-placement`, `image-rotate-out-of-range` and `image-wrap-unknown`
+(104 files). A new test, `crates/tmo-wasm/tests/robust.rs`, changes one
+value of every valid file thousands of ways and flips random bytes; every
+result must be refused or drawn, as pages, text and PDF, without a crash.
 
 ## v0.6.0
 

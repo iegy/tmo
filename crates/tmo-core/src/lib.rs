@@ -4,7 +4,7 @@
 //! # tmo-core
 //!
 //! Reference implementation of the TMO (`.tmo`) container: reading, writing,
-//! verifying, and appending revisions. See `spec/tmo-spec-v0.1.md`.
+//! verifying, and appending revisions. See `spec/tmo-spec-v1.0.md`.
 //!
 //! ```
 //! use tmo_core::model::{Block, Content, Direction, Manifest, Span};

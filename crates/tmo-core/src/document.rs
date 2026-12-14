@@ -240,7 +240,7 @@ impl Document {
                         if !self.images.contains_key(&i.image) {
                             return invalid(format!("page {page_no}: missing image {}", i.image));
                         }
-                        if i.w < 0 || i.h < 0 {
+                        if i.w < 0 || i.h < 0 || !(0..360).contains(&i.rotate) {
                             return invalid(format!("page {page_no}: bad image box"));
                         }
                     }
