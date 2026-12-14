@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="ar" dir="rtl" data-fixed-lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
+<meta name="copyright" content="© 2026 Mohammed Hussein">
+<meta name="theme-color" content="#023A46">
+<title>دليل استخدام TMO</title>
+<meta name="description" content="كيف تكتب مستندات TMO وتنسّقها وتفتحها وتقفلها بكلمة سر وتطبعها وتقرأها، خطوة بخطوة، من غير أي كود.">
+<link rel="alternate" hreflang="ar" href="https://iegy.net/tmo/guide.html">
+<link rel="alternate" hreflang="en" href="https://iegy.net/tmo/guide-en.html">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="lang.js"></script>
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" href="./" aria-label="TMO، الصفحة الرئيسية">
+      <img src="mark.svg" alt="" width="36" height="36"><span>TMO</span>
+    </a>
+    <nav aria-label="روابط الموقع">
+      <a href="create.html?lang=ar">اكتب مستندًا</a>
+      <a href="view.html?lang=ar">افتح ملفًا</a>
+      <a href="guide.html" aria-current="page">الدليل</a>
+      <a href="./#download">التنزيل</a>
+      <a href="https://github.com/iegy/tmo" class="gh">GitHub</a>
+      <a href="guide-en.html" lang="en" dir="ltr" class="lang-switch">English</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="guide">
+  <nav class="guide-toc" aria-labelledby="tocTitle">
+    <h2 id="tocTitle">في هذا الدليل</h2>
+    <ol>
+      <li><a href="#start">البداية</a></li>
+      <li><a href="#editor">نظرة على المحرر</a></li>
+      <li><a href="#text">الكتابة والتنسيق</a></li>
+      <li><a href="#pictures">الصور</a></li>
+      <li><a href="#tables">الجداول</a></li>
+      <li><a href="#insert">الحواشي والفهرس والمعادلات والاستمارات</a></li>
+      <li><a href="#find">البحث والاستبدال</a></li>
+      <li><a href="#page">الورق والهوامش وأرقام الصفحات</a></li>
+      <li><a href="#fonts">الخطوط</a></li>
+      <li><a href="#open">فتح ملفات Word وPDF وHTML</a></li>
+      <li><a href="#save">الحفظ وPDF والطباعة وكلمة السر</a></li>
+      <li><a href="#viewer">قراءة مستند</a></li>
+      <li><a href="#signatures">التوقيعات</a></li>
+      <li><a href="#forms">تعبئة استمارة</a></li>
+      <li><a href="#app">التطبيق على جهازك</a></li>
+      <li><a href="#keys">اختصارات لوحة المفاتيح</a></li>
+      <li><a href="#questions">أسئلة شائعة</a></li>
+      <li><a href="#advanced">للمطوّرين</a></li>
+    </ol>
+  </nav>
+
+  <article class="guide-body">
+    <header>
+      <h1>دليل استخدام TMO</h1>
+      <p>كل ما تحتاجه لتكتب مستندًا وترسله، ولتقرأ المستندات التي تصلك. من غير أي كود، ومن غير تثبيت أي برنامج.</p>
+    </header>
+
+    <section id="start" aria-labelledby="h-start">
+      <h2 id="h-start">البداية</h2>
+      <p>ملف <code>.tmo</code> مستند نهائي مثل PDF: شكله واحد على كل شاشة وكل طابعة. لكن النص الذي بداخله نص حقيقي، فيُنسخ ويُبحث فيه وتقرؤه قارئات الشاشة صحيحًا بالعربية والإنجليزية وأي لغة أخرى، وهذا ما تفشل فيه أغلب ملفات PDF العربية.</p>
+      <p>كل ما تحتاجه متصفح إنترنت:</p>
+      <ul>
+        <li>لتكتب مستندًا، افتح <a href="create.html?lang=ar">صفحة الكتابة</a>.</li>
+        <li>لتقرأ مستندًا وصلك، افتح <a href="view.html?lang=ar">العارض</a> واختر الملف، أو اسحبه وأفلته على الصفحة.</li>
+      </ul>
+      <p>كل شيء يحدث داخل متصفحك، ومستندك لا يُرفع إلى أي مكان. وبعد أن تُحمَّل الصفحة مرة، تعمل من غير إنترنت.</p>
+      <p>المحرر يحفظ عملك أولًا بأول كمسودة في هذا المتصفح، فلو أغلقت الصفحة بالخطأ لن يضيع. لكن المسودة تبقى على هذا الجهاز فقط؛ لتحتفظ بالمستند أو ترسله، نزّله (انظر <a href="#save">الحفظ</a>).</p>
+    </section>
+
+    <section id="editor" aria-labelledby="h-editor">
+      <h2 id="h-editor">نظرة على المحرر</h2>
+      <figure>
+        <img src="guide-img/editor-ar.jpg" alt="محرر TMO: شريط الأدوات ومساحة الكتابة على اليمين، والصفحات النهائية على اليسار" width="1360" height="820" loading="lazy">
+        <figcaption>تكتب في جانب، والصفحات النهائية تتكوّن في الجانب الآخر وأنت تكتب.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>الشريط العلوي</strong> فيه مقاس الورق واتجاه النص والخط الأساسي، وفي الطرف الآخر ما تفعله بالمستند النهائي: <b class="ui">افتح في العارض</b> و<b class="ui">طباعة</b> و<b class="ui">PDF</b> و<b class="ui">مقفول بكلمة سر</b> و<b class="ui">تنزيل الملف</b>.</li>
+        <li><strong>العنوان والكاتب</strong> يُحفظان في الملف ويظهران في العارض. لو تركت العنوان فارغًا يُؤخذ أول عنوان في النص.</li>
+        <li><strong>شريط التنسيق</strong> فيه الأدوات في مجموعات: نوع الفقرة والخط والحجم؛ العريض والمائل وغيرهما؛ الألوان؛ المحاذاة والمسافات؛ القوائم؛ ثم إدراج الجداول والصور والروابط وغيرها.</li>
+        <li><strong>مساحة الكتابة</strong> هي التي تكتب فيها، وشكلها قريب من النتيجة. أما الصفحات في الجانب الآخر فهي بالضبط ما سيحمله الملف.</li>
+        <li><strong>فوق الصفحات</strong> عدد الصفحات وحجم الملف بالخط المدمج فيه.</li>
+      </ul>
+      <p>على الشاشات الصغيرة، زرّا <b class="ui">كتابة</b> و<b class="ui">معاينة</b> في الأعلى يبدّلان بين مساحة الكتابة والصفحات.</p>
+    </section>
+
+    <section id="text" aria-labelledby="h-text">
+      <h2 id="h-text">الكتابة والتنسيق</h2>
+      <p>اكتب كما تكتب في أي برنامج كتابة. لتنسيق كلام، حدّده ثم اضغط الزر؛ ولتنسيق فقرة كاملة، يكفي أن يكون المؤشر فيها.</p>
+      <h3>نوع الفقرة</h3>
+      <p>أول قائمة في الشريط تحدّد نوع الفقرة: <b class="ui">فقرة عادية</b> أو <b class="ui">عنوان رئيسي</b> أو <b class="ui">عنوان فرعي</b> أو <b class="ui">عنوان صغير</b> أو <b class="ui">اقتباس</b> أو <b class="ui">كود</b>. استخدم العناوين للعناوين بدل الخط الكبير العريض: العارض يبني منها الفهرس الجانبي، وقارئات الشاشة تعلن عنها، وفهرس المحتويات يسردها.</p>
+      <h3>الحروف</h3>
+      <ul>
+        <li><b class="ui">نوع الخط</b> و<b class="ui">الحجم</b> (بالنقطة) للكلام المحدّد: نسخ أو أميري أو كوفي أو سانس.</li>
+        <li><b class="ui">B</b> عريض، و<b class="ui">I</b> مائل، و<b class="ui">U</b> تسطير، و<b class="ui">S</b> شطب، ورفع النص وخفضه (x² وx₂).</li>
+        <li><b class="ui">لون الخط</b> و<b class="ui">تمييز بلون</b> يفتحان لوحة ألوان.</li>
+        <li><b class="ui">مسح التنسيق</b> (الممحاة) يرجع الكلام المحدّد نصًا عاديًا.</li>
+      </ul>
+      <h3>الفقرات</h3>
+      <ul>
+        <li>أربعة أزرار للمحاذاة: لبداية السطر، وتوسيط، ولنهاية السطر، وضبط الطرفين.</li>
+        <li><b class="ui">التباعد</b> يحدّد المسافة بين الأسطر (من ١ إلى ٣).</li>
+        <li>زرّا المسافة البادئة يُدخلان الفقرة ويُخرجانها، وزر <b class="ui">المسافات</b> بجوارهما يحدّد المسافة قبل الفقرة وبعدها وبداية سطرها الأول.</li>
+        <li><b class="ui">قائمة نقطية</b> و<b class="ui">قائمة مرقمة</b> و<b class="ui">اقتباس</b>.</li>
+      </ul>
+      <h3>الاتجاه</h3>
+      <p>لو كان <b class="ui">الاتجاه</b> على <b class="ui">تلقائي</b>، تتبع كل فقرة أول حرف فيها: الفقرة العربية من اليمين والإنجليزية من اليسار، والكلمة الإنجليزية داخل جملة عربية تبقى في مكانها الصحيح. اختر <b class="ui">من اليمين</b> أو <b class="ui">من اليسار</b> لتثبيت اتجاه واحد للمستند كله.</p>
+      <h3>أدوات أخرى في الشريط</h3>
+      <ul>
+        <li><b class="ui">رابط</b> يحوّل الكلام المحدّد إلى رابط لعنوان على الإنترنت.</li>
+        <li><b class="ui">خط فاصل</b> يرسم خطًا بعرض الصفحة.</li>
+        <li><b class="ui">فاصل صفحة</b> يجعل ما بعده يبدأ في صفحة جديدة.</li>
+        <li><b class="ui">كتلة كود</b> تحفظ الكلام كما كُتب بالضبط، بخط ثابت العرض.</li>
+        <li><b class="ui">تراجع</b> و<b class="ui">إعادة</b> للرجوع خطوة والتقدم خطوة في تعديلاتك.</li>
+      </ul>
+    </section>
+
+    <section id="pictures" aria-labelledby="h-pictures">
+      <h2 id="h-pictures">الصور</h2>
+      <p>اضغط زر الصورة واختر ملف PNG أو JPEG أو WebP، أو اسحب الصورة إلى مساحة الكتابة، أو الصق صورة نسختها. ثم اضغط على الصورة لتظهر لوحتها:</p>
+      <figure>
+        <img src="guide-img/picture-ar.jpg" alt="صورة محدّدة في المحرر ومعها لوحتها: المكان والعرض واللف والوصف والتعليق" width="1360" height="820" loading="lazy">
+        <figcaption>اضغط على أي صورة لتغيّر مكانها وحجمها وزاويتها ووصفها وتعليقها.</figcaption>
+      </figure>
+      <ul>
+        <li><b class="ui">المكان</b>: <b class="ui">مع النص</b> تبقى فيه الصورة في سطرها والكلام فوقها وتحتها. <b class="ui">أمام النص</b> تجعلها فوق الكلام، و<b class="ui">خلف النص</b> تجعلها تحته مثل العلامة المائية.</li>
+        <li>الصورة التي أمام النص أو خلفه <strong>تسحبها إلى أي مكان</strong> على الصفحة في الجانب الآخر، و<b class="ui">رجّعها لمكانها في النص</b> يعيدها إلى فقرتها.</li>
+        <li><b class="ui">العرض</b> بالسنتيمتر، أو <b class="ui">ربع</b> أو <b class="ui">نص</b> أو <b class="ui">كامل</b> عرض الصفحة. ويمكنك أيضًا سحب المقابض التي في أركانها.</li>
+        <li><b class="ui">اللف</b> ربع لفة في أي اتجاه، أو أي زاوية بالدرجات، أو اسحب المقبض الدائري فوق الصورة.</li>
+        <li><b class="ui">الوصف</b> هو ما تقرؤه قارئات الشاشة لمن لا يرى الصورة. اكتبه لكل صورة لها معنى.</li>
+        <li><b class="ui">التعليق</b> كلام اختياري يظهر تحت الصورة.</li>
+        <li><b class="ui">مسح الصورة</b> يحذفها من المستند.</li>
+      </ul>
+    </section>
+
+    <section id="tables" aria-labelledby="h-tables">
+      <h2 id="h-tables">الجداول</h2>
+      <p>اضغط زر الجدول واختر عدد صفوفه وأعمدته. ولما تضغط في أي خانة يظهر شريط الجدول فوقه:</p>
+      <figure>
+        <img src="guide-img/table-ar.jpg" alt="شريط الجدول: الصفوف والأعمدة والدمج والفصل والتظليل والمحاذاة وصف العناوين والأعمدة المتساوية والحدود والمسح" width="1360" height="820" loading="lazy">
+        <figcaption>شريط الجدول يظهر كلما كان المؤشر داخل جدول.</figcaption>
+      </figure>
+      <ul>
+        <li><b class="ui">صف فوق</b> و<b class="ui">صف تحت</b> و<b class="ui">عمود يمين</b> و<b class="ui">عمود شمال</b>.</li>
+        <li><b class="ui">دمج</b> يجمع الخانات المحدّدة في خانة واحدة، و<b class="ui">فصل</b> يفصلها من جديد. لتحديد أكثر من خانة، اسحب عليها.</li>
+        <li><b class="ui">تظليل</b> يلوّن خلفية الخانات، و<b class="ui">المحاذاة</b> تحدّد مكان الكلام في الخانة.</li>
+        <li><b class="ui">صف عناوين</b> يجعل أول صف عناوين بخط عريض، ويتكرر أعلى الجدول في كل صفحة.</li>
+        <li><b class="ui">أعمدة متساوية</b> تجعل كل الأعمدة بعرض واحد، ويمكنك أيضًا سحب الخط بين أي عمودين.</li>
+        <li><b class="ui">الحدود</b> تحدّد الخطوط المرسومة، أو بلا خطوط.</li>
+        <li><b class="ui">مسح</b> يحذف صفًا أو عمودًا أو الجدول كله.</li>
+      </ul>
+      <p>زر <kbd>Tab</kbd> ينقلك للخانة التالية، وفي آخر خانة يضيف صفًا جديدًا.</p>
+    </section>
+
+    <section id="insert" aria-labelledby="h-insert">
+      <h2 id="h-insert">الحواشي والفهرس والمعادلات والاستمارات</h2>
+      <p>زر <b class="ui">+</b> (إدراج) يفتح قائمة:</p>
+      <figure>
+        <img src="guide-img/insert-ar.jpg" alt="قائمة الإدراج: حاشية وفهرس المحتويات ومعادلة وحقل استمارة" width="1360" height="460" loading="lazy">
+      </figure>
+      <ul>
+        <li><b class="ui">حاشية</b>: رقم صغير مكان المؤشر، وكلامك أسفل الصفحة نفسها. الأرقام تتبع ترتيب المستند وحدها. اضغط على رقم الحاشية لتعديلها أو حذفها.</li>
+        <li><b class="ui">فهرس المحتويات</b>: عناوين المستند بأرقام صفحاتها، ويتحدّث وحده وأنت تكتب. تختار كم مستوى من العناوين يظهر فيه. وفي العارض وفي ملف PDF، كل سطر فيه ينقلك إلى صفحته.</li>
+        <li><b class="ui">معادلة</b>: اكتب المعادلة بمساعدة أزرار الرموز في النافذة (الأُسس والجذور والكسور والحروف اليونانية). تُرسم على الصفحة رسمًا صحيحًا، وتبقى نصًا يُقرأ.</li>
+        <li><b class="ui">حقل استمارة</b>: خانة يملؤها من يفتح الملف: <b class="ui">سطر كلام</b> أو <b class="ui">كذا سطر</b> أو <b class="ui">مربع صح</b> أو <b class="ui">اختيار من قائمة</b>. أعطه اسمًا، وللقائمة اختياراتها. انظر <a href="#forms">تعبئة استمارة</a>.</li>
+      </ul>
+      <p>لتغيير أي منها لاحقًا، اضغط عليه في مساحة الكتابة.</p>
+    </section>
+
+    <section id="find" aria-labelledby="h-find">
+      <h2 id="h-find">البحث والاستبدال</h2>
+      <p>اضغط <kbd>Ctrl</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> على ماك)، أو زر العدسة في الشريط. كل مكان فيه الكلمات يُظلَّل.</p>
+      <figure>
+        <img src="guide-img/find-ar.jpg" alt="شريط البحث والاستبدال فوق مساحة الكتابة، وكل النتائج مظلّلة" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><kbd>Enter</kbd> للنتيجة التالية، و<kbd>Shift</kbd>+<kbd>Enter</kbd> للسابقة.</li>
+        <li><b class="ui">استبدال</b> يغيّر النتيجة الحالية، و<b class="ui">استبدال الكل</b> يغيّرها كلها، في خطوة واحدة تقدر تتراجع عنها.</li>
+        <li><b class="ui">تجاهل التشكيل والهمزات</b> (مفعّل من الأول) يجد الكلمة مهما كُتبت: أ وإ وآ مثل ا، وة مثل ه، وى مثل ي، ومن غير التشكيل.</li>
+        <li><b class="ui">كلمة كاملة</b> يتجاهل الكلمات التي تحتوي ما تبحث عنه داخلها.</li>
+      </ul>
+    </section>
+
+    <section id="page" aria-labelledby="h-page">
+      <h2 id="h-page">الورق والهوامش وأرقام الصفحات</h2>
+      <p>اختر <b class="ui">الورق</b> من الشريط العلوي: A4 أو A5 أو A3 أو B5 أو Letter أو Legal، بالطول أو بالعرض. ولباقي الإعدادات اضغط <b class="ui">إعداد الصفحة</b>:</p>
+      <figure>
+        <img src="guide-img/setup-ar.jpg" alt="نافذة إعداد الصفحة: الهوامش وأعمدة النص ورأس الصفحة وتذييلها وأرقام الصفحات" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><b class="ui">الهوامش</b> من كل جهة، بالسنتيمتر.</li>
+        <li><b class="ui">أعمدة النص</b>: عمود واحد أو عمودان أو ثلاثة.</li>
+        <li><b class="ui">رأس الصفحة</b> و<b class="ui">تذييل الصفحة</b>: كلام يتكرر أعلى كل صفحة أو أسفلها.</li>
+        <li><b class="ui">أرقام الصفحات</b>: <b class="ui">رقم الصفحة تحت</b>، أو «صفحة ٣ من ١٠»، أو <b class="ui">من غير أرقام</b>؛ والرقم الذي يبدأ منه الترقيم.</li>
+      </ul>
+    </section>
+
+    <section id="fonts" aria-labelledby="h-fonts">
+      <h2 id="h-fonts">الخطوط</h2>
+      <p>الخط الأساسي للمستند ظاهر في الشريط العلوي. اضغط عليه لتستخدم ملف خط عندك (<code>.ttf</code> أو <code>.otf</code>) للمستند كله، وعلامة × بجواره ترجعك للخط الافتراضي.</p>
+      <p>الملف يحتفظ فقط بالحروف التي استخدمها مستندك، فيبقى صغيرًا، ويظهر بنفس الشكل على جهاز ليس فيه هذا الخط. والخطوط الأربعة في الشريط (نسخ وأميري وكوفي وسانس) متاحة دائمًا.</p>
+    </section>
+
+    <section id="open" aria-labelledby="h-open">
+      <h2 id="h-open">فتح ملفات Word وPDF وHTML</h2>
+      <p>اضغط <b class="ui">فتح ملف</b>، أو اسحب الملف وأفلته على المحرر. يمكنك فتح:</p>
+      <ul>
+        <li><strong>ملف .tmo</strong> لتعدّله. ولو كان مقفولًا بكلمة سر، تكتبها ويُفتح داخل متصفحك.</li>
+        <li><strong>مستند Word</strong> (<code>.docx</code>): العناوين والفقرات والقوائم والجداول والصور والحواشي والتنسيق تنتقل معه.</li>
+        <li><strong>ملف PDF</strong>: ملف PDF الذي صدّره TMO يرجع منه المستند الأصلي بالضبط. وأي PDF آخر يُعاد بناؤه من صفحاته بأفضل ما يمكن: العناوين والفقرات والقوائم والجداول والصور.</li>
+        <li><strong>صفحة إنترنت</strong> محفوظة بصيغة HTML.</li>
+      </ul>
+      <div class="note">
+        <p>تعديل مستند موقّع ينتج مستندًا جديدًا، فالتوقيعات القديمة لا تنتقل إليه، والمحرر ينبّهك لذلك.</p>
+      </div>
+    </section>
+
+    <section id="save" aria-labelledby="h-save">
+      <h2 id="h-save">الحفظ وPDF والطباعة وكلمة السر</h2>
+      <ul>
+        <li><b class="ui">تنزيل الملف</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) يحفظ ملف <code>.tmo</code>، وفيه الصفحات والنص الحقيقي والخطوط، فيُفتح بنفس الشكل في كل مكان.</li>
+        <li><b class="ui">PDF</b> يحفظ ملف PDF بنفس الشكل بالضبط، لمن لم يتعرّف على TMO بعد. النص فيه يُنسخ صحيحًا، وفيه فهرس جانبي من عناوينك وبنية لقارئات الشاشة، ويحمل ملف <code>.tmo</code> الأصلي داخله، ففتحه في TMO يرجع لك المستند الأصلي.</li>
+        <li><b class="ui">طباعة</b> (<kbd>Ctrl</kbd>+<kbd>P</kbd>) تطبع كل صفحة بمقاسها الحقيقي، من غير عناوين أو هوامش يضيفها المتصفح.</li>
+        <li><b class="ui">مقفول بكلمة سر</b> ينزّل نسخة محمية بكلمة سر. الملف كله مشفّر (AES-256-GCM)، ولا أحد يقرأ منه حرفًا من غير كلمة السر.</li>
+      </ul>
+      <div class="note">
+        <p><strong>لو نسيت كلمة السر، لا توجد أي طريقة لاسترجاع الملف.</strong> لا أحد يستطيع فتحه، ولا حتى صانعو TMO. احفظ كلمة السر في مكان آمن.</p>
+      </div>
+      <p><b class="ui">افتح في العارض</b> يعرض المستند بالضبط كما سيراه من ترسله له.</p>
+    </section>
+
+    <section id="viewer" aria-labelledby="h-viewer">
+      <h2 id="h-viewer">قراءة مستند</h2>
+      <p>افتح <a href="view.html?lang=ar">العارض</a> واختر الملف، أو اسحبه وأفلته على الصفحة. قبل أن يعرض أي شيء، يتحقق العارض من سلامة كل جزء في الملف، ويخبرك لو كان فيه تلف.</p>
+      <figure>
+        <img src="guide-img/viewer-ar.jpg" alt="عارض TMO: الصفحة في الوسط، ولوحة «عن الملف» على الجانب وفيها حالة التوقيع" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><strong>الفهرس</strong> يسرد العناوين، واضغط على أي عنوان لتنتقل إليه. و<strong>عن الملف</strong> يعرض العنوان واللغة والصفحات والخطوط والحجم والتوقيعات.</li>
+        <li>تنقّل بين الصفحات بخانة رقم الصفحة، وكبّر وصغّر بزرّي <b class="ui">+</b> و<b class="ui">−</b>، وابحث من الخانة في الأعلى. البحث بالعربي يعمل بالتشكيل ومن غيره.</li>
+        <li>حدّد أي كلام لتنسخه، أو اضغط <b class="ui">نسخ النص كله</b>.</li>
+        <li><b class="ui">طباعة</b> و<b class="ui">تنزيل PDF</b> و<b class="ui">فتح ملف آخر</b> و<b class="ui">تعديل</b>، الذي يفتح المستند في صفحة الكتابة.</li>
+        <li>لو كان في المستند مرفقات أو تعليقات، يظهر تبويب ثالث اسمه <strong>مرفقات وتعليقات</strong>.</li>
+      </ul>
+      <h3>وضع القراءة</h3>
+      <p>زر الكتاب يفتح وضع القراءة: نفس المستند نصًا مرنًا بعرض شاشتك، بحجم خط مريح تكبّره وتصغّره بزرّي <b class="ui">+</b> و<b class="ui">−</b>. فلا تحتاج للتكبير والسحب على الموبايل، والموبايل يفتح عليه وحده. والبحث والفهرس يعملان فيه أيضًا.</p>
+      <figure>
+        <img src="guide-img/reading-ar.jpg" alt="نفس المستند في وضع القراءة، نصًا مرنًا" width="1360" height="820" loading="lazy">
+      </figure>
+    </section>
+
+    <section id="signatures" aria-labelledby="h-signatures">
+      <h2 id="h-signatures">التوقيعات</h2>
+      <p>المستند الموقّع يظهر له ختم في أعلى العارض، وحالته دائمًا واحدة من ثلاث:</p>
+      <table>
+        <thead><tr><th>العارض يقول</th><th>المعنى</th></tr></thead>
+        <tbody>
+          <tr><td><strong>موقّع وسليم</strong></td><td>التوقيع يغطي المستند كما هو الآن بالضبط.</td></tr>
+          <tr><td><strong>عُدّل بعد التوقيع</strong></td><td>التوقيع صحيح، لكن أُضيف شيء بعده، والعارض يعرض لك ما هو.</td></tr>
+          <tr><td><strong>توقيع غير صالح</strong></td><td>التوقيع لا يطابق المحتوى. لا تثق في المستند.</td></tr>
+        </tbody>
+      </table>
+      <p>في <strong>عن الملف</strong> ترى اسم كل موقّع، والوقت الذي يذكره، وبصمة مفتاحه. أي أحد يستطيع كتابة أي اسم، فالبصمة هي التي تعرّف الموقّع: قارنها بالبصمة التي أعطاها لك.</p>
+      <p>التوقيع يتم بأداة سطر الأوامر <code>tmo</code> (انظر <a href="#advanced">للمطوّرين</a>). والمستند الموقّع والمقفول بكلمة سر يمكن التحقق من توقيعه من غير كلمة السر.</p>
+    </section>
+
+    <section id="forms" aria-labelledby="h-forms">
+      <h2 id="h-forms">تعبئة استمارة</h2>
+      <p>لو كان في المستند حقول استمارة، تملؤها مباشرة في العارض، ثم تضغط <b class="ui">حفظ نسخة معبّأة</b>: تحصل على ملف جديد فيه إجاباتك، ويبقى الأصل كما هو، وتظل توقيعاته صالحة.</p>
+      <p>الاستمارة في TMO لا تحتوي على أي سكربت؛ هي خانات تُملأ فقط، فلا يمكنها أن تفعل أي شيء على جهازك.</p>
+    </section>
+
+    <section id="app" aria-labelledby="h-app">
+      <h2 id="h-app">التطبيق على جهازك</h2>
+      <ul>
+        <li><strong>من المتصفح:</strong> اضغط <b class="ui">ثبّت التطبيق</b> في الصفحة الرئيسية، أو «تثبيت» في قائمة Chrome أو Edge. بعدها تُفتح ملفات <code>.tmo</code> به من جهازك مباشرة، ويعمل من غير إنترنت.</li>
+        <li><strong>تطبيق سطح المكتب:</strong> TMO Studio لويندوز وماك ولينكس موجود في <a href="https://github.com/iegy/tmo/releases/latest">صفحة الإصدارات</a>، ويفتح ملفات <code>.tmo</code> بضغطتين.</li>
+      </ul>
+    </section>
+
+    <section id="keys" aria-labelledby="h-keys">
+      <h2 id="h-keys">اختصارات لوحة المفاتيح</h2>
+      <p>على ماك استخدم <kbd>⌘</kbd> بدل <kbd>Ctrl</kbd>.</p>
+      <table>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></td><td>عريض، مائل، تسطير</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>توسيط الفقرة</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td><td>ضبط طرفي الفقرة</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>تراجع</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> أو <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>إعادة</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>البحث والاستبدال</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>تنزيل ملف .tmo</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>طباعة</td></tr>
+          <tr><td><kbd>Tab</kbd></td><td>الخانة التالية في الجدول</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>إغلاق قائمة أو لوحة أو شريط البحث</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="questions" aria-labelledby="h-questions">
+      <h2 id="h-questions">أسئلة شائعة</h2>
+      <h3>هل يستطيع من ليس عنده TMO أن يقرأ مستندي؟</h3>
+      <p>نعم. يفتحه في العارض على هذا الموقع، من أي متصفح، من غير تثبيت شيء. أو أرسل له نسخة PDF، وشكلها هو نفس الشكل بالضبط.</p>
+      <h3>هل يُرسل مستندي إلى أي مكان؟</h3>
+      <p>لا. الكتابة والفتح والتحويل والقفل وفك القفل كلها تحدث داخل متصفحك، والموقع ليس له خادم يستقبل المستندات.</p>
+      <h3>هل يمكن أن يحتوي ملف .tmo على فيروس؟</h3>
+      <p>ملف <code>.tmo</code> لا يمكن أن يحتوي على أي شيء يعمل: لا سكربتات ولا ماكرو ولا برامج. فيه نص وصور ورسوم وخطوط فقط، والعارض يتحقق من كل جزء قبل أن يعرضه.</p>
+      <h3>لماذا يُنسخ النص العربي صحيحًا؟</h3>
+      <p>الملف يحفظ النص نفسه بالترتيب الذي كُتب به، بجانب الصفحات المرسومة. أما ملف PDF المعتاد فيحفظ أشكال الحروف على الصفحة فقط، والنسخ منه يحاول تخمين النص من هذه الأشكال.</p>
+      <h3>هل ستُفتح ملفاتي بعد عشر سنين؟</h3>
+      <p>مواصفات الصيغة منشورة ونهائية في الإصدار 1.0، ومن حق أي أحد أن يكتب برنامجًا يقرؤها. وأي ملف <code>.tmo</code> يمكن تحويله إلى PDF في أي وقت.</p>
+    </section>
+
+    <section id="advanced" aria-labelledby="h-advanced">
+      <h2 id="h-advanced">للمطوّرين</h2>
+      <p>أداة سطر الأوامر <code>tmo</code> لويندوز وماك ولينكس موجودة في <a href="https://github.com/iegy/tmo/releases/latest">صفحة الإصدارات</a>:</p>
+<pre>tmo build report.docx -o report.tmo       # also .md, .html and .pdf
+tmo build notes.md --paper a5-landscape -o notes.tmo
+tmo convert report.tmo -o report.pdf
+tmo keygen -o me.key                       # me.key (private) + me.key.pub
+tmo sign report.tmo --key me.key --name "محمد حسين"
+tmo verify report.tmo --key me.key.pub
+tmo encrypt report.tmo -o locked.tmo       # asks for a password</pre>
+      <p>ولبرامجك: <code>npm install @iegy/tmo</code> لـ JavaScript، و<code>pip install tmo-format</code> لـ Python. وفي المحرر وضع <b class="ui">Markdown</b> بجوار <b class="ui">مرئي</b> لمن يفضّل الكتابة نصًا عاديًا بالعلامات.</p>
+      <p><a href="https://github.com/iegy/tmo/blob/main/spec/tmo-spec-v1.0.md">المواصفات</a> و<a href="https://github.com/iegy/tmo">الكود المصدري</a> على GitHub.</p>
+    </section>
+  </article>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="maker">
+      <img src="logo.svg" alt="شعار TMO" width="96" height="96">
+      <p>الاسم: <strong>T</strong> من Text، و<strong>MO</strong> من محمد، مؤسس المشروع.</p>
+      <p class="sig">محمد حسين<br><a href="https://iegy.net" rel="author">iegy.net</a></p>
+    </div>
+    <div class="legal">
+      <p>© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
+      <p>الكود مرخّص بـ Apache 2.0 والمواصفات بـ CC BY 4.0. اسم TMO وشعاره ليسا جزءًا من أي من الرخصتين.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

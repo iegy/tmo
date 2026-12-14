@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" dir="ltr" data-fixed-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
+<meta name="copyright" content="© 2026 Mohammed Hussein">
+<meta name="theme-color" content="#023A46">
+<title>TMO user guide</title>
+<meta name="description" content="How to write, format, open, sign, lock, print and read TMO documents, step by step, with no code.">
+<link rel="alternate" hreflang="ar" href="https://iegy.net/tmo/guide.html">
+<link rel="alternate" hreflang="en" href="https://iegy.net/tmo/guide-en.html">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="lang.js"></script>
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" href="en.html" aria-label="TMO home">
+      <img src="mark.svg" alt="" width="36" height="36"><span>TMO</span>
+    </a>
+    <nav aria-label="Site">
+      <a href="create.html?lang=en">Write a document</a>
+      <a href="view.html?lang=en">Open a file</a>
+      <a href="guide-en.html" aria-current="page">Guide</a>
+      <a href="en.html#download">Download</a>
+      <a href="https://github.com/iegy/tmo" class="gh">GitHub</a>
+      <a href="guide.html" lang="ar" dir="rtl" class="lang-switch">العربية</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="guide">
+  <nav class="guide-toc" aria-labelledby="tocTitle">
+    <h2 id="tocTitle">In this guide</h2>
+    <ol>
+      <li><a href="#start">Getting started</a></li>
+      <li><a href="#editor">The editor at a glance</a></li>
+      <li><a href="#text">Writing and formatting</a></li>
+      <li><a href="#pictures">Pictures</a></li>
+      <li><a href="#tables">Tables</a></li>
+      <li><a href="#insert">Footnotes, contents, equations, forms</a></li>
+      <li><a href="#find">Find and replace</a></li>
+      <li><a href="#page">Paper, margins and page numbers</a></li>
+      <li><a href="#fonts">Fonts</a></li>
+      <li><a href="#open">Opening Word, PDF and HTML files</a></li>
+      <li><a href="#save">Saving, PDF, printing and passwords</a></li>
+      <li><a href="#viewer">Reading a document</a></li>
+      <li><a href="#signatures">Signatures</a></li>
+      <li><a href="#forms">Filling in a form</a></li>
+      <li><a href="#app">The app on your computer</a></li>
+      <li><a href="#keys">Keyboard shortcuts</a></li>
+      <li><a href="#questions">Questions</a></li>
+      <li><a href="#advanced">For developers</a></li>
+    </ol>
+  </nav>
+
+  <article class="guide-body">
+    <header>
+      <h1>TMO user guide</h1>
+      <p>Everything you need to write a document, send it, and read the ones you receive. No code, no installation.</p>
+    </header>
+
+    <section id="start" aria-labelledby="h-start">
+      <h2 id="h-start">Getting started</h2>
+      <p>A <code>.tmo</code> file is a finished document, like a PDF: it looks the same on every screen and every printer. Unlike most PDFs, the text inside it is real text, so it copies, searches and reads aloud correctly in Arabic, English and any other language.</p>
+      <p>You need nothing but a web browser:</p>
+      <ul>
+        <li>To <strong>write</strong> a document, open <a href="create.html?lang=en">Write a document</a>.</li>
+        <li>To <strong>read</strong> one you received, open <a href="view.html?lang=en">Open a file</a> and choose it, or drag it onto the page.</li>
+      </ul>
+      <p>Everything happens inside your browser. Your document is never uploaded anywhere, and once the page has loaded it keeps working without an internet connection.</p>
+      <p>The editor keeps your work as a draft in this browser while you type, so closing the tab by mistake does not lose it. The draft stays on this device only; to keep the document or send it, download it (see <a href="#save">Saving</a>).</p>
+    </section>
+
+    <section id="editor" aria-labelledby="h-editor">
+      <h2 id="h-editor">The editor at a glance</h2>
+      <figure>
+        <img src="guide-img/editor-en.jpg" alt="The TMO editor: the ribbon and writing area on the left, the finished pages on the right" width="1360" height="820" loading="lazy">
+        <figcaption>You write on one side; the finished pages build up on the other as you type.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>The top bar</strong> holds the paper size, the text direction and the document font, and on the other side what you do with the finished document: <b class="ui">Open in viewer</b>, <b class="ui">Print</b>, <b class="ui">PDF</b>, <b class="ui">Locked copy</b> and <b class="ui">Download</b>.</li>
+        <li><strong>Title and Author</strong> are stored in the file and shown by the viewer. Leave the title empty and the first heading is used.</li>
+        <li><strong>The ribbon</strong> has the formatting tools, in groups: paragraph style, font and size; bold, italic and the rest; colours; alignment and spacing; lists; and inserting tables, pictures, links and more.</li>
+        <li><strong>The writing area</strong> is where you type. What you see there is close to the result; the pages on the other side are exactly what the file will hold.</li>
+        <li><strong>The pages</strong> show the page count and the file size, with the font included.</li>
+      </ul>
+      <p>On a narrow screen, <b class="ui">Write</b> and <b class="ui">Preview</b> at the top switch between the writing area and the pages.</p>
+    </section>
+
+    <section id="text" aria-labelledby="h-text">
+      <h2 id="h-text">Writing and formatting</h2>
+      <p>Type as you would in any word processor. To format something, select it and press a button; to format a whole paragraph, just put the cursor in it.</p>
+      <h3>Paragraph style</h3>
+      <p>The first list in the ribbon sets what a paragraph is: <b class="ui">Normal text</b>, <b class="ui">Heading 1</b>, <b class="ui">Heading 2</b>, <b class="ui">Heading 3</b>, <b class="ui">Quote</b> or <b class="ui">Code</b>. Use headings for headings rather than large bold text: the viewer builds the contents from them, screen readers announce them, and the table of contents lists them.</p>
+      <h3>Letters</h3>
+      <ul>
+        <li><b class="ui">Font</b> and <b class="ui">Size</b> (in points) for the selected words: Naskh, Amiri, Kufi or Sans.</li>
+        <li><b class="ui">B</b> bold, <b class="ui">I</b> italic, <b class="ui">U</b> underline, <b class="ui">S</b> strike-through, and superscript and subscript (x² and x₂).</li>
+        <li><b class="ui">Text colour</b> and <b class="ui">Highlight</b> open a palette of colours.</li>
+        <li><b class="ui">Clear formatting</b> (the eraser) returns the selection to plain text.</li>
+      </ul>
+      <h3>Paragraphs</h3>
+      <ul>
+        <li>Four alignment buttons: to the start of the line, centred, to the end of the line, and justified.</li>
+        <li><b class="ui">Spacing</b> sets the space between lines (1 to 3).</li>
+        <li>The indent buttons move a paragraph in and out. The spacing button next to them sets the space before and after the paragraph and the indent of its first line.</li>
+        <li><b class="ui">Bulleted list</b>, <b class="ui">Numbered list</b> and <b class="ui">Quote</b>.</li>
+      </ul>
+      <h3>Direction</h3>
+      <p>With <b class="ui">Direction</b> set to <b class="ui">Automatic</b>, each paragraph follows its own first letter: Arabic paragraphs run right to left and English ones left to right, and an English word inside an Arabic sentence stays in its place. Choose <b class="ui">Right to left</b> or <b class="ui">Left to right</b> to set one direction for the whole document.</p>
+      <h3>Other things on the ribbon</h3>
+      <ul>
+        <li><b class="ui">Link</b> turns the selection into a link to a web address.</li>
+        <li><b class="ui">Horizontal line</b> draws a rule across the page.</li>
+        <li><b class="ui">Page break</b> starts what follows on a new page.</li>
+        <li><b class="ui">Code block</b> keeps text exactly as typed, in a fixed-width font.</li>
+        <li><b class="ui">Undo</b> and <b class="ui">Redo</b> step back and forward through your changes.</li>
+      </ul>
+    </section>
+
+    <section id="pictures" aria-labelledby="h-pictures">
+      <h2 id="h-pictures">Pictures</h2>
+      <p>Press <b class="ui">Insert a picture</b> and choose a PNG, JPEG or WebP file, or drag a picture onto the writing area, or paste one you copied. Then click the picture to open its panel:</p>
+      <figure>
+        <img src="guide-img/picture-en.jpg" alt="A picture selected in the editor, with its panel: place, width, turn, description and caption" width="1360" height="820" loading="lazy">
+        <figcaption>Click a picture to change its place, size, angle, description and caption.</figcaption>
+      </figure>
+      <ul>
+        <li><b class="ui">Place</b>: <b class="ui">In line</b> keeps the picture in the flow of the text. <b class="ui">In front of text</b> puts it over the words, and <b class="ui">Behind text</b> puts it under them, like a watermark.</li>
+        <li>A picture in front of or behind the text can be <strong>dragged anywhere</strong> on the page preview. <b class="ui">Back to its place in the text</b> returns it to its paragraph.</li>
+        <li><b class="ui">Width</b> in centimetres, or <b class="ui">Quarter</b>, <b class="ui">Half</b> or <b class="ui">Full</b> width. You can also drag the corner handles.</li>
+        <li><b class="ui">Turn</b> a quarter turn either way, any angle in degrees, or drag the round handle above the picture.</li>
+        <li><b class="ui">Description</b> is what screen readers read out to people who cannot see the picture. Write one for every picture that carries meaning.</li>
+        <li><b class="ui">Caption</b> is optional text shown under the picture.</li>
+        <li><b class="ui">Delete picture</b> removes it.</li>
+      </ul>
+    </section>
+
+    <section id="tables" aria-labelledby="h-tables">
+      <h2 id="h-tables">Tables</h2>
+      <p>Press <b class="ui">Insert a table</b> and choose how many rows and columns it has. Click any cell and the table bar appears above it:</p>
+      <figure>
+        <img src="guide-img/table-en.jpg" alt="The table bar above a table: rows, columns, merge, split, shading, alignment, header row, even columns, borders and delete" width="1360" height="820" loading="lazy">
+        <figcaption>The table bar appears whenever the cursor is in a table.</figcaption>
+      </figure>
+      <ul>
+        <li><b class="ui">Row above</b>, <b class="ui">Row below</b>, and a column on either side.</li>
+        <li><b class="ui">Merge</b> joins selected cells into one; <b class="ui">Split</b> separates them again. Drag across cells to select several.</li>
+        <li><b class="ui">Shading</b> colours the background of cells; <b class="ui">Align</b> places text in a cell.</li>
+        <li><b class="ui">Header row</b> makes the first row bold headings, repeated at the top of the table on every page.</li>
+        <li><b class="ui">Even columns</b> makes every column the same width. You can also drag the line between two columns.</li>
+        <li><b class="ui">Borders</b> chooses which lines are drawn, or none.</li>
+        <li><b class="ui">Delete</b> removes a row, a column or the whole table.</li>
+      </ul>
+      <p><kbd>Tab</kbd> moves to the next cell; in the last cell it adds a new row.</p>
+    </section>
+
+    <section id="insert" aria-labelledby="h-insert">
+      <h2 id="h-insert">Footnotes, contents, equations and forms</h2>
+      <p>The <b class="ui">+</b> button (Insert) opens a menu:</p>
+      <figure>
+        <img src="guide-img/insert-en.jpg" alt="The Insert menu: footnote, table of contents, equation and form field" width="1360" height="460" loading="lazy">
+      </figure>
+      <ul>
+        <li><b class="ui">Footnote</b>: a small number at the cursor, and your note at the bottom of the same page. Numbers follow the order in the document by themselves. Click a footnote number to edit or remove it.</li>
+        <li><b class="ui">Table of contents</b>: the document's headings with their page numbers, kept up to date as you write. Choose how many heading levels it lists. In the viewer and in the exported PDF, each line takes you to its page.</li>
+        <li><b class="ui">Equation</b>: type a formula with the help of the symbol keys in the dialog (powers, roots, fractions, Greek letters). It is drawn properly on the page and still reads as text.</li>
+        <li><b class="ui">Form field</b>: a box the reader fills in: one line of text, several lines, a checkbox, or a choice from a list. Give it a name and, for a list, its choices. See <a href="#forms">Filling in a form</a>.</li>
+      </ul>
+      <p>Click any of these in the writing area to change it later.</p>
+    </section>
+
+    <section id="find" aria-labelledby="h-find">
+      <h2 id="h-find">Find and replace</h2>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on a Mac), or the magnifier on the ribbon. Every place the words appear is shaded.</p>
+      <figure>
+        <img src="guide-img/find-en.jpg" alt="The find and replace bar over the writing area, with every match shaded" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><kbd>Enter</kbd> goes to the next match, <kbd>Shift</kbd>+<kbd>Enter</kbd> to the previous one.</li>
+        <li><b class="ui">Replace</b> changes the current match; <b class="ui">Replace all</b> changes every one, in one step you can undo.</li>
+        <li><b class="ui">Ignore Arabic marks and hamzas</b> (on by default) finds a word however it is written: أ, إ and آ match ا, ة matches ه, ى matches ي, and vowel marks are ignored.</li>
+        <li><b class="ui">Whole word</b> skips matches inside longer words.</li>
+      </ul>
+    </section>
+
+    <section id="page" aria-labelledby="h-page">
+      <h2 id="h-page">Paper, margins and page numbers</h2>
+      <p>Choose the <b class="ui">Paper</b> in the top bar: A4, A5, A3, B5, Letter or Legal, upright or landscape. For everything else press <b class="ui">Page setup</b>:</p>
+      <figure>
+        <img src="guide-img/setup-en.jpg" alt="The page setup dialog: margins, text columns, header, footer, page numbers and the first number" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><b class="ui">Margins</b> on each side, in centimetres.</li>
+        <li><b class="ui">Text columns</b>: one, two or three.</li>
+        <li><b class="ui">Header</b> and <b class="ui">Footer</b>: text repeated at the top or bottom of every page.</li>
+        <li><b class="ui">Page numbers</b>: a number at the bottom, “Page 3 of 10”, or none; and the number the first page starts at.</li>
+      </ul>
+    </section>
+
+    <section id="fonts" aria-labelledby="h-fonts">
+      <h2 id="h-fonts">Fonts</h2>
+      <p>The document's main font is shown in the top bar. Press it to use a font file of your own (<code>.ttf</code> or <code>.otf</code>) for the whole document; the × next to it goes back to the default.</p>
+      <p>Only the letters your document actually uses are stored in the file, so it stays small, and it looks the same on a computer that does not have the font. The four fonts in the ribbon (Naskh, Amiri, Kufi and Sans) are always available.</p>
+    </section>
+
+    <section id="open" aria-labelledby="h-open">
+      <h2 id="h-open">Opening Word, PDF and HTML files</h2>
+      <p>Press <b class="ui">Open file</b>, or drag a file onto the editor. You can open:</p>
+      <ul>
+        <li><strong>A .tmo file</strong>, to change it. If it is locked, you type the password and it is unlocked inside your browser.</li>
+        <li><strong>A Word document</strong> (<code>.docx</code>): headings, paragraphs, lists, tables, pictures, footnotes and formatting come along.</li>
+        <li><strong>A PDF</strong>: a PDF made by TMO gives back the exact document inside it. Any other PDF is rebuilt from its pages as well as possible: headings, paragraphs, lists, tables and pictures.</li>
+        <li><strong>A web page</strong> saved as HTML.</li>
+      </ul>
+      <div class="note">
+        <p>Editing a signed document makes a new document, so the old signatures do not carry over to it. The editor tells you when this happens.</p>
+      </div>
+    </section>
+
+    <section id="save" aria-labelledby="h-save">
+      <h2 id="h-save">Saving, PDF, printing and passwords</h2>
+      <ul>
+        <li><b class="ui">Download</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) saves the <code>.tmo</code> file. It holds the pages, the real text and the fonts, and opens the same everywhere.</li>
+        <li><b class="ui">PDF</b> saves a PDF that looks exactly the same, for anyone who has not met TMO yet. Its text copies correctly, it has bookmarks from your headings and structure for screen readers, and it carries the <code>.tmo</code> file inside it, so opening that PDF in TMO gives you back the original.</li>
+        <li><b class="ui">Print</b> (<kbd>Ctrl</kbd>+<kbd>P</kbd>) prints every page at its real size, with no headers or margins added by the browser.</li>
+        <li><b class="ui">Locked copy</b> downloads a copy protected by a password. The whole file is encrypted (AES-256-GCM), and nobody can read a letter of it without the password.</li>
+      </ul>
+      <div class="note">
+        <p><strong>If you forget the password, there is no way to get the file back.</strong> Nobody, including the people who make TMO, can open it. Keep the password somewhere safe.</p>
+      </div>
+      <p><b class="ui">Open in viewer</b> shows the document exactly as the person you send it to will see it.</p>
+    </section>
+
+    <section id="viewer" aria-labelledby="h-viewer">
+      <h2 id="h-viewer">Reading a document</h2>
+      <p>Open <a href="view.html?lang=en">the viewer</a> and choose a file, or drag it onto the page. Before showing anything, the viewer checks every part of the file and tells you if something is damaged.</p>
+      <figure>
+        <img src="guide-img/viewer-en.jpg" alt="The TMO viewer: the contents on the side, the page in the middle, and the tools along the top" width="1360" height="820" loading="lazy">
+      </figure>
+      <ul>
+        <li><strong>Contents</strong> lists the headings; click one to go to it. <strong>About the file</strong> shows the title, language, pages, fonts, size and signatures.</li>
+        <li>Move between pages with the page number box, zoom with <b class="ui">−</b> and <b class="ui">+</b>, and search with the box at the top. Arabic search works with or without vowel marks.</li>
+        <li>Select text to copy it, or press <b class="ui">Copy all text</b>.</li>
+        <li><b class="ui">Print</b>, <b class="ui">Download PDF</b>, <b class="ui">Open another file</b> and <b class="ui">Edit</b>, which opens the document in the editor.</li>
+        <li>When a document has attachments or comments, a third tab, <strong>Attachments and notes</strong>, lists them.</li>
+      </ul>
+      <h3>Reading mode</h3>
+      <p>The book button switches to reading mode: the same document as flowing text the width of your screen, with a comfortable text size you change with <b class="ui">−</b> and <b class="ui">+</b>. There is no zooming and panning on a phone, which opens in this mode by itself. Search and the contents work here too.</p>
+      <figure>
+        <img src="guide-img/reading-en.jpg" alt="The same document in reading mode, as flowing text" width="1360" height="820" loading="lazy">
+      </figure>
+    </section>
+
+    <section id="signatures" aria-labelledby="h-signatures">
+      <h2 id="h-signatures">Signatures</h2>
+      <p>A signed document shows a seal in the top corner of the viewer. It is always one of three states:</p>
+      <table>
+        <thead><tr><th>The viewer says</th><th>What it means</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Signed and intact</strong></td><td>The signature covers the document exactly as it is now.</td></tr>
+          <tr><td><strong>Changed after signing</strong></td><td>The signature is genuine, but something was added afterwards. The viewer shows what.</td></tr>
+          <tr><td><strong>Invalid signature</strong></td><td>The signature does not match the content. Do not trust the document.</td></tr>
+        </tbody>
+      </table>
+      <p>Under <strong>About the file</strong> you see each signer's name, the time they give, and their key fingerprint. Anyone can type any name, so the fingerprint is what identifies a signer: compare it with the one they gave you.</p>
+      <p>Signing is done with the <code>tmo</code> command-line tool (see <a href="#advanced">For developers</a>). A signed and locked document can still have its signature checked without the password.</p>
+    </section>
+
+    <section id="forms" aria-labelledby="h-forms">
+      <h2 id="h-forms">Filling in a form</h2>
+      <p>When a document has form fields, you can fill them in directly in the viewer. Then press <b class="ui">Save a filled-in copy</b>: you get a new file with your answers, the original stays as it was, and its signatures still hold.</p>
+      <p>A form in TMO contains no scripts. It is only boxes to fill, so it cannot do anything on your computer.</p>
+    </section>
+
+    <section id="app" aria-labelledby="h-app">
+      <h2 id="h-app">The app on your computer</h2>
+      <ul>
+        <li><strong>From the browser:</strong> press <b class="ui">Install the app</b> on the home page, or Install in the Chrome or Edge menu. After that, <code>.tmo</code> files open with it from your computer, and it works offline.</li>
+        <li><strong>Desktop app:</strong> TMO Studio for Windows, macOS and Linux is on the <a href="https://github.com/iegy/tmo/releases/latest">releases page</a>. It opens <code>.tmo</code> files with a double click.</li>
+      </ul>
+    </section>
+
+    <section id="keys" aria-labelledby="h-keys">
+      <h2 id="h-keys">Keyboard shortcuts</h2>
+      <p>On a Mac, use <kbd>⌘</kbd> in place of <kbd>Ctrl</kbd>.</p>
+      <table>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></td><td>Bold, italic, underline</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Centre the paragraph</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td><td>Justify the paragraph</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Redo</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Find and replace</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Download the .tmo file</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>Print</td></tr>
+          <tr><td><kbd>Tab</kbd></td><td>Next table cell</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close a menu, panel or the find bar</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="questions" aria-labelledby="h-questions">
+      <h2 id="h-questions">Questions</h2>
+      <h3>Can someone without TMO read my document?</h3>
+      <p>Yes. They can open it in the viewer on this site, in any browser, with nothing to install. Or send them the PDF version, which looks exactly the same.</p>
+      <h3>Is my document sent anywhere?</h3>
+      <p>No. Writing, opening, converting, locking and unlocking all happen inside your browser. The site has no server that receives documents.</p>
+      <h3>Can a .tmo file contain a virus?</h3>
+      <p>A <code>.tmo</code> file cannot contain anything that runs: no scripts, no macros, no programs. It holds text, pictures, drawings and fonts, and the viewer checks every part before showing it.</p>
+      <h3>Why does copied Arabic come out right?</h3>
+      <p>The file stores the text itself, in the order it was written, alongside the drawn pages. A typical PDF stores only the shapes of letters on the page, and copying has to guess the text back from them.</p>
+      <h3>Will my files still open in ten years?</h3>
+      <p>The format's specification is public and final at version 1.0, and anyone may write a program that reads it. Any <code>.tmo</code> file can also be turned into a PDF at any time.</p>
+    </section>
+
+    <section id="advanced" aria-labelledby="h-advanced">
+      <h2 id="h-advanced">For developers</h2>
+      <p>The <code>tmo</code> command-line tool for Windows, macOS and Linux is on the <a href="https://github.com/iegy/tmo/releases/latest">releases page</a>:</p>
+<pre>tmo build report.docx -o report.tmo       # also .md, .html and .pdf
+tmo build notes.md --paper a5-landscape -o notes.tmo
+tmo convert report.tmo -o report.pdf
+tmo keygen -o me.key                       # me.key (private) + me.key.pub
+tmo sign report.tmo --key me.key --name "Your Name"
+tmo verify report.tmo --key me.key.pub
+tmo encrypt report.tmo -o locked.tmo       # asks for a password</pre>
+      <p>Libraries for your own programs: <code>npm install @iegy/tmo</code> for JavaScript and <code>pip install tmo-format</code> for Python. The editor also has a <b class="ui">Markdown</b> mode, next to <b class="ui">Visual</b>, for people who prefer to write in plain text with marks.</p>
+      <p>The <a href="https://github.com/iegy/tmo/blob/main/spec/tmo-spec-v1.0.md">specification</a> and the <a href="https://github.com/iegy/tmo">source code</a> are on GitHub.</p>
+    </section>
+  </article>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="maker">
+      <img src="logo.svg" alt="TMO logo" width="96" height="96">
+      <p>The name: <strong>T</strong> for Text, and <strong>MO</strong> for Mohammed, the project’s founder.</p>
+      <p class="sig">Mohammed Hussein<br><a href="https://iegy.net" rel="author">iegy.net</a></p>
+    </div>
+    <div class="legal">
+      <p>© 2026 <a href="https://iegy.net" rel="author">Mohammed Hussein</a>. All rights reserved.</p>
+      <p>The code is licensed under Apache 2.0 and the specification under CC BY 4.0. The TMO name and logo are not part of either licence.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

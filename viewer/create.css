@@ -286,6 +286,7 @@ dialog.setup { width: min(94vw, 460px); }
 .pop .pic-panel { display: grid; gap: 8px; font-size: 13.5px; min-width: 300px; }
 .pop .pic-panel .prow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pop .pic-panel .prow > span:first-child { width: 4.2em; color: var(--ink-soft); }
+.pop .pic-panel .prow > span:first-child:lang(en) { width: 5.6em; }
 .pop .pic-panel button {
   border: 1px solid var(--chrome-line); border-radius: 6px; background: var(--chrome);
   padding: 3px 10px; cursor: pointer; font: inherit; color: var(--ink);
