@@ -472,8 +472,13 @@ The origin is the **top-left** corner of the page, y grows downward.
   nothing. A layout engine writes one for each linked run of text and for
   each entry of a table of contents.
   Vector shapes are `path` items.
-- Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB; a reader MUST refuse any
-  other form.
+- Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB, or `cmyk(c, m, y, k)` for
+  print: four whole percents from 0 to 100, separated by commas (spaces
+  allowed), no transparency. A reader MUST refuse any other form. A CMYK
+  colour is kept as such for printing: exporters to PDF SHOULD write it
+  as DeviceCMYK, and readers that show it on a screen convert it plainly
+  to RGB, `255 × (1 − c) × (1 − k)` for red and likewise for green and
+  blue. The format does not say which inks or profile a printer uses.
 - Pages MUST have a width and height greater than 0. An `image` item MAY
   name its `block`, which MUST then exist.
 - Each page has its own size, so one document can mix sizes and
@@ -606,7 +611,7 @@ content nor anything signed before (§7.1).
 | `range` | Characters `[start, end)` of the block's text (counted as in `clusters`, §4.3); `start < end ≤` the text's length. The whole block when absent. |
 | `text` | The comment, plain text. |
 | `author`, `date` | Who and when (ISO 8601). |
-| `color` | `#RRGGBB` or `#RRGGBBAA`. |
+| `color` | A colour (§4.3). |
 | `reply_to` | Id of another annotation this one answers. |
 
 Readers show annotations over the page or the text and MAY hide them; they
@@ -813,3 +818,4 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - Footnotes: the `footnote` block and the `note` mark (§4.2).
 - Vector drawings: the `drawing` block (§4.2) and `path` items (§4.3).
 - Equations: the `math` block (§4.2).
+- Print colours: `cmyk(c, m, y, k)` wherever a colour is allowed (§4.3).

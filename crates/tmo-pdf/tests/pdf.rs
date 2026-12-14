@@ -359,3 +359,30 @@ fn drawings_become_vector_paths_in_a_figure() {
     assert!(text.contains("/Figure << /MCID"));
     assert!(find(&pdf, b"/Type /Pages").is_some());
 }
+
+#[test]
+fn cmyk_colours_stay_cmyk_in_the_pdf() {
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            page: None,
+            blocks: vec![Block::Paragraph {
+                style: Default::default(),
+                id: "p".into(),
+                content: vec![Span::with(
+                    "طباعة",
+                    Mark::Color {
+                        color: "cmyk(0, 100, 100, 0)".into(),
+                    },
+                )],
+            }],
+        },
+    );
+    let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let pdf = to_pdf(&fixed, &PdfOptions::default()).unwrap();
+    let text = String::from_utf8_lossy(&streams(&pdf).concat()).into_owned();
+    assert!(text.contains("0 1 1 0 k\n"), "{text}");
+}

@@ -8,7 +8,23 @@
 // Text is always set with textContent, and links keep only http(s) and
 // mailto addresses, so nothing in a file can run script or load anything.
 
-const COLOR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+const CMYK = /^cmyk\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/;
+
+/** A colour of the format (sRGB hex or CMYK) as a hex colour for the screen, or null. */
+export function screenColor(c) {
+  if (typeof c !== "string") return null;
+  if (HEX.test(c)) return c;
+  const m = CMYK.exec(c);
+  if (!m) return null;
+  const [cc, mm, yy, kk] = m.slice(1).map(Number);
+  if ([cc, mm, yy, kk].some((v) => v > 100)) return null;
+  const f = (v) => Math.round(255 * (1 - v / 100) * (1 - kk / 100)).toString(16).padStart(2, "0");
+  return `#${f(cc)}${f(mm)}${f(yy)}`;
+}
+
+// `COLOR.test(c)`: whether `c` is a colour the format allows.
+const COLOR = { test: (c) => screenColor(c) !== null };
 
 /** Scrolls to the block `id` in the same rendered document as `from`. */
 function jump(from, id) {
@@ -40,9 +56,10 @@ function drawing(b) {
   svg.style.aspectRatio = `${w} / ${h}`;
   const paint = (el, attr, color) => {
     if (!COLOR.test(color || "")) return false;
-    el.setAttribute(attr, color.slice(0, 7));
-    if (color.length === 9) {
-      el.setAttribute(`${attr}-opacity`, (parseInt(color.slice(7), 16) / 255).toFixed(3));
+    const rgb = screenColor(color);
+    el.setAttribute(attr, rgb.slice(0, 7));
+    if (rgb.length === 9) {
+      el.setAttribute(`${attr}-opacity`, (parseInt(rgb.slice(7), 16) / 255).toFixed(3));
     }
     return true;
   };
@@ -104,10 +121,10 @@ function spans(parent, list) {
         node = a;
       } else if (mark && typeof mark.color === "string" && COLOR.test(mark.color)) {
         el = document.createElement("span");
-        el.style.color = mark.color;
+        el.style.color = screenColor(mark.color);
       } else if (mark && typeof mark.highlight === "string" && COLOR.test(mark.highlight)) {
         el = document.createElement("mark");
-        el.style.background = mark.highlight;
+        el.style.background = screenColor(mark.highlight);
       } else if (mark && Number.isFinite(mark.size) && mark.size > 0) {
         el = document.createElement("span");
         // Relative to body text (12 pt), so reading mode keeps its own size.
@@ -173,7 +190,7 @@ export function renderBlocks(parent, blocks, options = {}) {
             if (!Array.isArray(cell) && cell) {
               if (cell.colspan > 1) td.colSpan = Math.min(cell.colspan, 1000);
               if (cell.rowspan > 1) td.rowSpan = Math.min(cell.rowspan, 1000);
-              if (COLOR.test(cell.background || "")) td.style.background = cell.background;
+              if (COLOR.test(cell.background || "")) td.style.background = screenColor(cell.background);
               if (["top", "middle", "bottom"].includes(cell.valign)) td.style.verticalAlign = cell.valign;
             }
             renderBlocks(td, list, options);
@@ -263,9 +280,9 @@ export function renderBlocks(parent, blocks, options = {}) {
     if (b.id) el.dataset.block = b.id;
     const st = b.style || {};
     if (["start", "end", "center", "justify"].includes(st.align)) el.style.textAlign = st.align;
-    if (COLOR.test(st.color || "")) el.style.color = st.color;
+    if (COLOR.test(st.color || "")) el.style.color = screenColor(st.color);
     if (COLOR.test(st.background || "")) {
-      el.style.background = st.background;
+      el.style.background = screenColor(st.background);
       el.style.padding = "0.3em 0.5em";
     }
     // Text blocks take their direction from their own text; lists, tables

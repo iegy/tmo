@@ -175,16 +175,35 @@ fn pt(tu: i32) -> f64 {
     tu as f64 / 100.0
 }
 
-/// `#RRGGBB[AA]` → (r, g, b, alpha), each 0..1.
+/// A colour → (r, g, b, alpha), each 0..1.
 fn rgba(c: &str) -> (f64, f64, f64, f64) {
-    let ch = |i: usize| {
-        c.get(i..i + 2)
-            .and_then(|h| u8::from_str_radix(h, 16).ok())
-            .unwrap_or(0) as f64
-            / 255.0
-    };
-    let a = if c.len() == 9 { ch(7) } else { 1.0 };
-    (ch(1), ch(3), ch(5), a)
+    let (r, g, b, a) = tmo_core::model::Color::parse(c)
+        .unwrap_or(tmo_core::model::Color::Rgb(0, 0, 0, 255))
+        .to_rgba();
+    let f = |v: u8| f64::from(v) / 255.0;
+    (f(r), f(g), f(b), f(a))
+}
+
+/// `c m y k` (0..1) for a CMYK colour, which PDF keeps as DeviceCMYK.
+fn cmyk(c: &str) -> Option<[f64; 4]> {
+    match tmo_core::model::Color::parse(c)? {
+        tmo_core::model::Color::Cmyk(c, m, y, k) => {
+            Some([c, m, y, k].map(|v| f64::from(v) / 100.0))
+        }
+        _ => None,
+    }
+}
+
+/// The operator that sets the fill (`upper` = false) or stroke colour.
+fn set_color(out: &mut String, c: &str, upper: bool) {
+    if let Some([c, m, y, k]) = cmyk(c) {
+        let op = if upper { "K" } else { "k" };
+        let _ = writeln!(out, "{} {} {} {} {op}", num(c), num(m), num(y), num(k));
+    } else {
+        let (r, g, b, _) = rgba(c);
+        let op = if upper { "RG" } else { "rg" };
+        let _ = writeln!(out, "{} {} {} {op}", num(r), num(g), num(b));
+    }
 }
 
 /// Letters and digits only, for PDF names.
@@ -573,8 +592,8 @@ fn path_object(out: &mut String, p: &tmo_core::model::PathItem, height: i32, pag
         fill(out, f, page);
     }
     if let Some(s) = &shape.stroke {
-        let (r, g, b, a) = rgba(s);
-        let _ = writeln!(out, "{} {} {} RG", num(r), num(g), num(b));
+        let (_, _, _, a) = rgba(s);
+        set_color(out, s, true);
         if a < 1.0 && shape.fill.is_none() {
             let k = alpha_key(a);
             page.alphas.insert(k);
@@ -615,10 +634,10 @@ fn path_object(out: &mut String, p: &tmo_core::model::PathItem, height: i32, pag
 }
 
 fn fill(out: &mut String, color: &str, page: &mut PageOut) {
-    let (r, g, b, a) = rgba(color);
-    let _ = writeln!(out, "{} {} {} rg", num(r), num(g), num(b));
+    let (_, _, _, a) = rgba(color);
+    set_color(out, color, false);
     // The same color for strokes, used by synthetic bold.
-    let _ = writeln!(out, "{} {} {} RG", num(r), num(g), num(b));
+    set_color(out, color, true);
     if a < 1.0 {
         let k = alpha_key(a);
         page.alphas.insert(k);

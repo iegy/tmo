@@ -89,6 +89,14 @@ impl OutlineBuilder for Sink {
 
 /// SVG color and opacity from `#RRGGBB` or `#RRGGBBAA`.
 fn color(c: &str) -> (String, Option<f64>) {
+    let converted;
+    let c = match tmo_core::model::Color::parse(c) {
+        Some(col @ tmo_core::model::Color::Cmyk(..)) => {
+            converted = col.to_hex();
+            converted.as_str()
+        }
+        _ => c,
+    };
     if c.len() == 9 {
         let alpha = u8::from_str_radix(&c[7..9], 16).unwrap_or(255);
         (c[..7].to_string(), Some(alpha as f64 / 255.0))

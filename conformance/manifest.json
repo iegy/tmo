@@ -504,6 +504,20 @@
     "description": "A link item whose internal target does not exist."
   },
   {
+    "file": "valid/cmyk-colours.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "Text and a background in CMYK print colours."
+  },
+  {
+    "file": "invalid/cmyk-out-of-range.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A CMYK colour with a percent above 100."
+  },
+  {
     "file": "valid/math.tmo",
     "expect": "accept",
     "level": "MUST",

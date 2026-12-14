@@ -1053,8 +1053,71 @@ fn default_toc_levels() -> u8 {
     3
 }
 
-/// Whether `c` is `#RRGGBB` or `#RRGGBBAA`.
+/// A colour: sRGB with optional transparency, or CMYK for print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Color {
+    /// Red, green, blue and alpha, 0-255.
+    Rgb(u8, u8, u8, u8),
+    /// Cyan, magenta, yellow and black, in whole percent (0-100).
+    Cmyk(u8, u8, u8, u8),
+}
+
+impl Color {
+    /// Parses `#RRGGBB`, `#RRGGBBAA` or `cmyk(c, m, y, k)` (whole percents,
+    /// for example `cmyk(0, 100, 100, 0)`).
+    pub fn parse(s: &str) -> Option<Color> {
+        if let Some(hex) = s.strip_prefix('#') {
+            if !(hex.len() == 6 || hex.len() == 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let ch = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+            let a = if hex.len() == 8 { ch(6)? } else { 255 };
+            return Some(Color::Rgb(ch(0)?, ch(2)?, ch(4)?, a));
+        }
+        let args = s.strip_prefix("cmyk(")?.strip_suffix(')')?;
+        let mut v = [0u8; 4];
+        let mut parts = args.split(',');
+        for slot in &mut v {
+            let t = parts.next()?.trim();
+            if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) || t.len() > 3 {
+                return None;
+            }
+            *slot = t.parse().ok().filter(|n| *n <= 100)?;
+        }
+        parts
+            .next()
+            .is_none()
+            .then_some(Color::Cmyk(v[0], v[1], v[2], v[3]))
+    }
+
+    /// The colour on a screen, as `(r, g, b, a)` (0-255). CMYK is
+    /// converted the plain way, `255 × (1 − c) × (1 − k)`: print colour
+    /// management is the printer's job.
+    pub fn to_rgba(self) -> (u8, u8, u8, u8) {
+        match self {
+            Color::Rgb(r, g, b, a) => (r, g, b, a),
+            Color::Cmyk(c, m, y, k) => {
+                let f = |v: u8| {
+                    (255.0 * (1.0 - f64::from(v) / 100.0) * (1.0 - f64::from(k) / 100.0)).round()
+                        as u8
+                };
+                (f(c), f(m), f(y), 255)
+            }
+        }
+    }
+
+    /// `#RRGGBB` or `#RRGGBBAA`, for screens.
+    pub fn to_hex(self) -> String {
+        let (r, g, b, a) = self.to_rgba();
+        if a == 255 {
+            format!("#{r:02X}{g:02X}{b:02X}")
+        } else {
+            format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+        }
+    }
+}
+
+/// Whether `c` is a colour: `#RRGGBB`, `#RRGGBBAA` or `cmyk(c, m, y, k)`.
 pub fn is_valid_color(c: &str) -> bool {
-    let hex = c.strip_prefix('#').unwrap_or("");
-    (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    Color::parse(c).is_some()
 }

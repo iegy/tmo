@@ -1083,6 +1083,32 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Print colours.
+    let printed = || {
+        let mut chunks = reflow_chunks();
+        edit_json(&mut chunks, "CONT", |c| {
+            c["blocks"][1]["content"][0]["marks"] = json!([{"color": "cmyk(0, 100, 100, 0)"}]);
+            c["blocks"][1]["style"] = json!({"background": "cmyk(0,0,10,0)"});
+        });
+        chunks
+    };
+    s.accept(
+        "cmyk-colours",
+        "§4.3",
+        "Text and a background in CMYK print colours.",
+        Raw::new(printed()).bytes(),
+    );
+    let mut chunks = printed();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][1]["content"][0]["marks"] = json!([{"color": "cmyk(0, 120, 0, 0)"}]);
+    });
+    s.reject(
+        "cmyk-out-of-range",
+        "§4.3",
+        "A CMYK colour with a percent above 100.",
+        Raw::new(chunks).bytes(),
+    );
+
     // Equations.
     let math = || {
         explode(&typeset(

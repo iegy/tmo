@@ -429,3 +429,37 @@ fn extras_are_added_as_a_new_revision() {
     let back = Document::from_file(&TmoFile::parse(fourth).unwrap()).unwrap();
     assert!(back.attachments.is_empty() && back.annotations.is_empty());
 }
+
+#[test]
+fn colours_are_srgb_or_cmyk() {
+    use tmo_core::model::{is_valid_color, Color};
+    assert_eq!(
+        Color::parse("#C62828"),
+        Some(Color::Rgb(0xC6, 0x28, 0x28, 255))
+    );
+    assert_eq!(
+        Color::parse("#C6282880"),
+        Some(Color::Rgb(0xC6, 0x28, 0x28, 0x80))
+    );
+    assert_eq!(
+        Color::parse("cmyk(0, 100,100 ,0)"),
+        Some(Color::Cmyk(0, 100, 100, 0))
+    );
+    assert_eq!(Color::Cmyk(0, 100, 100, 0).to_hex(), "#FF0000");
+    assert_eq!(Color::Cmyk(0, 0, 0, 100).to_hex(), "#000000");
+    for bad in [
+        "",
+        "red",
+        "#FFF",
+        "cmyk(0,0,0)",
+        "cmyk(0,0,0,0,0)",
+        "cmyk(101,0,0,0)",
+        "cmyk(-1,0,0,0)",
+        "cmyk(1.5,0,0,0)",
+        "cmyk(,0,0,0)",
+        "CMYK(0,0,0,0)",
+        "cmyk(0,0,0,0",
+    ] {
+        assert!(!is_valid_color(bad), "{bad}");
+    }
+}
