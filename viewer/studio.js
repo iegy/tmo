@@ -5,11 +5,123 @@
 // on, and turns what you typed back into Markdown, which stays the one
 // source of truth (the real typesetter and the page preview read it).
 //
+// Alignment, colour, size, underline and highlight are kept in the Markdown
+// as the small HTML the typesetter reads (<div style="text-align:center">,
+// <span style="color:#C62828">, <u>); the editor's buttons write it, so
+// nobody has to.
+//
 // Only the everyday parts of Markdown are edited visually: headings,
 // paragraphs with bold, italic, strike, code, links and pictures, lists,
 // quotes, tables, code blocks and rules. Anything else (drawings, form
 // fields, equations, footnotes, the table of contents, raw HTML) is kept
 // byte for byte as a locked block that is edited in Markdown mode.
+
+
+// ---------------------------------------------------------------- look (CSS)
+
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** `#RRGGBB` for a colour the browser or the file gave, or "". */
+export function cssColor(v) {
+  v = String(v || "").trim().toLowerCase();
+  if (HEX.test(v)) return v.length === 4 ? "#" + [...v.slice(1)].map((c) => c + c).join("").toUpperCase() : v.toUpperCase();
+  const m = /^rgba?\(\s*(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)(?:[,\s/]+([\d.]+%?))?\s*\)$/.exec(v);
+  if (!m || (m[4] !== undefined && parseFloat(m[4]) === 0)) return "";
+  return "#" + [m[1], m[2], m[3]].map((n) => Math.min(255, Math.round(+n)).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+/** A size in points as a number, from "14pt" or "18.5px"; 0 when none. */
+export function ptOf(v) {
+  const m = /^(\d+(?:\.\d+)?)(pt|px)$/.exec(String(v || "").trim());
+  if (!m) return 0;
+  const n = m[2] === "px" ? +m[1] * 0.75 : +m[1];
+  return n >= 4 && n <= 200 ? Math.round(n * 100) / 100 : 0;
+}
+
+const num = (n) => String(Math.round(n * 100) / 100);
+
+const ALIGNS = new Set(["start", "end", "center", "justify", "left", "right"]);
+
+/** The settings a `style` attribute may carry, checked: nothing else gets in. */
+function cssSettings(style) {
+  const out = {};
+  for (const d of String(style || "").split(";")) {
+    const at = d.indexOf(":");
+    if (at < 0) continue;
+    const k = d.slice(0, at).trim().toLowerCase();
+    const v = d.slice(at + 1).trim().toLowerCase();
+    if (k === "text-align" && ALIGNS.has(v)) out.align = v;
+    else if (k === "color" && cssColor(v)) out.color = cssColor(v);
+    else if ((k === "background" || k === "background-color") && cssColor(v)) out.background = cssColor(v);
+    else if (k === "font-size" && ptOf(v)) out.size = ptOf(v);
+    else if (k === "line-height" && /^\d+(\.\d+)?%?$/.test(v)) out.line = v.endsWith("%") ? parseFloat(v) / 100 : parseFloat(v);
+    else if (k === "direction" && /^(rtl|ltr)$/.test(v)) out.dir = v;
+  }
+  return out;
+}
+
+function putSettings(node, o) {
+  if (o.align && o.align !== "start") node.style.textAlign = o.align;
+  if (o.color) node.style.color = o.color;
+  if (o.background) node.style.backgroundColor = o.background;
+  if (o.size) node.style.fontSize = num(o.size) + "pt";
+  if (o.line) node.style.lineHeight = num(o.line);
+  if (o.dir) node.style.direction = o.dir;
+}
+
+/** The `style` value for a block element, or "". */
+function blockCss(n) {
+  const s = n.style;
+  const parts = [];
+  const align = s.textAlign;
+  if (ALIGNS.has(align) && align !== "start") parts.push("text-align:" + align);
+  if (/^(rtl|ltr)$/.test(s.direction)) parts.push("direction:" + s.direction);
+  if (cssColor(s.color)) parts.push("color:" + cssColor(s.color));
+  if (cssColor(s.backgroundColor)) parts.push("background-color:" + cssColor(s.backgroundColor));
+  if (ptOf(s.fontSize)) parts.push("font-size:" + num(ptOf(s.fontSize)) + "pt");
+  const lh = parseFloat(s.lineHeight);
+  if (lh > 0 && /^\d+(\.\d+)?$/.test(s.lineHeight)) parts.push("line-height:" + num(lh));
+  return parts.join(";");
+}
+
+/** What a run of text carries, from its element. */
+function lookOf(n) {
+  const s = n.style;
+  const t = n.tagName;
+  const size = ptOf(s.fontSize) || (t === "FONT" ? { 1: 8, 2: 10, 3: 12, 4: 14, 5: 18, 6: 24, 7: 36 }[n.getAttribute("size")] || 0 : 0);
+  return {
+    color: cssColor(s.color) || (t === "FONT" ? cssColor(n.getAttribute("color")) : ""),
+    background: cssColor(s.backgroundColor) || (t === "MARK" ? "#FFF59D" : ""),
+    size,
+    underline: t === "U" || t === "INS" || /underline/.test(s.textDecorationLine + s.textDecoration),
+  };
+}
+
+function lookWrap(inner, look) {
+  if (!inner.trim()) return inner;
+  const css = [];
+  if (look.color) css.push("color:" + look.color);
+  if (look.background) css.push("background-color:" + look.background);
+  if (look.size) css.push("font-size:" + num(look.size) + "pt");
+  let out = inner;
+  if (look.underline) out = `<u>${out}</u>`;
+  if (css.length) out = `<span style="${css.join(";")}">${out}</span>`;
+  return out;
+}
+
+/** The index in `s` of the end tag that closes the `name` tag opened before
+ *  `from`, and the length of that end tag; or null. */
+function closing(s, name, from) {
+  const re = new RegExp(`<(/?)${name}(\\s[^<>]*)?>`, "gi");
+  re.lastIndex = from;
+  let depth = 1;
+  let m;
+  while ((m = re.exec(s))) {
+    depth += m[1] ? -1 : 1;
+    if (!depth) return [m.index, m[0].length];
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------- Markdown → DOM
 
@@ -40,13 +152,16 @@ const FENCE = /^(\s*)(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+// A line that starts raw HTML the editor keeps as it is. Tags for colour,
+// size, underline and the like are part of a paragraph, not blocks.
+const RAW_HTML = /^\s{0,3}<(?!(?:span|u|ins|mark|sup|sub|br)[\s>/])/i;
 const TABLE_DELIM = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 
 function startsBlock(line, next) {
   return (
     HEADING.test(line) || FENCE.test(line) || RULE.test(line) || ITEM.test(line) ||
     /^\s{0,3}>/.test(line) || /^\s*\$\$/.test(line) || /^\s*\[TOC\]\s*$/i.test(line) ||
-    /^\[\^[^\]]+\]:/.test(line) || /^\s{0,3}</.test(line) ||
+    /^\[\^[^\]]+\]:/.test(line) || RAW_HTML.test(line) ||
     (line.includes("|") && next !== undefined && TABLE_DELIM.test(next) && next.includes("-"))
   );
 }
@@ -126,7 +241,35 @@ function blocks(lines, parent, images) {
       i = j;
       continue;
     }
-    if (/^\s{0,3}</.test(line)) {
+    // <div style="text-align:center"> … </div>: the blocks inside are set that way.
+    const dv = /^\s{0,3}<div(\s[^<>]*)?>\s*$/i.exec(line);
+    if (dv) {
+      let depth = 1;
+      let j = i + 1;
+      while (j < lines.length && depth) {
+        if (/^\s{0,3}<div(\s[^<>]*)?>\s*$/i.test(lines[j])) depth++;
+        else if (/^\s{0,3}<\/div>\s*$/i.test(lines[j])) depth--;
+        j++;
+      }
+      const attrs = dv[1] || "";
+      const known = !/\s(?!style=|align=|dir=)[\w-]+\s*=/i.test(" " + attrs.trim().replace(/"[^"]*"|'[^']*'/g, '""'));
+      if (!depth && known) {
+        const o = cssSettings((/style\s*=\s*"([^"]*)"|style\s*=\s*'([^']*)'/i.exec(attrs) || []).slice(1).join(""));
+        const a = /\salign\s*=\s*["']?(\w+)/i.exec(attrs);
+        if (a && ALIGNS.has(a[1].toLowerCase())) o.align = a[1].toLowerCase();
+        const d = /\sdir\s*=\s*["']?(\w+)/i.exec(attrs);
+        if (d && /^(rtl|ltr)$/i.test(d[1])) o.dir = d[1].toLowerCase();
+        const holder = el("div");
+        blocks(lines.slice(i + 1, j - 1), holder, images);
+        for (const c of [...holder.children]) {
+          if (/^(P|H[1-6]|UL|OL|BLOCKQUOTE|TABLE)$/.test(c.tagName)) putSettings(c, o);
+          parent.append(c);
+        }
+        i = j;
+        continue;
+      }
+    }
+    if (RAW_HTML.test(line)) {
       let j = i;
       while (j < lines.length && lines[j].trim()) j++;
       parent.append(raw(lines.slice(i, j).join("\n")));
@@ -292,9 +435,24 @@ function inline(s, parent, images) {
       put();
       parent.append(el("br"));
       i++;
-    } else if (c === "\\" && i + 1 < s.length && /[\\`*_{}\[\]()#+\-.!|~<>$]/.test(s[i + 1])) {
+    } else if (c === "\\" && i + 1 < s.length && /[\\`*_{}\[\]()#+\-.!|~<>$&]/.test(s[i + 1])) {
       text += s[i + 1];
       i += 2;
+    } else if ((m = /^<br\s*\/?>/i.exec(rest))) {
+      put();
+      parent.append(el("br"));
+      i += m[0].length;
+    } else if ((m = /^<(span|u|ins|mark|sup|sub)(\s[^<>]*)?>/i.exec(rest)) && closing(rest, m[1].toLowerCase(), m[0].length)) {
+      put();
+      const name = m[1].toLowerCase();
+      const [at, len] = closing(rest, name, m[0].length);
+      const node = el(name === "ins" ? "u" : name);
+      if (name === "span") {
+        putSettings(node, cssSettings((/style\s*=\s*"([^"]*)"|style\s*=\s*'([^']*)'/i.exec(m[2] || "") || []).slice(1).join("")));
+      }
+      inline(rest.slice(m[0].length, at), node, images);
+      parent.append(node);
+      i += at + len;
     } else if ((m = /^(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/.exec(rest))) {
       put();
       parent.append(el("code", {}, m[2].replace(/^ (.*) $/, "$1")));
@@ -350,7 +508,8 @@ function esc(t) {
   // marks that start a block at the start of a line.
   return t
     .replace(/\\/g, "\\\\")
-    .replace(/([*`~])/g, "\\$1")
+    .replace(/([*`~<])/g, "\\$1")
+    .replace(/&(?=[\p{L}\p{N}#])/gu, "\\&")
     .replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) => m.replace("_", "\\_"))
     .replace(/\|/g, "\\|");
 }
@@ -375,13 +534,18 @@ function inlineMd(node) {
         const alt = (n.getAttribute("alt") || "").replace(/[\[\]\\]/g, "\\$&");
         out += `![${alt}](${/[\s()]/.test(name) ? `<${name}>` : name})`;
       } else if (n.classList && n.classList.contains("raw")) out += "";
-      else if (t === "SPAN" || t === "U" || t === "FONT" || t === "MARK" || t === "SUP" || t === "SUB" || t === "LABEL") {
-        // Look-only tags: the text stays. Browsers add them when text is
-        // pasted or styled.
+      else if (t === "SPAN" || t === "U" || t === "INS" || t === "FONT" || t === "MARK" || t === "SUP" || t === "SUB" || t === "LABEL") {
+        // Colour, highlight, size and underline are written as the small
+        // HTML the typesetter reads; weight and slant as Markdown.
         const style = (n.getAttribute("style") || "");
-        if (/font-weight:\s*(bold|[6-9]00)/.test(style)) out += wrapMd("**", inner());
-        else if (/font-style:\s*italic/.test(style)) out += wrapMd("*", inner());
-        else out += inner();
+        let text = inner();
+        if (t === "SUP" || t === "SUB") text = `<${t.toLowerCase()}>${text}</${t.toLowerCase()}>`;
+        const look = lookOf(n);
+        if (look.color || look.background || look.size || look.underline) text = lookWrap(text, look);
+        if (/line-through/.test(style)) text = wrapMd("~~", text);
+        if (/font-weight:\s*(bold|[6-9]00)/.test(style)) text = wrapMd("**", text);
+        if (/font-style:\s*italic/.test(style)) text = wrapMd("*", text);
+        out += text;
       } else if (!BLOCK_TAGS.has(t)) out += inner();
     }
   }
@@ -437,6 +601,16 @@ function blockList(parent) {
 }
 
 function blockMd(n) {
+  const md = plainBlockMd(n);
+  // Alignment, colour, size and line spacing go in a <div> around the block.
+  if (md && /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|TABLE)$/.test(n.tagName) && n.style) {
+    const css = blockCss(n);
+    if (css) return `<div style="${css}">\n\n${md}\n\n</div>`;
+  }
+  return md;
+}
+
+function plainBlockMd(n) {
   const t = n.tagName;
   if (n.classList && n.classList.contains("raw")) return n.getAttribute("data-raw") || "";
   if (/^H[1-6]$/.test(t)) {
@@ -444,6 +618,8 @@ function blockMd(n) {
     return text ? `${"#".repeat(+t[1])} ${text}` : "";
   }
   if (t === "P") {
+    // A list or table the browser put inside a paragraph.
+    if ([...n.children].some((c) => /^(UL|OL|TABLE|BLOCKQUOTE|PRE|H[1-6])$/.test(c.tagName))) return blockList(n).join("\n\n");
     const text = inlineMd(n).replace(/^\s+|\s+$/g, "");
     return protect(text);
   }
@@ -478,7 +654,7 @@ function blockMd(n) {
 function protect(text) {
   return text
     .split("\n")
-    .map((l) => l.replace(/^(\s*)([#>]|[-+*](?=\s)|\d+[.)](?=\s)|\$\$|```|~~~|\[TOC\]|<)/i, "$1\\$2"))
+    .map((l) => l.replace(/^(\s*)([#>]|[-+*](?=\s)|\d+[.)](?=\s)|\$\$|```|~~~|\[TOC\])/i, "$1\\$2"))
     .join("\n");
 }
 

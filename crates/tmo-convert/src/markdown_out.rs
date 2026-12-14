@@ -6,14 +6,15 @@
 
 use std::collections::BTreeMap;
 
+use crate::style_html::{block_css, Look};
 use tmo_core::model::{Block, Content, Mark, SimpleMark, Span};
 
 /// How an image is referred to: `IMAG` id → file name.
 type Names<'a> = &'a dyn Fn(u32) -> String;
 
 /// Writes a content tree as Markdown that `markdown::to_content` reads back
-/// to the same blocks. What Markdown cannot say is simplified: underline,
-/// superscript and subscript become plain text, page breaks are dropped, and
+/// to the same blocks. What Markdown cannot say is simplified:
+/// page breaks are dropped, and
 /// table cells keep their text on one line.
 ///
 /// ```
@@ -72,6 +73,18 @@ fn blocks(list: &[Block], names: Names) -> String {
 }
 
 fn block(b: &Block, names: Names) -> String {
+    let text = plain_block(b, names);
+    // Alignment, colour and the like go in a `<div>` around the block.
+    if let Block::Paragraph { style, .. } | Block::Heading { style, .. } = b {
+        let css = block_css(style);
+        if !css.is_empty() && !text.is_empty() {
+            return format!("<div style=\"{css}\">\n\n{text}\n\n</div>");
+        }
+    }
+    text
+}
+
+fn plain_block(b: &Block, names: Names) -> String {
     match b {
         Block::Heading { level, content, .. } => {
             let text = inline(content).replace('\n', " ");
@@ -290,14 +303,17 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
 #[derive(Clone, Copy)]
 enum Layer {
     Link,
+    /// Colour, highlight, size and underline: a `<span>`/`<u>` pair.
+    Look,
     Bold,
     Italic,
     Strike,
     Code,
 }
 
-const LAYERS: [Layer; 5] = [
+const LAYERS: [Layer; 6] = [
     Layer::Link,
+    Layer::Look,
     Layer::Bold,
     Layer::Italic,
     Layer::Strike,
@@ -320,6 +336,10 @@ fn key(span: &Span, layer: Layer) -> Option<String> {
     let on = |m| has(span, m).then(String::new);
     match layer {
         Layer::Link => link_of(span).map(str::to_string),
+        Layer::Look => {
+            let look = Look::of(&span.marks);
+            (!look.is_plain()).then(|| format!("{look:?}"))
+        }
         Layer::Bold => on(SimpleMark::Bold),
         Layer::Italic => on(SimpleMark::Italic),
         Layer::Strike => on(SimpleMark::Strike),
@@ -380,6 +400,10 @@ fn wrap(run: &[Span], layer: Layer, url: &str) -> String {
     let lead = &inner[..inner.len() - inner.trim_start().len()];
     let trail = &inner[inner.trim_end().len()..];
     let wrapped = match layer {
+        Layer::Look => {
+            let (open, close) = Look::of(&run[0].marks).tags();
+            format!("{open}{body}{close}")
+        }
         Layer::Link => format!("[{body}](<{}>)", url.replace(['<', '>'], "")),
         Layer::Bold => format!("**{body}**"),
         Layer::Italic => format!("*{body}*"),

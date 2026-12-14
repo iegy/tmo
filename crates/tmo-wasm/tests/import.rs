@@ -15,9 +15,10 @@ fn imports_a_word_file_for_the_editor() {
     };
     assert_eq!(import.dir, "rtl");
     assert_eq!(import.title, "تقرير مشروع TMO");
+    // The title keeps the colour and size the file gave it.
     assert!(import
         .markdown
-        .starts_with("# تقرير مشروع TMO\n\nصيغة **TMO** هي"));
+        .starts_with("<div style=\"color:#4F81BD;font-size:16pt\">\n\n# تقرير مشروع TMO\n\n</div>\n\nصيغة **TMO** هي"));
     assert!(import
         .markdown
         .contains("\n| الميزة | PDF | TMO |\n| --- | --- | --- |\n"));
@@ -39,9 +40,11 @@ fn imports_a_pdf_for_the_editor() {
     };
     assert_eq!(import.source, "pdf");
     assert_eq!(import.dir, "rtl");
+    // The title keeps the colour the file gave it.
+    assert!(import.markdown.starts_with("# <span style=\"color:#"));
     assert!(import
         .markdown
-        .starts_with("# تقرير مشروع TMO\n\nصيغة **TMO** هي"));
+        .contains("تقرير مشروع TMO</span>\n\nصيغة **TMO** هي"));
     assert!(import.unreadable.is_empty());
     assert!(matches!(
         tmo_wasm::pdf_import(b"%PDF-1.7 broken"),

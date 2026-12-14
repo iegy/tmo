@@ -25,10 +25,10 @@ fn libreoffice_report_keeps_its_structure() {
     assert_eq!(doc.manifest.lang, "ar");
     let title = doc.meta.as_ref().and_then(|m| m.title.as_deref());
     assert_eq!(title, Some("تقرير مشروع TMO"));
-    // Headings by size; paragraphs joined across lines and pages; bold
-    // words stay bold.
-    assert!(md.starts_with("# تقرير مشروع TMO\n\nصيغة **TMO** هي بديل مفتوح المصدر لملفات PDF، صُممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
-    assert!(md.contains("\n## لماذا صيغة جديدة؟\n"));
+    // Headings by size, in the colour the PDF gave them; paragraphs joined
+    // across lines and pages; bold words stay bold.
+    assert!(md.starts_with("# <span style=\"color:#4F81BD\">تقرير مشروع TMO</span>\n\nصيغة **TMO** هي بديل مفتوح المصدر لملفات PDF، صُممت من البداية لتدعم اللغة العربية بشكل كامل. هذا المستند"));
+    assert!(md.contains("\n## <span style=\"color:#4F81BD\">لماذا صيغة جديدة؟</span>\n"));
     // Bullets and numbers become lists.
     assert!(md.contains("\n- لا يوجد أي كود قابل للتنفيذ داخل الملف.\n"));
     assert!(md.contains("\n1. المرحلة الأولى: مواصفات الصيغة والمكتبة الأساسية.\n2. "));

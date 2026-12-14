@@ -142,6 +142,45 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
   .status { margin: 0 -10px 14px; padding: 8px 12px; }
 }
 
+/* ---------- Ribbon ---------- */
+.fmt { gap: 4px 2px; padding: 6px 10px; }
+.fmt .grp { display: inline-flex; align-items: center; gap: 1px; padding-inline-end: 6px; margin-inline-end: 4px; border-inline-end: 1px solid var(--chrome-line); }
+.fmt .grp:last-of-type { border: 0; }
+.fmt button { min-width: 30px; display: inline-grid; place-items: center; position: relative; font-family: inherit; }
+.fmt button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fmt button[aria-pressed="true"] { background: #CFE0E8; box-shadow: inset 0 0 0 1px #8FB4C3; }
+.fmt button:focus-visible, .fmt select:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.fmt select {
+  height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  font: 13.5px inherit; color: var(--ink); padding: 0 4px; cursor: pointer; max-width: 120px;
+}
+.fmt select:hover { background: #E4EAF0; }
+.fmt .glyph { font-size: 17px; font-weight: 700; line-height: 1; }
+.fmt .glyph.hl { background: #FFF59D; padding: 0 3px; border-radius: 2px; }
+.fmt .glyph.mono { font: 700 12px ui-monospace, Menlo, Consolas, monospace; direction: ltr; }
+.fmt .swatch { position: absolute; inset-inline: 6px; bottom: 3px; height: 3px; border-radius: 2px; background: var(--sw, #000); }
+.fmt .seg { margin-inline-start: auto; }
+
+.pop {
+  position: fixed; z-index: 30; padding: 10px; background: var(--paper);
+  border: 1px solid var(--chrome-line); border-radius: 10px;
+  box-shadow: 0 10px 34px rgba(2, 58, 70, .28);
+}
+.pop[hidden] { display: none; }
+.pop .colors { display: grid; grid-template-columns: repeat(6, 26px); gap: 6px; }
+.pop .colors button {
+  width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25);
+  background: var(--c); cursor: pointer; padding: 0;
+}
+.pop .colors button:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.pop .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; }
+.pop .row button { border: 1px solid var(--chrome-line); border-radius: 6px; background: var(--chrome); padding: 4px 10px; cursor: pointer; font: inherit; }
+.pop input[type="color"] { width: 34px; height: 28px; border: 1px solid var(--chrome-line); border-radius: 6px; padding: 0; background: none; cursor: pointer; }
+.pop .grid { display: grid; grid-template-columns: repeat(8, 20px); gap: 3px; direction: ltr; }
+.pop .grid i { width: 20px; height: 20px; border: 1px solid var(--chrome-line); border-radius: 3px; background: #fff; }
+.pop .grid i.on { background: #CFE0E8; border-color: var(--ink); }
+.pop .size-label { margin-top: 8px; font-size: 13px; color: var(--ink-soft); text-align: center; }
+
 /* ---------- Visual editor ---------- */
 .fmt .seg {
   display: inline-flex; margin-inline-start: auto; margin-inline-end: 8px;
@@ -150,14 +189,21 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
 .fmt .seg button { border-radius: 0; height: 28px; font-size: 13px; }
 .fmt .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .fmt .seg + .help { margin-inline-start: 0; }
+.write { background: var(--desk); }
+.write .meta-row, .write .fmt { background: var(--paper); }
 .wys {
   flex: 1; min-height: 0; overflow: auto; outline: 0;
   padding: 22px 26px 60px;
   font: 18px/1.95 "TMO Naskh", "Noto Naskh Arabic", serif;
   color: var(--ink); background: var(--paper);
+  width: min(100%, 780px); margin: 18px auto 24px; align-self: center;
+  box-shadow: 0 1px 2px rgba(2, 58, 70, .18), 0 6px 22px rgba(2, 58, 70, .16);
+  border-radius: 2px;
 }
 .write.dropping .wys { outline: 2px dashed var(--ink); outline-offset: -10px; }
-.wys > * { unicode-bidi: plaintext; text-align: start; }
+.wys > * { unicode-bidi: plaintext; }
+.wys > :not([style*="text-align"]) { text-align: start; }
+.wys mark { background: #FFF59D; color: inherit; }
 .wys p { margin: 0 0 .8em; }
 .wys h1 { font-size: 1.9em; line-height: 1.4; margin: .5em 0 .3em; }
 .wys h2 { font-size: 1.5em; line-height: 1.45; margin: .5em 0 .3em; }

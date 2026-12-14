@@ -7,6 +7,25 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.5.0
+
+<div dir="rtl">
+
+- **محرر زي Word:** شريط أدوات كامل في TMO Studio: نوع الفقرة (عنوان، اقتباس، كود)، حجم الخط، عريض ومائل ومسطّر ومشطوب، رفع وخفض النص، لون الخط والتمييز بلون، التوسيط وضبط الطرفين والمحاذاة لبداية السطر ولنهايته، تباعد الأسطر، القوائم، جدول بحجم تختاره، صورة ورابط وخط فاصل، تراجع وإعادة ومسح التنسيق. الأزرار بتبيّن اللي محدّد (عريض، موسّط...) وكل ده من غير ما تكتب أي كود.
+- **التنسيق بيوصل للملف:** التوسيط واللون والحجم والتسطير والتمييز وتباعد الأسطر بتتحفظ في الملف وبتظهر في الصفحات وفي PDF. وبتتحفظ كمان لما تفتح ملف Word أو PDF أو HTML وتعدّله.
+- صفحة الكتابة بقت ورقة على مكتب، والمستند التجريبي بقى بيشرح الأزرار بدل ما يشرح رموز.
+
+</div>
+
+**Formatting in Markdown.** Alignment, colour, highlight, size, underline and
+line spacing are written as a small, fixed set of HTML that the typesetter
+reads: `<div style="text-align:center">` around a block, and
+`<span style="color:#C62828;font-size:14pt">`, `<u>`, `<mark>`, `<sup>`,
+`<sub>` around text. Only these tags and properties are read, every colour
+and size is checked, and all other raw HTML is still dropped. TMO to
+Markdown writes the same back, so a document round-trips with its look. The
+editor's buttons write all of it; nobody has to type a tag.
+
 ## v0.4.1
 
 **Linux installer registers the `.tmo` file type**, so file managers

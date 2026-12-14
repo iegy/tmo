@@ -286,3 +286,65 @@ fn form_blocks_become_fields_and_back() {
     assert_eq!(again.plain_text(), c.plain_text());
     assert!(matches!(&again.blocks[1], Block::Field { name, .. } if name == "city"));
 }
+
+#[test]
+fn alignment_colour_size_and_underline_survive_markdown() {
+    let md = "<div style=\"text-align:center;color:#C62828;font-size:20pt;line-height:1.5\">\n\n# عنوان\n\n</div>\n\nنص <span style=\"color:#1565C0;background-color:#FFF59D;font-size:14pt\">ملوّن</span> و<u>مسطّر</u> وعادي.\n\n<div align=\"center\">\n\nوسط\n\nوسط ثانية\n\n</div>\n\nبعد\n";
+    let c = to_content(md);
+    c.validate().unwrap();
+    let Block::Heading { style, .. } = &c.blocks[0] else {
+        panic!("{:?}", c.blocks[0]);
+    };
+    assert_eq!(style.align, Some(Align::Center));
+    assert_eq!(style.color.as_deref(), Some("#C62828"));
+    assert_eq!(style.size, Some(2000));
+    assert_eq!(style.line_height, Some(150));
+    let Block::Paragraph { content, .. } = &c.blocks[1] else {
+        panic!("{:?}", c.blocks[1]);
+    };
+    let marks = |text: &str| {
+        content
+            .iter()
+            .find(|s| s.text == text)
+            .unwrap_or_else(|| panic!("{content:?}"))
+            .marks
+            .clone()
+    };
+    assert!(marks("ملوّن").contains(&Mark::Color {
+        color: "#1565C0".into()
+    }));
+    assert!(marks("ملوّن").contains(&Mark::Size { size: 1400 }));
+    assert!(marks("ملوّن").contains(&Mark::Highlight {
+        highlight: "#FFF59D".into()
+    }));
+    assert!(marks("مسطّر").contains(&Mark::Simple(SimpleMark::Underline)));
+    assert!(marks(" وعادي.").is_empty());
+    // Both paragraphs in the second div are centred, the one after is not.
+    for i in [2, 3] {
+        let Block::Paragraph { style, .. } = &c.blocks[i] else {
+            panic!("{:?}", c.blocks[i]);
+        };
+        assert_eq!(style.align, Some(Align::Center));
+    }
+    let Block::Paragraph { style, .. } = &c.blocks[4] else {
+        panic!("{:?}", c.blocks[4]);
+    };
+    assert!(style.is_empty());
+    // And back: reading what was written gives the same formatting.
+    let back = tmo_convert::markdown::from_content(&c);
+    let again = to_content(&back);
+    assert_eq!(again.blocks, c.blocks, "{back}");
+}
+
+#[test]
+fn raw_html_that_is_not_formatting_is_still_dropped() {
+    let c = to_content(
+        "قبل <script>alert(1)</script> بعد <span style=\"position:fixed;color:expression(x)\">نص</span>\n\n<iframe src=\"x\"></iframe>\n",
+    );
+    c.validate().unwrap();
+    assert_eq!(c.blocks.len(), 1);
+    let Block::Paragraph { content, .. } = &c.blocks[0] else {
+        panic!("{:?}", c.blocks[0]);
+    };
+    assert!(content.iter().all(|s| s.marks.is_empty()), "{content:?}");
+}

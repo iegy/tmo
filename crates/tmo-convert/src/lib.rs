@@ -108,6 +108,11 @@ pub mod markdown {
         notes: std::collections::HashMap<String, (u32, String)>,
         /// Finished footnotes and their numbers.
         footnotes: Vec<(u32, Block)>,
+        /// Inline tags (`<span style>`, `<u>`, `<mark>`...) still open, with
+        /// the marks each one added.
+        html_marks: Vec<(String, Vec<Mark>)>,
+        /// `<div style>` wrappers still open: how their blocks are set.
+        divs: Vec<tmo_core::model::BlockStyle>,
     }
 
     impl Builder {
@@ -187,7 +192,62 @@ pub mod markdown {
                     content: spans,
                 },
             };
-            self.push_block(block);
+            self.push_block(self.styled(block));
+        }
+
+        /// A paragraph or heading, set the way the `<div>` around it says.
+        fn styled(&self, mut block: Block) -> Block {
+            let mut merged = tmo_core::model::BlockStyle::default();
+            for d in &self.divs {
+                merged = crate::style_html::overlay(merged, d);
+            }
+            if merged.is_empty() {
+                return block;
+            }
+            if let Block::Paragraph { style, .. } | Block::Heading { style, .. } = &mut block {
+                *style = merged;
+            }
+            block
+        }
+
+        /// Raw HTML: the few tags that carry formatting are read, the rest
+        /// is dropped.
+        fn html(&mut self, html: &str) {
+            for tag in crate::style_html::tags(html) {
+                use crate::style_html::Tag as T;
+                match tag {
+                    T::Div(style) => self.divs.push(style),
+                    T::EndDiv => {
+                        self.divs.pop();
+                    }
+                    T::Open(name, marks) => {
+                        self.marks.extend(marks.iter().cloned());
+                        self.html_marks.push((name, marks));
+                    }
+                    T::Close(name) => {
+                        if let Some(at) = self.html_marks.iter().rposition(|(n, _)| *n == name) {
+                            let (_, marks) = self.html_marks.remove(at);
+                            for m in marks {
+                                if let Some(i) = self.marks.iter().rposition(|x| *x == m) {
+                                    self.marks.remove(i);
+                                }
+                            }
+                        }
+                    }
+                    T::Break => self.text("\n", None),
+                }
+            }
+        }
+
+        /// Tags left open at the end of a block do not carry on into the next.
+        fn close_html(&mut self) {
+            for (_, marks) in std::mem::take(&mut self.html_marks) {
+                for m in marks {
+                    if let Some(i) = self.marks.iter().rposition(|x| *x == m) {
+                        self.marks.remove(i);
+                    }
+                }
+            }
         }
 
         fn event(&mut self, event: Event) {
@@ -196,6 +256,7 @@ pub mod markdown {
                 Event::End(tag) => self.end(tag),
                 Event::Text(t) => self.text(&t, None),
                 Event::Code(t) => self.text(&t, Some(Mark::Simple(SimpleMark::Code))),
+                Event::Html(h) | Event::InlineHtml(h) => self.html(&h),
                 Event::SoftBreak => self.text(" ", None),
                 Event::HardBreak => self.text("\n", None),
                 Event::DisplayMath(t) => {
@@ -297,7 +358,10 @@ pub mod markdown {
 
         fn end(&mut self, tag: TagEnd) {
             match tag {
-                TagEnd::Paragraph | TagEnd::Heading(_) => self.flush_inline(),
+                TagEnd::Paragraph | TagEnd::Heading(_) => {
+                    self.flush_inline();
+                    self.close_html();
+                }
                 TagEnd::Emphasis
                 | TagEnd::Strong
                 | TagEnd::Strikethrough
@@ -487,6 +551,7 @@ pub mod html;
 mod markdown_out;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+mod style_html;
 #[cfg(feature = "svg")]
 pub mod svg;
 

@@ -81,22 +81,66 @@
       </button>
     </div>
     <div class="fmt" role="toolbar" aria-label="التنسيق">
-      <button data-fmt="h1" title="عنوان كبير">عنوان</button>
-      <button data-fmt="h2" title="عنوان فرعي">عنوان فرعي</button>
-      <button data-fmt="bold" title="عريض (Ctrl+B)"><b>ع</b></button>
-      <button data-fmt="ul" title="قائمة">• قائمة</button>
-      <button data-fmt="ol" title="قائمة مرقمة">١. قائمة</button>
-      <button data-fmt="quote" title="اقتباس">اقتباس</button>
-      <button data-fmt="table" title="جدول">جدول</button>
-      <button data-fmt="code" title="كود">كود</button>
-      <button data-fmt="link" title="رابط">رابط</button>
-      <button data-fmt="image" title="صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)">صورة</button>
+      <div class="grp">
+        <select id="blockType" data-cmd-select="blockType" aria-label="نوع الفقرة" title="نوع الفقرة">
+          <option value="p">فقرة عادية</option>
+          <option value="h1">عنوان رئيسي</option>
+          <option value="h2">عنوان فرعي</option>
+          <option value="h3">عنوان صغير</option>
+          <option value="blockquote">اقتباس</option>
+          <option value="pre">كود</option>
+        </select>
+        <select id="fontSize" data-cmd-select="size" aria-label="حجم الخط" title="حجم الخط (نقطة)">
+          <option value="">الحجم</option>
+          <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>36</option><option>48</option><option>72</option>
+        </select>
+      </div>
+      <div class="grp">
+        <button data-fmt="bold" title="عريض (Ctrl+B)"><b>B</b></button>
+        <button data-fmt="italic" title="مائل (Ctrl+I)"><i>I</i></button>
+        <button data-fmt="underline" title="تسطير (Ctrl+U)"><u>U</u></button>
+        <button data-fmt="strike" title="شطب"><s>S</s></button>
+        <button data-fmt="sup" title="رفع النص">x<sup>2</sup></button>
+        <button data-fmt="sub" title="خفض النص">x<sub>2</sub></button>
+      </div>
+      <div class="grp">
+        <button data-fmt="color" title="لون الخط" aria-haspopup="true"><span class="glyph">أ</span><i class="swatch" id="colorSwatch"></i></button>
+        <button data-fmt="highlight" title="تمييز بلون" aria-haspopup="true"><span class="glyph hl">أ</span><i class="swatch" id="highlightSwatch"></i></button>
+      </div>
+      <div class="grp">
+        <button data-fmt="alignStart" title="محاذاة لبداية السطر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M10 10h10M6 14h14M12 18h8"/></svg></button>
+        <button data-fmt="alignCenter" title="توسيط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 10h10M5 14h14M8 18h8"/></svg></button>
+        <button data-fmt="alignEnd" title="محاذاة لنهاية السطر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h10M4 14h14M4 18h8"/></svg></button>
+        <button data-fmt="alignJustify" title="ضبط الطرفين"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
+        <select id="lineSpacing" data-cmd-select="line" aria-label="تباعد الأسطر" title="تباعد الأسطر">
+          <option value="">التباعد</option>
+          <option>1</option><option>1.15</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option>
+        </select>
+      </div>
+      <div class="grp">
+        <button data-fmt="ul" title="قائمة نقطية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+        <button data-fmt="ol" title="قائمة مرقمة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 14.5c0-1 2-1 2 0s-2 2-2 3h2"/></svg></button>
+        <button data-fmt="quote" title="اقتباس"><span class="glyph">❝</span></button>
+      </div>
+      <div class="grp">
+        <button data-fmt="table" title="إدراج جدول" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M9 5v14M15 5v14"/></svg></button>
+        <button data-fmt="image" title="إدراج صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01"/></svg></button>
+        <button data-fmt="link" title="رابط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+        <button data-fmt="hr" title="خط فاصل"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg></button>
+        <button data-fmt="code" title="كتلة كود"><span class="glyph mono">&lt;/&gt;</span></button>
+      </div>
+      <div class="grp">
+        <button data-fmt="undo" title="تراجع (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button data-fmt="redo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+        <button data-fmt="clear" title="مسح التنسيق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M8 15l-3-3 8-8 6 6-6 6H9z"/></svg></button>
+      </div>
       <div class="seg" role="group" aria-label="طريقة الكتابة">
         <button type="button" id="editVisual" aria-pressed="true" title="اكتب وأنت شايف الشكل">مرئي</button>
-        <button type="button" id="editMd" aria-pressed="false" title="اكتب بصيغة Markdown">Markdown</button>
+        <button type="button" id="editMd" aria-pressed="false" title="للمتقدمين: اكتب بصيغة Markdown">Markdown</button>
       </div>
       <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
     </div>
+    <div class="pop" id="pop" hidden></div>
     <div id="wys" class="wys" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" spellcheck="true" aria-label="محرر المستند" lang="ar"></div>
     <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)" hidden></textarea>
   </section>

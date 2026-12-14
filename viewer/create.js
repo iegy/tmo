@@ -18,15 +18,19 @@ const nf = new Intl.NumberFormat("ar-EG");
 const n = (v) => nf.format(v);
 const DRAFT = "tmo-create-draft";
 
-const STARTER = `# عنوان المستند
+const STARTER = `<div style="text-align:center">
+
+# عنوان المستند
+
+</div>
 
 اكتب هنا بالعربي أو English، والصفحات اللي جنبك بتتحدّث وأنت بتكتب.
 
 ## إزاي أنسّق النص؟
 
-- سطر يبدأ بـ \`#\` بيبقى عنوان، و\`##\` عنوان أصغر.
-- سطر يبدأ بـ \`-\` بيبقى قائمة، و\`1.\` قائمة مرقمة.
-- أو استخدم الأزرار اللي فوق.
+- حدّد أي كلام، وغيّر لونه أو حجمه أو سطّره من الأزرار اللي فوق.
+- وسّط الفقرة أو اضبطها على الطرفين بأزرار المحاذاة.
+- ضيف جدول أو صورة أو رابط من نفس الشريط.
 
 | البند | القيمة |
 |---|---|
@@ -749,8 +753,6 @@ const FORMATS = {
   link: () => wrap("[", "](https://)", "نص الرابط"),
   image: () => $("imageFile").click(),
 };
-document.querySelectorAll("[data-fmt]").forEach((b) =>
-  b.addEventListener("click", () => (state.visual ? VISUAL_FORMATS : FORMATS)[b.dataset.fmt]()));
 
 // ------------------------------------------------------------ visual editor
 
@@ -836,8 +838,12 @@ wys.addEventListener("paste", (e) => {
 });
 
 function refocus() {
+  // A selection that is still in the page stays; the last one is only for
+  // when focus went elsewhere (a menu, a dialog) and took it away.
+  const now = getSelection();
+  const inside = now.rangeCount && wys.contains(now.anchorNode);
   wys.focus();
-  if (caret) {
+  if (!inside && caret) {
     const sel = getSelection();
     sel.removeAllRanges();
     sel.addRange(caret);
@@ -910,6 +916,428 @@ try {
   // Older browsers keep their own separator; the serializer copes with both.
 }
 
+// ------------------------------------------------------------ ribbon
+//
+// The buttons do the same things in both ways of writing: in the visual
+// editor they style what is selected; in Markdown mode they write the small
+// tags for you. Nobody types a tag.
+
+const PALETTE = ["#000000", "#444444", "#888888", "#C62828", "#EF6C00", "#F9A825", "#2E7D32", "#00838F", "#1565C0", "#6A1B9A", "#AD1457", "#023A46"];
+const SHADES = ["#FFF59D", "#C8E6C9", "#BBDEFB", "#F8BBD0", "#FFE0B2", "#E0E0E0"];
+const ribbon = document.querySelector(".fmt");
+const pop = $("pop");
+let lastColor = "#C62828";
+let lastShade = "#FFF59D";
+let pendingSize = 0;
+
+// Pressing a button must not take the selection away from the text.
+ribbon.addEventListener("mousedown", (e) => {
+  if (e.target.closest("button")) e.preventDefault();
+});
+
+// Text typed straight into an empty page has no paragraph around it: give it one.
+function wrapLooseRuns() {
+  const sel = getSelection();
+  const keep = sel.rangeCount ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+  let run = [];
+  const close = () => {
+    if (run.length) {
+      const p = document.createElement("p");
+      run[0].before(p);
+      p.append(...run);
+    }
+    run = [];
+  };
+  for (const n of [...wys.childNodes]) {
+    const inline = n.nodeType === 3 || (n.nodeType === 1 && !/^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR)$/.test(n.tagName));
+    if (inline && !(n.nodeType === 3 && !n.nodeValue.trim() && !run.length)) run.push(n);
+    else close();
+  }
+  close();
+  if (keep && keep[0]) sel.setBaseAndExtent(...keep);
+}
+
+// A list the browser put inside a paragraph moves out, taking the paragraph's look.
+function fixNesting() {
+  const bad = [...wys.querySelectorAll("p > ul, p > ol, p > table, p > blockquote")];
+  if (!bad.length) return;
+  const sel = getSelection();
+  const keep = sel.rangeCount ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+  for (const child of bad) {
+    const p = child.parentNode;
+    if (!p || p.parentNode !== wys) continue;
+    if (!child.getAttribute("style") && p.getAttribute("style")) child.setAttribute("style", p.getAttribute("style"));
+    p.replaceWith(...p.childNodes);
+  }
+  if (keep && keep[0]) sel.setBaseAndExtent(...keep);
+}
+
+// An emptied page keeps one paragraph to type in.
+function keepOneParagraph() {
+  if (wys.textContent.trim() || wys.querySelector("img,table,hr,.raw,li")) return;
+  wys.innerHTML = "<p><br></p>";
+  const r = document.createRange();
+  r.setStart(wys.firstChild, 0);
+  r.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+// The top-level blocks the selection touches.
+function selectedBlocks() {
+  refocus();
+  wrapLooseRuns();
+  const sel = getSelection();
+  if (!sel.rangeCount) return [];
+  const r = sel.getRangeAt(0);
+  const hit = [...wys.children].filter((c) => !c.classList.contains("raw") && r.intersectsNode(c));
+  if (hit.length) return hit;
+  let at = r.startContainer;
+  while (at && at.parentNode !== wys) at = at.parentNode;
+  return at && at.nodeType === 1 ? [at] : [];
+}
+
+function styleBlocks(prop, value) {
+  const list = selectedBlocks();
+  for (const b of list) {
+    b.style[prop] = value;
+    if (!b.getAttribute("style")) b.removeAttribute("style");
+  }
+  wys.dispatchEvent(new Event("input"));
+  updateRibbon();
+}
+
+// The Markdown paragraph around the caret: wrapped in a <div style> that is
+// written, changed or removed.
+function mdBlockStyle(prop, value) {
+  const v = src.value;
+  let from = v.lastIndexOf("\n\n", src.selectionStart - 1);
+  from = from < 0 ? 0 : from + 2;
+  let to = v.indexOf("\n\n", src.selectionEnd);
+  if (to < 0) to = v.length;
+  const text = v.slice(from, to);
+  const chunkBefore = () => {
+    if (from < 2) return null;
+    const start = v.lastIndexOf("\n\n", from - 3);
+    return { start: start < 0 ? 0 : start + 2, text: v.slice(start < 0 ? 0 : start + 2, from - 2) };
+  };
+  const chunkAfter = () => {
+    const start = to + 2;
+    if (start > v.length) return null;
+    const end = v.indexOf("\n\n", start);
+    return { end: end < 0 ? v.length : end, text: v.slice(start, end < 0 ? v.length : end) };
+  };
+  const before = chunkBefore();
+  const after = chunkAfter();
+  const open = before && /^<div style="([^"]*)">$/.exec(before.text);
+  let replacement;
+  let range;
+  if (open && after && after.text.trim() === "</div>") {
+    const decl = Object.fromEntries(open[1].split(";").filter(Boolean).map((d) => d.split(/:(.*)/s).slice(0, 2).map((x) => x.trim())));
+    if (value) decl[prop] = value;
+    else delete decl[prop];
+    const css = Object.entries(decl).map(([k, x]) => `${k}:${x}`).join(";");
+    replacement = css ? `<div style="${css}">\n\n${text}\n\n</div>` : text;
+    range = [before.start, after.end];
+  } else if (value) {
+    replacement = `<div style="${prop}:${value}">\n\n${text}\n\n</div>`;
+    range = [from, to];
+  } else return;
+  src.focus();
+  src.setRangeText(replacement, range[0], range[1], "end");
+  // The caret stays in the paragraph, so the next button press finds it.
+  const inner = range[0] + replacement.indexOf(text);
+  src.setSelectionRange(inner, inner + text.length);
+  schedule();
+}
+
+const ALIGN_VALUES = { alignStart: "start", alignCenter: "center", alignEnd: "end", alignJustify: "justify" };
+
+function applyColor(kind, value) {
+  refocus();
+  document.execCommand("styleWithCSS", false, true);
+  document.execCommand(kind === "color" ? "foreColor" : "hiliteColor", false, value);
+  document.execCommand("styleWithCSS", false, false);
+  wys.dispatchEvent(new Event("input"));
+}
+
+function applySize(pt) {
+  refocus();
+  if (!pt) return;
+  // The browser fires "input" inside execCommand, so the size is known first.
+  const caretOnly = getSelection().isCollapsed;
+  pendingSize = pt;
+  document.execCommand("fontSize", false, "7");
+  fixSizes(pt);
+  if (!caretOnly) pendingSize = 0;
+  wys.dispatchEvent(new Event("input"));
+}
+
+// Turns the <font size=7> the browser makes into a span with a real size.
+function fixSizes(pt) {
+  for (const f of wys.querySelectorAll("font[size]")) {
+    const span = document.createElement("span");
+    span.style.fontSize = `${pt || pendingSize || 12}pt`;
+    span.append(...f.childNodes);
+    span.querySelectorAll("[style]").forEach((x) => (x.style.fontSize = ""));
+    f.replaceWith(span);
+  }
+}
+
+function insertTable(rows, cols) {
+  const cell = (tag) => `<${tag}>${tag === "th" ? "العنوان" : "خانة"}</${tag}>`;
+  const row = (tag) => `<tr>${Array.from({ length: cols }, () => cell(tag)).join("")}</tr>`;
+  command("insertHTML", `<table><thead>${row("th")}</thead><tbody>${Array.from({ length: rows - 1 }, () => row("td")).join("")}</tbody></table><p><br></p>`);
+}
+
+function mdTable(rows, cols) {
+  const line = (t) => `| ${Array.from({ length: cols }, () => t).join(" | ")} |`;
+  block([line("العنوان"), `|${"---|".repeat(cols)}`, ...Array.from({ length: rows - 1 }, () => line("خانة"))].join("\n"));
+}
+
+function wrapSpan(css, placeholder) {
+  wrap(`<span style="${css}">`, "</span>", placeholder);
+}
+
+Object.assign(VISUAL_FORMATS, {
+  italic: () => command("italic"),
+  underline: () => command("underline"),
+  strike: () => command("strikeThrough"),
+  sup: () => command("superscript"),
+  sub: () => command("subscript"),
+  hr: () => command("insertHorizontalRule"),
+  undo: () => command("undo"),
+  redo: () => command("redo"),
+  clear: () => {
+    command("removeFormat");
+    for (const b of selectedBlocks()) b.removeAttribute("style");
+    wys.dispatchEvent(new Event("input"));
+  },
+  color: (value) => {
+    lastColor = value;
+    $("colorSwatch").style.setProperty("--sw", value);
+    applyColor("color", value);
+  },
+  highlight: (value) => {
+    if (value !== "transparent") lastShade = value;
+    $("highlightSwatch").style.setProperty("--sw", value === "transparent" ? "#FFF59D" : value);
+    applyColor("highlight", value);
+  },
+  size: (pt) => applySize(pt),
+  line: (v) => styleBlocks("lineHeight", v === "1" ? "" : v),
+  blockType: (tag) => {
+    refocus();
+    wrapLooseRuns();
+    document.execCommand("formatBlock", false, tag);
+    wys.dispatchEvent(new Event("input"));
+    updateRibbon();
+  },
+  table: (rows, cols) => insertTable(rows, cols),
+});
+for (const [name, v] of Object.entries(ALIGN_VALUES)) VISUAL_FORMATS[name] = () => styleBlocks("textAlign", v === "start" ? "" : v);
+
+Object.assign(FORMATS, {
+  italic: () => wrap("*", "*", "نص مائل"),
+  underline: () => wrap("<u>", "</u>", "نص مسطّر"),
+  strike: () => wrap("~~", "~~", "نص مشطوب"),
+  sup: () => wrap("<sup>", "</sup>", "2"),
+  sub: () => wrap("<sub>", "</sub>", "2"),
+  hr: () => block("---"),
+  undo: () => {
+    src.focus();
+    document.execCommand("undo");
+  },
+  redo: () => {
+    src.focus();
+    document.execCommand("redo");
+  },
+  clear: () => {
+    // The tags around the selection, if it is just a tagged piece of text.
+    const sel = src.value.slice(src.selectionStart, src.selectionEnd);
+    const plain = sel.replace(/<\/?(span|u|mark|sup|sub)(\s[^<>]*)?>/gi, "").replace(/(\*\*|~~|\*)/g, "");
+    if (sel) replaceSelection(plain);
+  },
+  color: (value) => {
+    lastColor = value;
+    $("colorSwatch").style.setProperty("--sw", value);
+    wrapSpan(`color:${value}`, "نص ملوّن");
+  },
+  highlight: (value) => {
+    if (value !== "transparent") lastShade = value;
+    $("highlightSwatch").style.setProperty("--sw", value === "transparent" ? "#FFF59D" : value);
+    if (value !== "transparent") wrapSpan(`background-color:${value}`, "نص مميّز");
+  },
+  size: (pt) => pt && wrapSpan(`font-size:${pt}pt`, "نص"),
+  line: (v) => mdBlockStyle("line-height", v === "1" ? "" : v),
+  blockType: (tag) => {
+    const marks = { p: "", h1: "# ", h2: "## ", h3: "### ", blockquote: "> " };
+    if (tag === "pre") FORMATS.code();
+    else prefixLines(marks[tag] ?? "");
+  },
+  table: (rows, cols) => mdTable(rows, cols),
+});
+for (const [name, v] of Object.entries(ALIGN_VALUES)) FORMATS[name] = () => mdBlockStyle("text-align", v === "start" ? "" : v);
+
+// -- popovers: colours and the table size
+
+function openPop(button, fill) {
+  pop.textContent = "";
+  fill(pop);
+  pop.hidden = false;
+  const r = button.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+}
+const closePop = () => (pop.hidden = true);
+document.addEventListener("mousedown", (e) => {
+  if (!pop.hidden && !e.target.closest("#pop, [data-fmt='color'], [data-fmt='highlight'], [data-fmt='table']")) closePop();
+});
+window.addEventListener("keydown", (e) => e.key === "Escape" && closePop());
+
+function colorPop(kind, button) {
+  const shades = kind === "highlight";
+  openPop(button, (box) => {
+    const grid = document.createElement("div");
+    grid.className = "colors";
+    for (const c of shades ? SHADES : PALETTE) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.style.setProperty("--c", c);
+      b.title = c;
+      b.setAttribute("aria-label", c);
+      b.addEventListener("click", () => {
+        closePop();
+        (state.visual ? VISUAL_FORMATS : FORMATS)[kind](c);
+      });
+      grid.append(b);
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    const pick = document.createElement("input");
+    pick.type = "color";
+    pick.value = shades ? lastShade : lastColor;
+    pick.setAttribute("aria-label", "لون آخر");
+    pick.addEventListener("change", () => {
+      closePop();
+      (state.visual ? VISUAL_FORMATS : FORMATS)[kind](pick.value.toUpperCase());
+    });
+    row.append(pick, Object.assign(document.createElement("span"), { textContent: "لون آخر" }));
+    if (shades) {
+      const none = Object.assign(document.createElement("button"), { type: "button", textContent: "بدون تمييز" });
+      none.addEventListener("click", () => {
+        closePop();
+        (state.visual ? VISUAL_FORMATS : FORMATS).highlight("transparent");
+      });
+      row.append(none);
+    }
+    box.append(grid, row);
+  });
+}
+
+function tablePop(button) {
+  openPop(button, (box) => {
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    const label = Object.assign(document.createElement("div"), { className: "size-label", textContent: "اختر حجم الجدول" });
+    const cells = [];
+    for (let r = 1; r <= 6; r++)
+      for (let c = 1; c <= 8; c++) {
+        const i = document.createElement("i");
+        i.dataset.r = r;
+        i.dataset.c = c;
+        cells.push(i);
+        grid.append(i);
+      }
+    const mark = (r, c) => {
+      cells.forEach((i) => i.classList.toggle("on", +i.dataset.r <= r && +i.dataset.c <= c));
+      label.textContent = r ? `${c} أعمدة × ${r} صفوف` : "اختر حجم الجدول";
+    };
+    grid.addEventListener("mouseover", (e) => e.target.dataset.r && mark(+e.target.dataset.r, +e.target.dataset.c));
+    grid.addEventListener("click", (e) => {
+      if (!e.target.dataset.r) return;
+      closePop();
+      (state.visual ? VISUAL_FORMATS : FORMATS).table(+e.target.dataset.r, +e.target.dataset.c);
+    });
+    box.append(grid, label);
+  });
+}
+
+// -- wiring
+
+ribbon.querySelectorAll("button[data-fmt]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const name = b.dataset.fmt;
+    if (name === "color" || name === "highlight") return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), colorPop(name, b)) : closePop();
+    if (name === "table") return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), tablePop(b)) : closePop();
+    closePop();
+    const run = (state.visual ? VISUAL_FORMATS : FORMATS)[name];
+    if (run) run();
+    updateRibbon();
+  }));
+ribbon.querySelectorAll("select[data-cmd-select]").forEach((sel) =>
+  sel.addEventListener("change", () => {
+    const run = (state.visual ? VISUAL_FORMATS : FORMATS)[sel.dataset.cmdSelect];
+    const value = sel.dataset.cmdSelect === "size" ? +sel.value : sel.value;
+    if (run) run(value);
+    if (state.visual) refocus();
+    else src.focus();
+  }));
+
+// What is selected shows on the ribbon, as in a word processor.
+function updateRibbon() {
+  if (!state.visual) {
+    ribbon.querySelectorAll("button[aria-pressed]:not(#editVisual):not(#editMd)").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    return;
+  }
+  const sel = getSelection();
+  if (!sel.rangeCount || !wys.contains(sel.anchorNode)) return;
+  const state1 = (cmd) => {
+    try {
+      return document.queryCommandState(cmd);
+    } catch {
+      return false;
+    }
+  };
+  const pressed = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough", sup: "superscript", sub: "subscript", ul: "insertUnorderedList", ol: "insertOrderedList" };
+  for (const [name, cmd] of Object.entries(pressed)) ribbon.querySelector(`[data-fmt="${name}"]`).setAttribute("aria-pressed", String(state1(cmd)));
+  const node = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  let top = node;
+  while (top && top.parentNode !== wys) top = top.parentNode;
+  if (top && top.nodeType === 1) {
+    const cs = getComputedStyle(top);
+    let a = cs.textAlign;
+    if (a === "left" || a === "right") a = (cs.direction === "rtl") === (a === "right") ? "start" : "end";
+    if (a === "-webkit-center") a = "center";
+    for (const [name, v] of Object.entries(ALIGN_VALUES)) ribbon.querySelector(`[data-fmt="${name}"]`).setAttribute("aria-pressed", String(a === v));
+    const tag = top.tagName.toLowerCase();
+    $("blockType").value = ["p", "h1", "h2", "h3", "blockquote", "pre"].includes(tag) ? tag : "p";
+    $("lineSpacing").value = top.style.lineHeight && [...$("lineSpacing").options].some((o) => o.value === top.style.lineHeight) ? top.style.lineHeight : "";
+  }
+  if (node) {
+    const pt = Math.round(parseFloat(getComputedStyle(node).fontSize) * 0.75);
+    $("fontSize").value = [...$("fontSize").options].some((o) => o.value === String(pt)) ? String(pt) : "";
+  }
+}
+document.addEventListener("selectionchange", updateRibbon);
+
+// Keyboard: the shortcuts a word processor has.
+wys.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const map = { e: "alignCenter", j: "alignJustify" };
+  if (map[k]) {
+    e.preventDefault();
+    VISUAL_FORMATS[map[k]]();
+  }
+});
+wys.addEventListener("input", () => {
+  if (wys.querySelector("font[size]")) fixSizes(pendingSize);
+  fixNesting();
+  keepOneParagraph();
+});
+
 // ---------------------------------------------------------------- input
 
 for (const id of ["src", "title", "author"]) $(id).addEventListener("input", schedule);
@@ -955,6 +1383,6 @@ function hideToast() {
 }
 
 // Exposed for automated tests.
-window.tmoCreate = { state, rebuild, loadImport, addPictures };
+window.tmoCreate = { state, rebuild, loadImport, addPictures, selectedBlocks };
 
 start();
