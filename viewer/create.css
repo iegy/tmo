@@ -9,6 +9,12 @@
   src: url("NotoNaskhArabic-Regular.ttf") format("truetype");
   font-display: swap;
 }
+/* The fonts text can be set in (the ribbon's font list), by the names the
+   document uses; each loads only when shown. */
+@font-face { font-family: "Noto Naskh Arabic"; src: url("NotoNaskhArabic-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Amiri"; src: url("Amiri-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Noto Kufi Arabic"; src: url("NotoKufiArabic-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Noto Sans Arabic"; src: url("NotoSansArabic-Regular.ttf") format("truetype"); font-display: swap; }
 
 .create .brand { text-decoration: none; }
 .create .tools { flex-wrap: nowrap; }
@@ -69,6 +75,7 @@ a.text { display: inline-flex; align-items: center; color: inherit; text-decorat
   font-size: 13.5px; cursor: pointer; color: var(--ink);
 }
 .fmt button:hover, .fmt .help:hover { background: #E4EAF0; }
+.fmt .help[hidden] { display: none; }
 .fmt .help {
   display: inline-grid; place-items: center; width: 30px; padding: 0;
   margin-inline-start: auto; text-decoration: none; color: var(--ink-soft); font-weight: 700;
@@ -116,6 +123,24 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
 .lock-status.bad { color: var(--error) !important; }
 .dlg-actions { display: flex; gap: 8px; }
 
+/* ---------- Page setup ---------- */
+dialog.setup { width: min(94vw, 460px); }
+.setup fieldset { border: 1px solid var(--chrome-line); border-radius: 10px; margin: 0 0 12px; padding: 8px 12px 4px; }
+.setup legend { font-size: 13.5px; color: var(--ink-soft); padding: 0 4px; }
+.setup .cols4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.setup .cols4 label { display: grid; gap: 2px; font-size: 13px; color: var(--ink-soft); }
+.setup .cols4 input { height: 36px; margin: 4px 0 6px; font-size: 15px; padding: 0 8px; }
+.setup .row { display: grid; grid-template-columns: 8.5em 1fr; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 14px; color: var(--ink-soft); }
+.setup .row input, .setup .row select { margin: 0; height: 38px; font-size: 15px; }
+.setup select { border-radius: 8px; border: 1.5px solid var(--chrome-line); padding: 0 8px; background: #fff; color: var(--ink); font: inherit; }
+.setup .dlg-actions { margin-top: 6px; }
+
+/* ---------- Paragraph spacing ---------- */
+.pop .spacing { display: grid; gap: 8px; font-size: 13.5px; }
+.pop .spacing label { display: grid; grid-template-columns: 8.5em 5em auto; align-items: center; gap: 6px; color: var(--ink-soft); }
+.pop .spacing input { height: 32px; border: 1.5px solid var(--chrome-line); border-radius: 6px; padding: 0 6px; font: inherit; color: var(--ink); }
+.pop .spacing button { justify-self: start; }
+
 /* ---------- Small screens ---------- */
 @media (max-width: 1100px) {
   #toViewer, #viewBtn { display: none; }
@@ -146,7 +171,7 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
 .fmt { gap: 4px 2px; padding: 6px 10px; }
 .fmt .grp { display: inline-flex; align-items: center; gap: 1px; padding-inline-end: 6px; margin-inline-end: 4px; border-inline-end: 1px solid var(--chrome-line); }
 .fmt .grp:last-of-type { border: 0; }
-.fmt button { min-width: 30px; display: inline-grid; place-items: center; position: relative; font-family: inherit; }
+.fmt button { min-width: 30px; display: inline-grid; place-items: center; position: relative; font-family: inherit; white-space: nowrap; }
 .fmt button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .fmt button[aria-pressed="true"] { background: #CFE0E8; box-shadow: inset 0 0 0 1px #8FB4C3; }
 .fmt button:focus-visible, .fmt select:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -216,7 +241,13 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
 .wys table { border-collapse: collapse; margin: 0 0 1em; width: 100%; }
 .wys th, .wys td { border: 1px solid var(--chrome-line); padding: .35em .7em; min-width: 3em; }
 .wys th { background: var(--chrome); }
-.wys hr { border: 0; border-top: 2px solid var(--chrome-line); margin: 1.2em 0; }
+.wys hr { border: 0; border-top: 2px solid var(--chrome-line); margin: 1.2em 0; cursor: default; }
+.wys .page-num, .wys .note-ref {
+  display: inline-block; padding: 0 .3em; border-radius: 4px; background: #E3EEF2;
+  color: var(--ink); font-size: .8em; line-height: 1.4; cursor: default; user-select: none;
+}
+.wys .note-ref { vertical-align: super; font-size: .65em; }
+.wys .raw[data-locked] + * { margin-top: 0; }
 .wys a { color: #0b57b3; }
 .wys img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
 .wys .raw {

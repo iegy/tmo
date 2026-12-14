@@ -1,16 +1,18 @@
 // Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
 // SPDX-License-Identifier: Apache-2.0
 
-// TMO create page: Markdown in, fixed pages out. Typesetting, font
-// subsetting, PDF export and encryption all run in WebAssembly
-// (crates/tmo-wasm, feature `create`). Nothing leaves the browser; the
-// draft is kept in this browser's local storage.
+// TMO create page: a page you type on, fixed pages out. The editor edits
+// the document tree itself (the CONT chunk, see tree.js), so a file opened
+// here keeps what the editor does not show. Typesetting, font subsetting,
+// PDF export and encryption all run in WebAssembly (crates/tmo-wasm,
+// feature `create`). Nothing leaves the browser; the draft is kept in this
+// browser's storage.
 
 import "./app.js";
-import init, { TmoBuilder, TmoDocument, encryptTmo } from "./pkg-create/tmo_wasm.js";
+import init, { TmoBuilder, TmoDocument, encryptTmo, markdownToTree, treeToMarkdown, markdownKeepsTree } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
-import { markdownToDom, domToMarkdown } from "./studio.js";
+import { treeToDom, domToTree, lockedNode } from "./tree.js";
 import { isDesktop, saveFile } from "./desktop.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,9 +30,10 @@ const STARTER = `<div style="text-align:center">
 
 ## إزاي أنسّق النص؟
 
-- حدّد أي كلام، وغيّر لونه أو حجمه أو سطّره من الأزرار اللي فوق.
-- وسّط الفقرة أو اضبطها على الطرفين بأزرار المحاذاة.
-- ضيف جدول أو صورة أو رابط من نفس الشريط.
+- حدّد أي كلام، وغيّر خطه أو لونه أو حجمه أو سطّره من الأزرار اللي فوق.
+- وسّط الفقرة أو اضبطها على الطرفين، وزوّد المسافة البادئة أو المسافات بين الفقرات.
+- ضيف جدول أو صورة أو رابط أو فاصل صفحة من نفس الشريط.
+- الهوامش ورأس الصفحة وتذييلها وأرقام الصفحات من زر «إعداد الصفحة».
 
 | البند | القيمة |
 |---|---|
@@ -52,28 +55,44 @@ const state = {
   visual: true,
   // Blob URLs of pictures shown in the visual editor.
   shown: new Map(),
+  // The document: its content tree without the page setup, the pictures
+  // its image blocks show (block n shows sources[n - 1]), and the setup.
+  tree: null,
+  sources: [],
+  page: null,
+  // Blocks the page shows locked (see tree.js).
+  store: { locked: new Map() },
+  // What a file opened for editing had besides its text: form answers and
+  // notes ({ form, annotations, anchors }), and attached files.
+  kept: null,
+  attachments: [],
+  // Fonts given to the builder by family: a promise each.
+  fonts: new Map(),
 };
 
 // ---------------------------------------------------------------- start
 
 async function start() {
-  restoreDraft();
+  const legacy = restoreDraft();
   try {
     state.visual = localStorage.getItem(EDITOR_KEY) !== "md";
   } catch {
     // Private mode: the default stays.
   }
-  setEditor(state.visual);
   try {
     await init();
     state.defaultFont = await fetchFont();
     state.builder = new TmoBuilder(state.defaultFont, undefined);
     await restoreImages();
-    renderVisual();
+    // A draft from before the editor kept the tree is Markdown.
+    if (!state.tree) fromMarkdown(legacy ?? STARTER);
+    feedBuilder();
   } catch (e) {
     setStatus(`تعذّر تحميل محرك الصفحات: ${e.message || e}`, true);
     return;
   }
+  // Markdown cannot hold everything; such a document opens on the page.
+  setEditor(state.visual || !markdownKeeps());
   rebuild();
   // "Edit" in the viewer left a file here to open.
   const params = new URLSearchParams(location.search);
@@ -84,29 +103,128 @@ async function start() {
   }
 }
 
-async function fetchFont() {
-  for (const url of ["NotoNaskhArabic-Regular.ttf", "../fonts/NotoNaskhArabic-Regular.ttf"]) {
+async function fetchFont(file = "NotoNaskhArabic-Regular.ttf") {
+  for (const url of [file, `../fonts/${file}`]) {
     const res = await fetch(url).catch(() => null);
     if (res && res.ok) return new Uint8Array(await res.arrayBuffer());
   }
-  throw new Error("الخط الافتراضي غير موجود");
+  throw new Error("الخط غير موجود");
+}
+
+// ---------------------------------------------------------------- fonts
+//
+// Text can be set in any of these; each is fetched the first time a
+// document uses it, and only the letters used go into the file.
+
+const FONT_FILES = {
+  "Amiri": "Amiri-Regular.ttf",
+  "Noto Kufi Arabic": "NotoKufiArabic-Regular.ttf",
+  "Noto Sans Arabic": "NotoSansArabic-Regular.ttf",
+};
+const DEFAULT_FAMILY = "Noto Naskh Arabic";
+
+/** Gives the builder a font by family name; resolves when it can be used. */
+function loadFont(family) {
+  if (state.fonts.has(family)) return state.fonts.get(family);
+  const loading = (async () => {
+    const data = FONT_FILES[family] ? await fetchFont(FONT_FILES[family]) : null;
+    if (!data) return false;
+    state.fontData = state.fontData || new Map();
+    state.fontData.set(family, data);
+    state.builder.addFont(data);
+    return true;
+  })().catch(() => false);
+  state.fonts.set(family, loading);
+  return loading;
+}
+
+/** Families a tree sets text in. */
+function familiesOf(tree) {
+  const out = new Set();
+  const walk = (v) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") {
+      if (typeof v.font === "string") out.add(v.font);
+      Object.values(v).forEach(walk);
+    }
+  };
+  walk(tree);
+  return [...out];
+}
+
+/** Starts fetching the fonts the document uses and does not have yet;
+ *  the pages are set again once they are there. */
+function fetchMissingFonts() {
+  const missing = familiesOf([state.tree, state.page]).filter((f) => FONT_FILES[f] && !state.fonts.has(f));
+  if (missing.length) Promise.all(missing.map(loadFont)).then(() => schedule(false));
+}
+
+// ---------------------------------------------------------------- the document
+
+/** The tree and pictures from Markdown. */
+function fromMarkdown(md) {
+  const r = JSON.parse(markdownToTree(md));
+  state.tree = { blocks: r.tree.blocks };
+  state.sources = r.sources;
+}
+
+/** Reads what is written into the tree. */
+function readEditor() {
+  if (state.visual) {
+    const { blocks, sources } = domToTree(wys, state.store);
+    state.tree = { blocks };
+    state.sources = sources;
+  } else {
+    fromMarkdown($("src").value);
+  }
+}
+
+/** The whole content tree, page setup included. */
+function contentTree() {
+  return state.page ? { blocks: state.tree.blocks, page: state.page } : { blocks: state.tree.blocks };
+}
+
+/** Whether Markdown holds the document as it is. */
+function markdownKeeps() {
+  if (!state.tree) return true;
+  try {
+    return markdownKeepsTree(JSON.stringify(state.tree), JSON.stringify(state.sources));
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- build
 
-function schedule() {
+// Something was written: the pages follow once the typing pauses.
+function schedule(edited = true) {
+  if (edited) {
+    state.unsaved = true;
+    state.dirty = true;
+  }
   clearTimeout(state.timer);
   state.timer = setTimeout(rebuild, 300);
-  saveDraft();
 }
 
 function rebuild() {
   clearTimeout(state.timer);
   state.timer = null;
-  if (!state.builder) return;
+  if (!state.builder || !state.tree) return;
+  if (state.dirty) {
+    state.dirty = false;
+    try {
+      readEditor();
+    } catch (e) {
+      state.stale = true;
+      setStatus(`في مشكلة في النص: ${e.message || e}`, true);
+      return;
+    }
+  }
+  saveDraft();
+  fetchMissingFonts();
   let bytes;
   try {
-    bytes = state.builder.build($("src").value, $("paper").value, $("dir").value, $("title").value, $("author").value);
+    bytes = state.builder.buildTree(JSON.stringify(contentTree()), JSON.stringify(state.sources), $("paper").value, $("dir").value, $("title").value, $("author").value);
   } catch (e) {
     // The last good pages stay on screen, but they are not what is written
     // now, so nothing is saved from them.
@@ -170,14 +288,16 @@ function sizeText(bytes) {
 // ---------------------------------------------------------------- draft
 
 function saveDraft() {
-  state.unsaved = true;
   // Text from a file that was locked with a password stays in this page
   // only: it is never written to the browser's storage, and the draft kept
   // from before is left as it was.
-  if (state.private) return;
+  if (state.private || !state.tree) return;
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
-      src: $("src").value,
+      tree: state.tree,
+      sources: state.sources,
+      page: state.page,
+      kept: state.kept,
       title: $("title").value,
       author: $("author").value,
       paper: $("paper").value,
@@ -188,6 +308,7 @@ function saveDraft() {
   }
 }
 
+/** Restores the draft; returns its Markdown when it is an older draft. */
 function restoreDraft() {
   let d = null;
   try {
@@ -195,13 +316,19 @@ function restoreDraft() {
   } catch {
     d = null;
   }
-  $("src").value = d && typeof d.src === "string" ? d.src : STARTER;
-  if (d) {
-    $("title").value = d.title || "";
-    $("author").value = d.author || "";
-    if ([...$("paper").options].some((o) => o.value === d.paper)) $("paper").value = d.paper;
-    if (["auto", "rtl", "ltr"].includes(d.dir)) $("dir").value = d.dir;
+  if (!d) return null;
+  $("title").value = d.title || "";
+  $("author").value = d.author || "";
+  if ([...$("paper").options].some((o) => o.value === d.paper)) $("paper").value = d.paper;
+  if (["auto", "rtl", "ltr"].includes(d.dir)) $("dir").value = d.dir;
+  if (d.tree && Array.isArray(d.tree.blocks)) {
+    state.tree = { blocks: d.tree.blocks };
+    state.sources = Array.isArray(d.sources) ? d.sources : [];
+    state.page = d.page && typeof d.page === "object" ? d.page : null;
+    state.kept = d.kept && typeof d.kept === "object" ? d.kept : null;
+    return null;
   }
+  return typeof d.src === "string" ? d.src : null;
 }
 
 // ------------------------------------------------------------ downloads
@@ -212,8 +339,8 @@ function baseName() {
 }
 
 function firstHeading() {
-  const m = $("src").value.match(/^#{1,6}\s+(.+)$/m);
-  return m ? m[1] : "";
+  const h = state.tree && state.tree.blocks.find((b) => b.type === "heading");
+  return h ? h.content.map((s) => s.text).join("").trim() : "";
 }
 
 // Saves a file; resolves to false when it was not saved (the desktop app's
@@ -363,7 +490,7 @@ $("fontFile").addEventListener("change", async (e) => {
     const b = new TmoBuilder(state.defaultFont, data);
     state.builder.free();
     state.builder = b;
-    feedImages();
+    feedBuilder();
     state.userFont = data;
     $("fontName").textContent = file.name.replace(/\.(ttf|otf)$/i, "");
     $("fontReset").hidden = false;
@@ -377,7 +504,7 @@ $("fontReset").addEventListener("click", () => {
   const b = new TmoBuilder(state.defaultFont, undefined);
   state.builder.free();
   state.builder = b;
-  feedImages();
+  feedBuilder();
   state.userFont = null;
   $("fontName").textContent = "Noto Naskh";
   $("fontReset").hidden = true;
@@ -425,19 +552,6 @@ function paperFor([w, h]) {
   }
   return null;
 }
-
-// What editing a document here does not keep (see EditorImport::lost).
-const LOST = {
-  answers: "إجابات الاستمارة",
-  attachments: "الملفات المرفقة",
-  notes: "تعليقات القرّاء وتظليلهم",
-  drawings: "الرسوم (هيفضل وصفها بس)",
-  breaks: "فواصل الصفحات",
-  merged: "الخانات المدموجة أو الملوّنة في الجداول",
-  spacing: "المسافات البادئة والتباعد بين الفقرات والخطوط الخاصة",
-  pagesetup: "رأس الصفحة وتذييلها وهوامشها وأرقامها وأعمدتها",
-  papers: "الصفحات اللي مقاسها مختلف عن الأولى",
-};
 
 // Asks for the password of a locked .tmo file; null when cancelled.
 function askPassword(name, wrong) {
@@ -492,6 +606,33 @@ function importKind(file) {
   return null;
 }
 
+const fromBase64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+/** Whether the editor still has only the starting text. */
+function isUntouched() {
+  if (!state.tree) return true;
+  const blocks = state.tree.blocks;
+  if (!blocks.length || (blocks.length === 1 && blocks[0].type === "paragraph" && !blocks[0].content.length)) return true;
+  try {
+    const starter = JSON.parse(markdownToTree(STARTER)).tree.blocks;
+    const strip = (v) => JSON.stringify(v, (k, x) => (k === "id" ? undefined : x));
+    return strip(starter) === strip(blocks);
+  } catch {
+    return false;
+  }
+}
+
+/** Forgets everything of the document before: page setup, kept answers,
+ *  notes and attached files, and that it was locked. */
+function newDocument() {
+  state.page = null;
+  state.kept = null;
+  state.attachments = [];
+  state.private = false;
+  state.store = { locked: new Map() };
+  keepExtras();
+}
+
 async function loadImport(file, kind = importKind(file)) {
   if (!state.builder) {
     toast("استنى لحد ما المحرك يحمّل، وبعدين جرّب تاني");
@@ -526,35 +667,39 @@ async function loadImport(file, kind = importKind(file)) {
   } finally {
     clearTimeout(reading);
   }
-  const lost = (doc.lost || []).map((k) => LOST[k]).filter(Boolean);
-  if (lost.length && !confirm(`الملف ده فيه حاجات المحرر لسه مش بيحتفظ بيها:\n\n• ${lost.join("\n• ")}\n\nلو عدّلته ونزّلته، النسخة الجديدة مش هيبقى فيها الحاجات دي (الملف الأصلي عندك زي ما هو). لو عايز تقراه أو تملا الاستمارة بس، افتحه في العارض.\n\nنفتحه للتعديل برضه؟`)) {
-    hideToast();
-    return;
-  }
-  const current = $("src").value.trim();
-  if (current && current !== STARTER.trim()
-      && !confirm(`النص اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`)) {
+  if (!isUntouched() && !confirm(`المستند اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`)) {
     hideToast();
     return;
   }
   // A locked file's text and pictures stay out of the browser's storage.
   state.private = doc.source === "tmo-file" && doc.encrypted;
   state.images.clear();
-  for (const img of doc.images) {
-    const data = Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0));
-    state.images.set(img.name, { data, width: img.width });
-  }
+  for (const img of doc.images) state.images.set(img.name, { data: fromBase64(img.data), width: img.width });
   feedImages();
-  $("src").value = doc.markdown;
-  renderVisual();
+  const content = JSON.parse(doc.tree);
+  state.tree = { blocks: content.blocks || [] };
+  state.sources = doc.sources;
+  state.page = content.page || null;
+  // The answers, notes and attached files go into every save.
+  state.kept = doc.kept ? JSON.parse(doc.kept) : null;
+  state.attachments = (doc.attachments || []).map((a) => ({ name: a.name, mime: a.mime, description: a.description, data: fromBase64(a.data) }));
+  keepExtras();
   // The title field stays empty when the first heading already says it.
   $("title").value = doc.title && doc.title !== firstHeading() ? doc.title : "";
   $("author").value = doc.author;
   $("dir").value = doc.dir;
   const paper = paperFor(doc.page);
-  if (paper) $("paper").value = paper;
-  $("src").scrollTop = 0;
-  saveDraft();
+  if (paper) {
+    $("paper").value = paper;
+    // The paper list says the size from now on.
+    if (state.page) {
+      delete state.page.width;
+      delete state.page.height;
+    }
+  }
+  setEditor(state.visual || !markdownKeeps());
+  state.dirty = false;
+  state.unsaved = false;
   rebuild();
   saveImages();
   const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
@@ -565,6 +710,8 @@ async function loadImport(file, kind = importKind(file)) {
         : `${n(doc.signatures)} ${doc.signatures <= 10 ? "توقيعات" : "توقيع"}`;
       note += ` الملف كان عليه ${count}، والتوقيع مبيتنقلش: أي تعديل بيعمل مستند جديد، ويتوقّع من جديد.`;
     }
+    const notes = state.kept && state.kept.annotations ? state.kept.annotations.length : 0;
+    if (notes) note += " التعليقات اللي على الملف بتفضل معاه، إلا اللي على فقرة تغيّر كلامها.";
     if (doc.encrypted) {
       note += " الملف كان مقفول بكلمة سر، فنصه مش هيتحفظ في المتصفح كمسودة: لو قفلت الصفحة من غير ما تنزّله، التعديلات هتضيع. والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».";
     }
@@ -617,12 +764,11 @@ writeArea.addEventListener("drop", async (e) => {
     loadImport(file);
   } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
     const text = await file.text();
-    const current = $("src").value.trim();
-    if (current && current !== STARTER.trim()
-        && !confirm("النص اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟")) return;
-    $("src").value = text;
-    renderVisual();
-    saveDraft();
+    if (!isUntouched() && !confirm("المستند اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟")) return;
+    newDocument();
+    fromMarkdown(text);
+    setEditor(state.visual);
+    state.unsaved = true;
     rebuild();
   } else {
     toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو صفحة HTML، أو ملف Markdown ‎(.md)‎");
@@ -638,6 +784,20 @@ const isPicture = (file) => PICTURE.test(file.type) || /\.(png|jpe?g|webp)$/i.te
 function feedImages() {
   if (!state.builder) return;
   for (const [name, img] of state.images) state.builder.setImage(name, img.data, img.width || 0);
+}
+
+// Gives a new builder everything the old one had: pictures, fonts, and
+// what the opened file had besides its text.
+function feedBuilder() {
+  feedImages();
+  for (const data of (state.fontData || new Map()).values()) state.builder.addFont(data);
+  keepExtras();
+}
+
+function keepExtras() {
+  if (!state.builder) return;
+  state.builder.keep(JSON.stringify(state.kept || {}));
+  for (const a of state.attachments) state.builder.keepAttachment(a.name, a.mime, a.description || "", a.data);
 }
 
 // A name the Markdown can use as is: no spaces or brackets, not taken.
@@ -702,8 +862,10 @@ for (const target of [$("src"), $("wys")]) target.addEventListener("paste", (e) 
     ? f : new File([f], `صورة-ملصقة-${Date.now()}-${i}.png`, { type: f.type })));
 });
 
-// Images are kept with the draft in IndexedDB (they are too big for
-// localStorage). Only the ones the text still uses are saved.
+// Images and attached files are kept with the draft in IndexedDB (they
+// are too big for localStorage). Only the pictures the text still uses are
+// saved.
+const ATTACHMENT = "\u0001attachment:";
 const DB = { name: "tmo-create", store: "images" };
 
 function openDb() {
@@ -718,14 +880,18 @@ function openDb() {
 async function saveImages() {
   if (state.private) return;
   try {
-    const text = $("src").value;
+    const used = new Set(state.sources);
+    if (state.visual) wys.querySelectorAll("img[data-src]").forEach((i) => used.add(i.dataset.src));
+    else {
+      const text = $("src").value;
+      for (const name of state.images.keys()) if (text.includes(`(${name})`) || text.includes(`(<${name}>)`)) used.add(name);
+    }
     const db = await openDb();
     const tx = db.transaction(DB.store, "readwrite");
     const store = tx.objectStore(DB.store);
     store.clear();
-    for (const [name, img] of state.images) {
-      if (text.includes(`(${name})`) || text.includes(`(<${name}>)`)) store.put(img, name);
-    }
+    for (const [name, img] of state.images) if (used.has(name)) store.put(img, name);
+    state.attachments.forEach((a, i) => store.put(a, `${ATTACHMENT}${i}`));
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
@@ -737,7 +903,9 @@ async function saveImages() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") saveImages();
+  if (document.visibilityState !== "hidden") return;
+  if (state.timer) rebuild();
+  saveImages();
 });
 
 async function restoreImages() {
@@ -750,7 +918,13 @@ async function restoreImages() {
         r.onsuccess = () => resolve(r.result);
         r.onerror = () => reject(r.error);
       })));
-    keys.forEach((k, i) => state.images.set(k, values[i]));
+    const files = [];
+    keys.forEach((k, i) => {
+      if (String(k).startsWith(ATTACHMENT)) files[+k.slice(ATTACHMENT.length)] = values[i];
+      else state.images.set(k, values[i]);
+    });
+    // Attached files belong to the draft's document only.
+    if (state.kept || files.length) state.attachments = files.filter(Boolean);
     db.close();
   } catch {
     // Nothing kept.
@@ -831,18 +1005,38 @@ function pictureUrl(name) {
   return url;
 }
 
-// Shows the Markdown in the visual editor.
+const NO_PICTURE = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#e8edf2"/></svg>');
+
+// Shows the document on the page.
 function renderVisual() {
-  if (!state.visual) return;
-  markdownToDom($("src").value, wys, pictureUrl);
+  const picture = (i) => {
+    const name = state.sources[i - 1];
+    return name ? { url: pictureUrl(name) || NO_PICTURE, name } : null;
+  };
+  treeToDom(state.tree, wys, picture, state.store);
   wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
   caret = null;
 }
 
+// Shows the document as Markdown.
+function renderMarkdown() {
+  $("src").value = treeToMarkdown(JSON.stringify(state.tree), JSON.stringify(state.sources));
+}
+
 function setEditor(visual) {
+  // What was typed so far goes into the tree before the other view shows it.
+  if (state.dirty && state.tree) {
+    readEditor();
+    state.dirty = false;
+  }
   state.visual = visual;
-  if (visual) renderVisual();
+  if (state.tree) {
+    if (visual) renderVisual();
+    else renderMarkdown();
+  }
   wys.hidden = !visual;
+  // The Markdown help is for Markdown.
+  document.querySelector(".fmt .help").hidden = visual;
   $("src").hidden = visual;
   $("editVisual").setAttribute("aria-pressed", String(visual));
   $("editMd").setAttribute("aria-pressed", String(!visual));
@@ -860,6 +1054,11 @@ $("editVisual").addEventListener("click", () => {
 });
 $("editMd").addEventListener("click", () => {
   if (state.visual) {
+    if (state.dirty) {
+      readEditor();
+      state.dirty = false;
+    }
+    if (!markdownKeeps() && !confirm("صيغة Markdown مش بتشيل كل حاجة في المستند ده (زي الخطوط والمسافات والخانات المدموجة والأجزاء الثابتة والتعليقات). تقدر تشوفه بيها، بس لو كتبت فيها الحاجات دي هتضيع.\n\nنكمّل؟")) return;
     setEditor(false);
     $("src").focus();
   }
@@ -868,15 +1067,9 @@ $("dir").addEventListener("change", () => {
   wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
 });
 
-// A locked block opens in Markdown, with its text selected.
+// A locked block says what it is.
 wys.addEventListener("dblclick", (e) => {
-  const box = e.target.closest?.(".raw");
-  if (!box) return;
-  const text = box.dataset.raw;
-  setEditor(false);
-  const at = $("src").value.indexOf(text);
-  $("src").focus();
-  if (at >= 0) $("src").setSelectionRange(at, at + text.length);
+  if (e.target.closest?.("[data-locked]")) toast("الجزء ده بيفضل زي ما هو في الملف. تقدر تمسحه، أو تكتب قبله وبعده.", 4000);
 });
 
 // Pasting text keeps the words and drops the look it came with.
@@ -1136,6 +1329,51 @@ function fixSizes(pt) {
   }
 }
 
+// Font family: of the selected text, or of the paragraph the caret is in.
+function applyFont(family) {
+  refocus();
+  if (getSelection().isCollapsed) styleBlocks("fontFamily", `"${family}"`);
+  else {
+    document.execCommand("styleWithCSS", false, true);
+    document.execCommand("fontName", false, family);
+    document.execCommand("styleWithCSS", false, false);
+    wys.dispatchEvent(new Event("input"));
+  }
+  if (FONT_FILES[family]) loadFont(family).then(() => schedule(false));
+}
+
+// The paragraph's indent, in steps of half an inch.
+function indent(step) {
+  for (const b of selectedBlocks()) {
+    const now = parseFloat(b.style.marginInlineStart) || 0;
+    const next = Math.max(0, Math.min(360, Math.round((now + step) / 36) * 36));
+    b.style.marginInlineStart = next ? `${next}pt` : "";
+    if (!b.getAttribute("style")) b.removeAttribute("style");
+  }
+  wys.dispatchEvent(new Event("input"));
+}
+
+// A page break after the paragraph the caret is in.
+function insertPageBreak() {
+  refocus();
+  const box = lockedNode({ type: "page_break", id: `pb${Date.now().toString(36)}` }, state.store);
+  let at = getSelection().rangeCount ? getSelection().getRangeAt(0).startContainer : null;
+  while (at && at.parentNode !== wys) at = at.parentNode;
+  if (at) at.after(box);
+  else wys.append(box);
+  if (!box.nextSibling) {
+    const p = document.createElement("p");
+    p.append(document.createElement("br"));
+    box.after(p);
+  }
+  const r = document.createRange();
+  r.setStart(box.nextSibling, 0);
+  r.collapse(true);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+  wys.dispatchEvent(new Event("input"));
+}
+
 function insertTable(rows, cols) {
   const cell = (tag) => `<${tag}>${tag === "th" ? "العنوان" : "خانة"}</${tag}>`;
   const row = (tag) => `<tr>${Array.from({ length: cols }, () => cell(tag)).join("")}</tr>`;
@@ -1185,6 +1423,10 @@ Object.assign(VISUAL_FORMATS, {
     updateRibbon();
   },
   table: (rows, cols) => insertTable(rows, cols),
+  font: (family) => applyFont(family),
+  indentMore: () => indent(36),
+  indentLess: () => indent(-36),
+  pageBreak: () => insertPageBreak(),
 });
 for (const [name, v] of Object.entries(ALIGN_VALUES)) VISUAL_FORMATS[name] = () => styleBlocks("textAlign", v === "start" ? "" : v);
 
@@ -1227,7 +1469,15 @@ Object.assign(FORMATS, {
     else prefixLines(marks[tag] ?? "");
   },
   table: (rows, cols) => mdTable(rows, cols),
+  font: (family) => {
+    wrapSpan(`font-family:${family}`, "نص");
+    if (FONT_FILES[family]) loadFont(family).then(() => schedule(false));
+  },
 });
+// What only the page can do.
+for (const name of ["indentMore", "indentLess", "pageBreak", "spacing"]) {
+  FORMATS[name] = () => toast("الزرار ده بيشتغل في الكتابة المرئية: دوس «مرئي»", 4000);
+}
 for (const [name, v] of Object.entries(ALIGN_VALUES)) FORMATS[name] = () => mdBlockStyle("text-align", v === "start" ? "" : v);
 
 // -- popovers: colours and the table size
@@ -1243,7 +1493,7 @@ function openPop(button, fill) {
 }
 const closePop = () => (pop.hidden = true);
 document.addEventListener("mousedown", (e) => {
-  if (!pop.hidden && !e.target.closest("#pop, [data-fmt='color'], [data-fmt='highlight'], [data-fmt='table']")) closePop();
+  if (!pop.hidden && !e.target.closest("#pop, [data-fmt='color'], [data-fmt='highlight'], [data-fmt='table'], [data-fmt='spacing']")) closePop();
 });
 window.addEventListener("keydown", (e) => e.key === "Escape" && closePop());
 
@@ -1287,6 +1537,43 @@ function colorPop(kind, button) {
   });
 }
 
+// Space before and after the paragraph, and the first line's indent, in pt.
+function spacingPop(button) {
+  const blocks = selectedBlocks();
+  const first = blocks[0];
+  openPop(button, (box) => {
+    const form = document.createElement("form");
+    form.className = "spacing";
+    const field = (label, prop) => {
+      const l = document.createElement("label");
+      const input = Object.assign(document.createElement("input"), { type: "number", min: prop === "textIndent" ? -72 : 0, max: 144, step: 1, inputMode: "numeric" });
+      input.value = first ? Math.round(parseFloat(first.style[prop]) || 0) : 0;
+      input.dataset.prop = prop;
+      l.append(label, input, Object.assign(document.createElement("span"), { textContent: "نقطة" }));
+      form.append(l);
+    };
+    field("قبل الفقرة", "marginTop");
+    field("بعد الفقرة", "marginBottom");
+    field("بداية السطر الأول", "textIndent");
+    const go = Object.assign(document.createElement("button"), { type: "submit", className: "primary small", textContent: "تطبيق" });
+    form.append(go);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      for (const b of blocks) {
+        for (const input of form.querySelectorAll("input")) {
+          const v = Math.max(+input.min, Math.min(+input.max, Math.round(+input.value || 0)));
+          b.style[input.dataset.prop] = v ? `${v}pt` : "";
+        }
+        if (!b.getAttribute("style")) b.removeAttribute("style");
+      }
+      closePop();
+      wys.dispatchEvent(new Event("input"));
+      refocus();
+    });
+    box.append(form);
+  });
+}
+
 function tablePop(button) {
   openPop(button, (box) => {
     const grid = document.createElement("div");
@@ -1322,6 +1609,8 @@ ribbon.querySelectorAll("button[data-fmt]").forEach((b) =>
     const name = b.dataset.fmt;
     if (name === "color" || name === "highlight") return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), colorPop(name, b)) : closePop();
     if (name === "table") return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), tablePop(b)) : closePop();
+    if (name === "spacing" && state.visual) return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), spacingPop(b)) : closePop();
+    if (name === "pageSetup") return openSetup();
     closePop();
     const run = (state.visual ? VISUAL_FORMATS : FORMATS)[name];
     if (run) run();
@@ -1331,6 +1620,7 @@ ribbon.querySelectorAll("select[data-cmd-select]").forEach((sel) =>
   sel.addEventListener("change", () => {
     const run = (state.visual ? VISUAL_FORMATS : FORMATS)[sel.dataset.cmdSelect];
     const value = sel.dataset.cmdSelect === "size" ? +sel.value : sel.value;
+    if (!value && value !== 0) return;
     if (run) run(value);
     if (state.visual) refocus();
     else src.focus();
@@ -1367,6 +1657,8 @@ function updateRibbon() {
     $("lineSpacing").value = top.style.lineHeight && [...$("lineSpacing").options].some((o) => o.value === top.style.lineHeight) ? top.style.lineHeight : "";
   }
   if (node) {
+    const fam = getComputedStyle(node).fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
+    $("fontFamily").value = [...$("fontFamily").options].some((o) => o.value === fam) ? fam : DEFAULT_FAMILY;
     const pt = Math.round(parseFloat(getComputedStyle(node).fontSize) * 0.75);
     $("fontSize").value = [...$("fontSize").options].some((o) => o.value === String(pt)) ? String(pt) : "";
   }
@@ -1391,13 +1683,19 @@ wys.addEventListener("input", () => {
 
 // ---------------------------------------------------------------- input
 
-for (const id of ["src", "title", "author"]) $(id).addEventListener("input", schedule);
-$("wys").addEventListener("input", () => {
-  $("src").value = domToMarkdown($("wys"));
-  schedule();
+for (const id of ["src", "title", "author"]) $(id).addEventListener("input", () => schedule());
+$("wys").addEventListener("input", () => schedule());
+$("paper").addEventListener("change", () => {
+  // The paper list decides the size.
+  if (state.page) {
+    delete state.page.width;
+    delete state.page.height;
+  }
+  state.unsaved = true;
+  rebuild();
 });
-for (const id of ["paper", "dir"]) $(id).addEventListener("change", () => {
-  saveDraft();
+$("dir").addEventListener("change", () => {
+  state.unsaved = true;
   rebuild();
 });
 
@@ -1438,7 +1736,112 @@ window.addEventListener("beforeunload", (e) => {
   if (state.private && state.unsaved) e.preventDefault();
 });
 
+// ------------------------------------------------------------ page setup
+//
+// Margins, columns, a line of text at the top and foot of every page, and
+// page numbers: the document's page setup (content.page).
+
+const CM = 7200 / 2.54; // tu in a centimetre
+const NOTE_STYLE = { align: "center", size: 900, color: "#57606A" };
+
+const plain = (spans) => (spans || []).map((s) => s.text).join("");
+const hasMark = (s, m) => (s.marks || []).includes(m);
+
+/** The parts of the page setup the dialog shows. */
+function readSetup() {
+  const p = state.page || {};
+  const paper = $("paper").value.replace("-landscape", "");
+  const base = paper === "a5" || paper === "b5" ? 4252 : 5669;
+  const m = p.margins || { top: base, bottom: base, start: base, end: base };
+  const footer = p.footer || [];
+  const spans = footer.length === 1 && footer[0].content ? footer[0].content : null;
+  let numbers = p.numbers === false ? "none" : "plain";
+  let footerText = footer.map((b) => plain(b.content)).join(" ").trim();
+  if (spans) {
+    const at = spans.findIndex((s) => hasMark(s, "page"));
+    if (at >= 0) {
+      numbers = spans.some((s) => hasMark(s, "pages")) ? "of" : "plain";
+      const before = numbers === "of" && at > 0 ? at - 1 : at;
+      footerText = plain(spans.slice(0, before)).trim();
+    } else if (footer.length) numbers = "none";
+  }
+  return {
+    margins: m,
+    columns: String(p.columns || 1),
+    header: (p.header || []).map((b) => plain(b.content)).join(" ").trim(),
+    footer: footerText,
+    numbers,
+    first: p.first_number ?? 1,
+    base,
+  };
+}
+
+function openSetup() {
+  closePop();
+  if (state.timer) rebuild();
+  const was = readSetup();
+  const rtl = $("dir").value !== "ltr";
+  const cm = (tu) => Math.round((tu / CM) * 10) / 10;
+  $("mTop").value = cm(was.margins.top);
+  $("mBottom").value = cm(was.margins.bottom);
+  $("mRight").value = cm(rtl ? was.margins.start : was.margins.end);
+  $("mLeft").value = cm(rtl ? was.margins.end : was.margins.start);
+  $("sColumns").value = was.columns;
+  $("sHeader").value = was.header;
+  $("sFooter").value = was.footer;
+  $("sNumbers").value = was.numbers;
+  $("sFirst").value = was.first;
+  const dlg = $("setupDlg");
+  $("setupCancel").onclick = () => dlg.close();
+  $("setupForm").onsubmit = (e) => {
+    e.preventDefault();
+    applySetup(was, rtl);
+    dlg.close();
+  };
+  dlg.showModal();
+}
+
+function applySetup(was, rtl) {
+  const p = { ...(state.page || {}) };
+  const tu = (id) => Math.round(Math.max(0, Math.min(10, +$(id).value || 0)) * CM);
+  const right = tu("mRight");
+  const left = tu("mLeft");
+  const m = { top: tu("mTop"), bottom: tu("mBottom"), start: rtl ? right : left, end: rtl ? left : right };
+  const near = (a, b) => Math.abs(a - b) < CM / 20;
+  const same = (a, b) => near(a.top, b.top) && near(a.bottom, b.bottom) && near(a.start, b.start) && near(a.end, b.end);
+  if (!same(m, was.margins)) p.margins = m;
+  const cols = +$("sColumns").value;
+  if (cols > 1) p.columns = cols;
+  else delete p.columns;
+  const header = $("sHeader").value.trim();
+  if (header !== was.header) {
+    if (header) p.header = [{ type: "paragraph", id: "pg-header", content: [{ text: header }], style: NOTE_STYLE }];
+    else delete p.header;
+  }
+  const footer = $("sFooter").value.trim();
+  const numbers = $("sNumbers").value;
+  if (footer !== was.footer || numbers !== was.numbers) {
+    const spans = footer ? [{ text: footer }] : [];
+    if (numbers !== "none" && (footer || numbers === "of")) {
+      if (footer) spans.push({ text: "   " });
+      if (numbers === "of") spans.push({ text: "صفحة " }, { text: "1", marks: ["page"] }, { text: " من " }, { text: "1", marks: ["pages"] });
+      else spans.push({ text: "1", marks: ["page"] });
+    }
+    if (spans.length) p.footer = [{ type: "paragraph", id: "pg-footer", content: spans, style: NOTE_STYLE }];
+    else delete p.footer;
+    if (numbers === "none") p.numbers = false;
+    else delete p.numbers;
+  }
+  const first = Math.max(0, Math.round(+$("sFirst").value || 0));
+  if (first !== 1) p.first_number = first;
+  else delete p.first_number;
+  state.page = Object.keys(p).length ? p : null;
+  state.unsaved = true;
+  rebuild();
+  toast("اتطبّق إعداد الصفحة");
+}
+
 // Exposed for automated tests.
-window.tmoCreate = { state, rebuild, loadImport, addPictures, selectedBlocks };
+window.tmoCreate = { state, rebuild, loadImport, addPictures, selectedBlocks, applySetup, openSetup };
 
 start();

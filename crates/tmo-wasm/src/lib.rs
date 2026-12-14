@@ -543,6 +543,59 @@ pub struct Typesetter {
     fonts: tmo_text::FontStack,
     /// Images the Markdown can show, by the name it uses: `![alt](name)`.
     images: std::collections::HashMap<String, tmo_convert::Image>,
+    /// What an edited document had besides its content, put back into
+    /// every build from a tree.
+    kept: Kept,
+}
+
+/// The answers, notes and attachments of a document opened for editing.
+/// The editor works on the content; these are carried over as they were.
+#[cfg(feature = "create")]
+#[derive(Default, serde::Deserialize)]
+pub struct Kept {
+    #[serde(default)]
+    form: std::collections::BTreeMap<String, tmo_core::FormValue>,
+    #[serde(default)]
+    annotations: Vec<tmo_core::extras::Annotation>,
+    /// The text of each block a note is on, as it was: a note stays only
+    /// while its block keeps that text, so it never points at other words.
+    #[serde(default)]
+    anchors: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
+    attachments: Vec<tmo_core::extras::Attachment>,
+}
+
+/// Calls `f` with the picture number and width of every image block,
+/// headers and footers included.
+#[cfg(any(feature = "create", feature = "import"))]
+fn each_image(
+    content: &mut tmo_core::model::Content,
+    f: &mut impl FnMut(&mut u32, &mut Option<i32>),
+) {
+    use tmo_core::model::{Block, PageSetup};
+    fn setup(p: &mut PageSetup, f: &mut impl FnMut(&mut u32, &mut Option<i32>)) {
+        walk(&mut p.header, f);
+        walk(&mut p.footer, f);
+    }
+    fn walk(blocks: &mut [Block], f: &mut impl FnMut(&mut u32, &mut Option<i32>)) {
+        for b in blocks {
+            match b {
+                Block::Image { image, width, .. } => f(image, width),
+                Block::List { items, .. } => items.iter_mut().for_each(|i| walk(i, f)),
+                Block::Table { rows, .. } => rows
+                    .iter_mut()
+                    .flatten()
+                    .for_each(|c| walk(&mut c.blocks, f)),
+                Block::Quote { blocks, .. } | Block::Footnote { blocks, .. } => walk(blocks, f),
+                Block::PageBreak { page: Some(p), .. } => setup(p, f),
+                _ => {}
+            }
+        }
+    }
+    walk(&mut content.blocks, f);
+    if let Some(p) = &mut content.page {
+        setup(p, f);
+    }
 }
 
 #[cfg(feature = "create")]
@@ -566,7 +619,171 @@ impl Typesetter {
         Ok(Typesetter {
             fonts: tmo_text::FontStack::new(fonts).map_err(fail)?,
             images: Default::default(),
+            kept: Kept::default(),
         })
+    }
+
+    /// Adds a font that text can be set in by its family name, and returns
+    /// that name. A family the stack has already is not added twice.
+    pub fn add_font(&mut self, data: Vec<u8>) -> Result<String, Error> {
+        let font = tmo_text::Font::from_bytes(data, 0).map_err(fail)?;
+        let family = font
+            .family()
+            .map(str::to_owned)
+            .ok_or_else(|| "the font has no family name".to_owned())?;
+        let known = self
+            .fonts
+            .fonts()
+            .iter()
+            .any(|f| f.family().is_some_and(|g| g.eq_ignore_ascii_case(&family)));
+        if !known {
+            let mut all = self.fonts.fonts().to_vec();
+            all.push(font);
+            self.fonts = tmo_text::FontStack::new(all).map_err(fail)?;
+        }
+        Ok(family)
+    }
+
+    /// Family names of the fonts text can be set in, the first being the
+    /// one used when none is chosen.
+    pub fn font_families(&self) -> Vec<String> {
+        self.fonts
+            .fonts()
+            .iter()
+            .filter_map(|f| f.family().map(str::to_owned))
+            .filter(|f| f != "DejaVu Sans")
+            .collect()
+    }
+
+    /// Carries the answers and notes of a document opened for editing
+    /// (JSON: `form`, `annotations`, `anchors`) into every build from a
+    /// tree. Replaces what was kept before, attachments included.
+    pub fn keep(&mut self, kept: &str) -> Result<(), Error> {
+        self.kept = serde_json::from_str(kept).map_err(fail)?;
+        Ok(())
+    }
+
+    /// Carries an attached file into every build from a tree.
+    pub fn keep_attachment(&mut self, name: &str, mime: &str, description: &str, data: Vec<u8>) {
+        self.kept.attachments.push(tmo_core::extras::Attachment {
+            name: name.to_owned(),
+            mime: mime.to_owned(),
+            description: (!description.is_empty()).then(|| description.to_owned()),
+            data,
+        });
+    }
+
+    /// Builds a `.tmo` file from a content tree (the `CONT` chunk as JSON).
+    /// Image block `n` shows the picture called `sources[n - 1]`; one that
+    /// is not there shows its alt text. The other arguments are those of
+    /// [`Typesetter::build`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_tree(
+        &self,
+        tree: &str,
+        sources: &str,
+        paper: &str,
+        dir: &str,
+        title: &str,
+        author: &str,
+    ) -> Result<Vec<u8>, Error> {
+        let mut content: tmo_core::model::Content = serde_json::from_str(tree).map_err(fail)?;
+        let sources: Vec<String> = serde_json::from_str(sources).map_err(fail)?;
+        let mut images = std::collections::BTreeMap::new();
+        each_image(&mut content, &mut |image, width| {
+            let found = image
+                .checked_sub(1)
+                .and_then(|i| sources.get(i as usize))
+                .and_then(|name| self.images.get(name));
+            match found {
+                Some(img) => {
+                    images.insert(*image, img.data.clone());
+                    if width.is_none() {
+                        *width = img.width.filter(|w| *w > 0);
+                    }
+                }
+                None => *image = 0,
+            }
+        });
+        content.validate().map_err(fail)?;
+        let mut doc = tmo_convert::content_document(content, &self.doc_options(dir, title, author));
+        doc.images = images;
+        self.put_back(&mut doc);
+        let layout =
+            tmo_layout::LayoutOptions::paper(paper).unwrap_or_else(tmo_layout::LayoutOptions::a4);
+        let doc = tmo_layout::typeset(&doc, &self.fonts, &layout).map_err(fail)?;
+        doc.to_bytes().map_err(fail)
+    }
+
+    fn doc_options(&self, dir: &str, title: &str, author: &str) -> tmo_convert::DocOptions {
+        use tmo_core::model::Direction;
+        tmo_convert::DocOptions {
+            dir: match dir {
+                "rtl" => Some(Direction::Rtl),
+                "ltr" => Some(Direction::Ltr),
+                _ => None,
+            },
+            lang: None,
+            title: Some(title.to_owned()),
+            authors: if author.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![author.trim().to_owned()]
+            },
+        }
+    }
+
+    /// Puts the kept answers, notes and attachments into a document built
+    /// from an edited tree: answers whose field is still there, notes whose
+    /// text did not change (with the notes that answer them), and every
+    /// attachment.
+    fn put_back(&self, doc: &mut tmo_core::Document) {
+        use std::collections::{HashMap, HashSet};
+        for (name, value) in &self.kept.form {
+            let raw = match value {
+                tmo_core::FormValue::Bool(true) => "yes",
+                tmo_core::FormValue::Bool(false) => "no",
+                tmo_core::FormValue::Text(t) => t.as_str(),
+            };
+            let before = doc.form.clone();
+            if doc.set_field(name, raw).is_err() {
+                doc.form = before;
+            }
+        }
+        let mut texts: HashMap<&str, Option<String>> = HashMap::new();
+        doc.content.for_each_block(|b| {
+            texts.insert(b.id(), b.own_text());
+        });
+        let mut notes: Vec<_> = self
+            .kept
+            .annotations
+            .iter()
+            .filter(|a| match texts.get(a.block.as_str()) {
+                None => false,
+                Some(now) => match self.kept.anchors.get(&a.block) {
+                    Some(was) => now.as_deref() == Some(was.as_str()),
+                    None => a.range.is_none(),
+                },
+            })
+            .cloned()
+            .collect();
+        loop {
+            let ids: HashSet<String> = notes.iter().map(|a| a.id.clone()).collect();
+            let before = notes.len();
+            notes.retain(|a| a.reply_to.as_ref().is_none_or(|r| ids.contains(r)));
+            if notes.len() == before {
+                break;
+            }
+        }
+        doc.annotations = notes;
+        doc.attachments = self
+            .kept
+            .attachments
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, a)| (i as u32 + 1, a))
+            .collect();
     }
 
     /// Makes an image available as `![alt](name)`. `width` is a preferred
@@ -597,21 +814,7 @@ impl Typesetter {
         title: &str,
         author: &str,
     ) -> Result<Vec<u8>, Error> {
-        use tmo_core::model::Direction;
-        let opts = tmo_convert::DocOptions {
-            dir: match dir {
-                "rtl" => Some(Direction::Rtl),
-                "ltr" => Some(Direction::Ltr),
-                _ => None,
-            },
-            lang: None,
-            title: Some(title.to_owned()),
-            authors: if author.trim().is_empty() {
-                Vec::new()
-            } else {
-                vec![author.trim().to_owned()]
-            },
-        };
+        let opts = self.doc_options(dir, title, author);
         let doc = tmo_convert::markdown::to_document_with_images(markdown, &opts, |src| {
             self.images.get(src).cloned()
         });
@@ -665,6 +868,128 @@ impl TmoBuilder {
             .build(markdown, paper, dir, title, author)
             .map_err(js)
     }
+
+    /// Builds a `.tmo` file from a content tree; see
+    /// [`Typesetter::build_tree`].
+    #[wasm_bindgen(js_name = buildTree)]
+    pub fn build_tree(
+        &self,
+        tree: &str,
+        sources: &str,
+        paper: &str,
+        dir: &str,
+        title: &str,
+        author: &str,
+    ) -> Result<Vec<u8>, JsError> {
+        self.0
+            .build_tree(tree, sources, paper, dir, title, author)
+            .map_err(js)
+    }
+
+    /// Adds a font text can be set in by name; returns its family name.
+    #[wasm_bindgen(js_name = addFont)]
+    pub fn add_font(&mut self, data: Vec<u8>) -> Result<String, JsError> {
+        self.0.add_font(data).map_err(js)
+    }
+
+    /// Family names of the fonts text can be set in.
+    #[wasm_bindgen(js_name = fontFamilies)]
+    pub fn font_families(&self) -> Vec<String> {
+        self.0.font_families()
+    }
+
+    /// Carries the answers and notes of a document opened for editing into
+    /// every build from a tree; see [`Typesetter::keep`].
+    pub fn keep(&mut self, kept: &str) -> Result<(), JsError> {
+        self.0.keep(kept).map_err(js)
+    }
+
+    /// Carries an attached file into every build from a tree.
+    #[wasm_bindgen(js_name = keepAttachment)]
+    pub fn keep_attachment(&mut self, name: &str, mime: &str, description: &str, data: Vec<u8>) {
+        self.0.keep_attachment(name, mime, description, data)
+    }
+}
+
+/// The editor's Markdown as a content tree: JSON `{ tree, sources }`, where
+/// image block `n` shows the picture called `sources[n - 1]`.
+#[cfg(feature = "create")]
+#[wasm_bindgen(js_name = markdownToTree)]
+pub fn markdown_to_tree(markdown: &str) -> Result<String, JsError> {
+    let (content, sources) = tmo_convert::markdown::to_tree(markdown);
+    serde_json::to_string(&serde_json::json!({ "tree": content, "sources": sources }))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// A content tree as the editor's Markdown, the inverse of
+/// `markdownToTree`.
+#[cfg(feature = "create")]
+#[wasm_bindgen(js_name = treeToMarkdown)]
+pub fn tree_to_markdown(tree: &str, sources: &str) -> Result<String, JsError> {
+    let content: tmo_core::model::Content =
+        serde_json::from_str(tree).map_err(|e| JsError::new(&e.to_string()))?;
+    let sources: Vec<String> =
+        serde_json::from_str(sources).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(tmo_convert::markdown::from_tree(&content, &sources))
+}
+
+/// Whether Markdown holds all of a content tree: written as Markdown and
+/// read back, it is the same apart from block ids.
+#[cfg(feature = "create")]
+#[wasm_bindgen(js_name = markdownKeepsTree)]
+pub fn markdown_keeps_tree(tree: &str, sources: &str) -> Result<bool, JsError> {
+    fn strip(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o) => {
+                o.remove("id");
+                o.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let content: tmo_core::model::Content =
+        serde_json::from_str(tree).map_err(|e| JsError::new(&e.to_string()))?;
+    let sources: Vec<String> =
+        serde_json::from_str(sources).map_err(|e| JsError::new(&e.to_string()))?;
+    let md = tmo_convert::markdown::from_tree(&content, &sources);
+    let (back, back_sources) = tmo_convert::markdown::to_tree(&md);
+    let used = |c: &tmo_core::model::Content, s: &[String]| {
+        let mut v = serde_json::to_value(c).unwrap_or_default();
+        strip(&mut v);
+        // Pictures by name, not number.
+        let mut names = Vec::new();
+        c.for_each_block(|b| {
+            if let tmo_core::model::Block::Image { image, .. } = b {
+                names.push(
+                    image
+                        .checked_sub(1)
+                        .and_then(|i| s.get(i as usize))
+                        .cloned(),
+                );
+            }
+        });
+        (v, names)
+    };
+    let (a, na) = used(&content, &sources);
+    let (mut b, nb) = used(&back, &back_sources);
+    // Picture numbers may differ; compare with them taken out.
+    fn unnumber(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o) => {
+                if o.get("type").and_then(|t| t.as_str()) == Some("image") {
+                    o.remove("image");
+                }
+                o.values_mut().for_each(unnumber);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(unnumber),
+            _ => {}
+        }
+    }
+    let mut a = a;
+    unnumber(&mut a);
+    unnumber(&mut b);
+    Ok(a == b && na == nb)
 }
 
 /// What the create page's editor needs from an imported document.
@@ -700,6 +1025,26 @@ pub struct EditorImport {
     /// `attachments`, `notes`, `drawings`, `breaks`, `merged`, `spacing`,
     /// `pagesetup`, `papers`.
     pub lost: Vec<&'static str>,
+    /// The content tree (the `CONT` chunk as JSON) for the editor, with
+    /// image block `n` showing the picture called `sources[n - 1]`.
+    pub tree: String,
+    pub sources: Vec<String>,
+    /// For a `.tmo` file: its answers and notes, as the builder's `keep`
+    /// takes them (JSON).
+    pub kept: String,
+    /// For a `.tmo` file: its attached files.
+    pub attachments: Vec<EditorAttachment>,
+}
+
+/// An attached file of a document opened for editing.
+#[cfg(feature = "import")]
+#[derive(Serialize)]
+pub struct EditorAttachment {
+    pub name: String,
+    pub mime: String,
+    pub description: String,
+    /// The file, in base64.
+    pub data: String,
 }
 
 /// What [`EditorImport::lost`] lists for a document.
@@ -806,7 +1151,63 @@ fn editor_import(
         .as_ref()
         .and_then(|l| l.pages.first())
         .map_or([0, 0], |p| [p.width, p.height]);
+    // The tree, with pictures numbered in the order of their names.
+    let mut content = doc.content.clone();
+    let mut ids: Vec<u32> = Vec::new();
+    each_image(&mut content, &mut |image, _| {
+        if doc.images.contains_key(image) && !ids.contains(image) {
+            ids.push(*image);
+        }
+    });
+    ids.sort_unstable();
+    let sources: Vec<String> = ids
+        .iter()
+        .map(|n| {
+            let ext = doc
+                .images
+                .get(n)
+                .and_then(|d| tmo_core::image::image_info(d))
+                .map_or("bin", |i| i.format.extension());
+            format!("image-{n}.{ext}")
+        })
+        .collect();
+    each_image(&mut content, &mut |image, _| {
+        *image = ids
+            .iter()
+            .position(|n| n == image)
+            .map_or(0, |i| i as u32 + 1);
+    });
+    let mut anchors = std::collections::BTreeMap::new();
+    let on: std::collections::HashSet<&str> =
+        doc.annotations.iter().map(|a| a.block.as_str()).collect();
+    doc.content.for_each_block(|b| {
+        if on.contains(b.id()) {
+            if let Some(t) = b.own_text() {
+                anchors.insert(b.id().to_owned(), t);
+            }
+        }
+    });
+    let kept = serde_json::json!({
+        "form": doc.form,
+        "annotations": doc.annotations,
+        "anchors": anchors,
+    })
+    .to_string();
+    let attachments = doc
+        .attachments
+        .values()
+        .map(|a| EditorAttachment {
+            name: a.name.clone(),
+            mime: a.mime.clone(),
+            description: a.description.clone().unwrap_or_default(),
+            data: base64::engine::general_purpose::STANDARD.encode(&a.data),
+        })
+        .collect();
     EditorImport {
+        tree: serde_json::to_string(&content).unwrap_or_default(),
+        sources,
+        kept,
+        attachments,
         markdown,
         title: meta.title.unwrap_or_default(),
         author: meta.authors.join("، "),

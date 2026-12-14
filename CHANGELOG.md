@@ -7,6 +7,34 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.6.0
+
+<div dir="rtl">
+
+- **المحرر بقى بيعدّل المستند نفسه:** صفحة الإنشاء مبقتش بتحوّل النص لـ Markdown وترجعه، فأي ملف ‎.tmo‎ تفتحه وتعدّله بيفضل فيه كل حاجة: إجابات الاستمارة، والملفات المرفقة، وتعليقات القرّاء وتظليلهم (إلا اللي على فقرة غيّرت كلامها)، والرسومات والمعادلات والحواشي وحقول الاستمارة (بتظهر كأجزاء ثابتة تقدر تمسحها أو تكتب قبلها وبعدها)، والخانات المدموجة والملوّنة، والمسافات، وإعداد الصفحة. ورسالة "الحاجات دي هتضيع" اختفت لأنها مبقتش بتضيع.
+- **اختيار الخط:** نسخ، أو أميري، أو كوفي، أو سانس، للكلام المحدّد أو للفقرة كلها. الخط بيتحمّل أول مرة تستخدمه، والحروف اللي في المستند بس هي اللي بتتدمج في الملف.
+- **المسافات زي Word:** زيادة وتقليل المسافة البادئة، والمسافة قبل الفقرة وبعدها، وبداية السطر الأول.
+- **فاصل صفحة** من الشريط: اللي بعده يبدأ في صفحة جديدة. والخط الفاصل بقى بيتحفظ كخط مرسوم.
+- **إعداد الصفحة:** الهوامش، والنص في عمود أو اتنين أو تلاتة، ورأس الصفحة وتذييلها، وأرقام الصفحات ("رقم الصفحة" أو "صفحة ٣ من ١٠" أو من غير أرقام)، ورقم أول صفحة.
+- المسودة بتتحفظ بشكل المستند الجديد، والمسودات القديمة بتتنقل له لوحدها. والكتابة بـ Markdown لسه موجودة للمتقدمين، والمحرر بيقولك قبل ما تكتب بيها لو المستند فيه حاجات مبتتكتبش بـ Markdown.
+
+</div>
+
+**The create page edits the content tree.** The visual editor shows the
+`CONT` tree as a page and reads the page back into it (`viewer/tree.js`):
+every block keeps its id, paragraph settings are the element's style, and
+blocks the page does not edit (equations, drawings, form fields, footnotes,
+the table of contents, page breaks) are locked boxes that keep their JSON.
+The builder gained `buildTree`, `keep` and `keepAttachment`, which carry a
+document's form answers, notes (those on unchanged text) and attached files
+into every save, and `addFont`/`fontFamilies` for the font list (Amiri,
+Noto Kufi Arabic and Noto Sans Arabic, all OFL, fetched on first use).
+Importing for the editor now also returns the tree, its picture names, the
+kept answers and notes, and the attachments. `markdownToTree`,
+`treeToMarkdown` and `markdownKeepsTree` serve the Markdown view, and
+`tmo_convert::markdown::to_tree`/`from_tree` and
+`tmo_convert::content_document` are new.
+
 ## v0.5.1
 
 <div dir="rtl">

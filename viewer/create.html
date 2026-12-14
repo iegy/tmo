@@ -56,7 +56,7 @@
       </select>
     </label>
     <span class="field font-field">
-      <button class="text" id="fontBtn" title="اختر ملف خط ‎.ttf‎ أو ‎.otf‎ من جهازك">الخط: <span id="fontName">Noto Naskh</span></button>
+      <button class="text" id="fontBtn" title="خط المستند كله: اختر ملف خط ‎.ttf‎ أو ‎.otf‎ من جهازك">الخط الأساسي: <span id="fontName">Noto Naskh</span></button>
       <button class="icon small" id="fontReset" aria-label="رجوع للخط الافتراضي" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
     </span>
 
@@ -90,6 +90,12 @@
           <option value="blockquote">اقتباس</option>
           <option value="pre">كود</option>
         </select>
+        <select id="fontFamily" data-cmd-select="font" aria-label="نوع الخط" title="نوع الخط">
+          <option value="Noto Naskh Arabic" style="font-family:'Noto Naskh Arabic'">نسخ</option>
+          <option value="Amiri" style="font-family:Amiri">أميري</option>
+          <option value="Noto Kufi Arabic" style="font-family:'Noto Kufi Arabic'">كوفي</option>
+          <option value="Noto Sans Arabic" style="font-family:'Noto Sans Arabic'">سانس</option>
+        </select>
         <select id="fontSize" data-cmd-select="size" aria-label="حجم الخط" title="حجم الخط (نقطة)">
           <option value="">الحجم</option>
           <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>36</option><option>48</option><option>72</option>
@@ -118,6 +124,11 @@
         </select>
       </div>
       <div class="grp">
+        <button data-fmt="indentLess" title="تقليل المسافة البادئة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M7 9l-3 3 3 3"/></svg></button>
+        <button data-fmt="indentMore" title="زيادة المسافة البادئة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M4 9l3 3-3 3"/></svg></button>
+        <button data-fmt="spacing" title="المسافات: قبل الفقرة وبعدها، وبداية السطر الأول" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/></svg></button>
+      </div>
+      <div class="grp">
         <button data-fmt="ul" title="قائمة نقطية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
         <button data-fmt="ol" title="قائمة مرقمة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 14.5c0-1 2-1 2 0s-2 2-2 3h2"/></svg></button>
         <button data-fmt="quote" title="اقتباس"><span class="glyph">❝</span></button>
@@ -127,12 +138,16 @@
         <button data-fmt="image" title="إدراج صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01"/></svg></button>
         <button data-fmt="link" title="رابط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
         <button data-fmt="hr" title="خط فاصل"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg></button>
+        <button data-fmt="pageBreak" title="فاصل صفحة: اللي بعده يبدأ في صفحة جديدة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v5h12V3M6 21v-5h12v5M3 12h3M9 12h2M13 12h2M18 12h3"/></svg></button>
         <button data-fmt="code" title="كتلة كود"><span class="glyph mono">&lt;/&gt;</span></button>
       </div>
       <div class="grp">
         <button data-fmt="undo" title="تراجع (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
         <button data-fmt="redo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
         <button data-fmt="clear" title="مسح التنسيق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M8 15l-3-3 8-8 6 6-6 6H9z"/></svg></button>
+      </div>
+      <div class="grp">
+        <button class="text" data-fmt="pageSetup" title="الهوامش ورأس الصفحة وتذييلها وأرقام الصفحات والأعمدة">إعداد الصفحة</button>
       </div>
       <div class="seg" role="group" aria-label="طريقة الكتابة">
         <button type="button" id="editVisual" aria-pressed="true" title="اكتب وأنت شايف الشكل">مرئي</button>
@@ -181,6 +196,38 @@
     <div class="dlg-actions">
       <button class="primary small" type="submit">افتح</button>
       <button class="text" type="button" id="openCancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="lock setup" id="setupDlg" aria-labelledby="setupTitle">
+  <form id="setupForm" method="dialog">
+    <h2 id="setupTitle">إعداد الصفحة</h2>
+    <fieldset>
+      <legend>الهوامش (سم)</legend>
+      <div class="cols4">
+        <label>فوق <input type="number" id="mTop" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label>تحت <input type="number" id="mBottom" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label>يمين <input type="number" id="mRight" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label>شمال <input type="number" id="mLeft" min="0" max="10" step="0.1" inputmode="decimal"></label>
+      </div>
+    </fieldset>
+    <label class="row">أعمدة النص
+      <select id="sColumns"><option value="1">عمود واحد</option><option value="2">عمودين</option><option value="3">٣ أعمدة</option></select>
+    </label>
+    <label class="row">رأس الصفحة <input type="text" id="sHeader" placeholder="كلام يظهر فوق كل صفحة" dir="auto"></label>
+    <label class="row">تذييل الصفحة <input type="text" id="sFooter" placeholder="كلام يظهر تحت كل صفحة" dir="auto"></label>
+    <label class="row">أرقام الصفحات
+      <select id="sNumbers">
+        <option value="plain">رقم الصفحة تحت</option>
+        <option value="of">صفحة ٣ من ١٠</option>
+        <option value="none">من غير أرقام</option>
+      </select>
+    </label>
+    <label class="row">الترقيم يبدأ من <input type="number" id="sFirst" min="0" max="99999" step="1" value="1" inputmode="numeric"></label>
+    <div class="dlg-actions">
+      <button class="primary small" type="submit" id="setupGo">تطبيق</button>
+      <button class="text" type="button" id="setupCancel">إلغاء</button>
     </div>
   </form>
 </dialog>

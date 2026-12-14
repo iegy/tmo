@@ -542,6 +542,32 @@ pub mod markdown {
         doc.images = images;
         doc
     }
+
+    /// Reads Markdown into a content tree for an editor that keeps its
+    /// pictures itself: image blocks are numbered from 1, one number per
+    /// distinct source, and the sources come back in that order (number
+    /// `n` is `sources[n - 1]`). [`from_tree`] is the inverse.
+    pub fn to_tree(markdown: &str) -> (Content, Vec<String>) {
+        let (mut content, srcs) = parse(markdown);
+        let mut sources = Vec::new();
+        crate::attach_images(&mut content, srcs, |src| {
+            sources.push(src.to_owned());
+            Some(Image {
+                data: Vec::new(),
+                width: None,
+            })
+        });
+        (content, sources)
+    }
+
+    pub use crate::markdown_out::from_tree;
+}
+
+/// A reflow document from a content tree, with a manifest and metadata
+/// from `opts` (direction and language guessed from the text when not
+/// given), the way the `to_document` functions make them.
+pub fn content_document(content: Content, opts: &DocOptions) -> tmo_core::Document {
+    document(content, opts, Defaults::default())
 }
 
 #[cfg(feature = "docx")]

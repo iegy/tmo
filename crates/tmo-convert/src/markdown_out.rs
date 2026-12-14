@@ -26,6 +26,18 @@ pub fn from_content(content: &Content) -> String {
     write(content, &|n| format!("image-{n}"))
 }
 
+/// Writes a content tree as Markdown, the inverse of
+/// [`crate::markdown::to_tree`]: image `n` is written as `sources[n - 1]`
+/// (`image-n` when there is no such source).
+pub fn from_tree(content: &Content, sources: &[String]) -> String {
+    write(content, &|n| {
+        n.checked_sub(1)
+            .and_then(|i| sources.get(i as usize))
+            .cloned()
+            .unwrap_or_else(|| format!("image-{n}"))
+    })
+}
+
 /// Writes a document's content as Markdown, and its images as files named
 /// the way the Markdown refers to them (`image-1.png`, ...). Each image
 /// comes with the width of the first block showing it, if it has one.

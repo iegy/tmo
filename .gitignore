@@ -12,6 +12,9 @@
 /viewer/pkg-create/
 /viewer/pkg-import/
 /viewer/NotoNaskhArabic-Regular.ttf
+/viewer/Amiri-Regular.ttf
+/viewer/NotoKufiArabic-Regular.ttf
+/viewer/NotoSansArabic-Regular.ttf
 /viewer/report-ar.tmo
 
 # JavaScript package build output
