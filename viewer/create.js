@@ -12,7 +12,9 @@ import "./app.js";
 import init, { TmoBuilder, TmoDocument, encryptTmo, markdownToTree, treeToMarkdown, markdownKeepsTree } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
-import { treeToDom, domToTree, lockedNode, showPicture } from "./tree.js";
+import { treeToDom, domToTree, lockedNode, showPicture, cssColor } from "./tree.js";
+import { makeHistory } from "./history.js";
+import * as grid from "./tables.js";
 import { isDesktop, saveFile } from "./desktop.js";
 
 const $ = (id) => document.getElementById(id);
@@ -987,6 +989,8 @@ const FORMATS = {
 
 const EDITOR_KEY = "tmo-studio-editor";
 const wys = $("wys");
+// Undo and redo of everything done on the page (history.js).
+const undoLog = makeHistory(wys, afterRestore);
 let caret = null; // the last place the caret was in the visual editor
 
 document.addEventListener("selectionchange", () => {
@@ -1020,6 +1024,7 @@ function renderVisual() {
   treeToDom(state.tree, wys, picture, state.store);
   wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
   caret = null;
+  undoLog.reset();
 }
 
 // Shows the document as Markdown.
@@ -1100,6 +1105,7 @@ function refocus() {
 
 function insertPictures(names) {
   refocus();
+  undoLog.record();
   for (const name of names) {
     const url = pictureUrl(name);
     const img = document.createElement("img");
@@ -1127,6 +1133,7 @@ function setBlock(tag) {
 
 function command(name, value) {
   refocus();
+  undoLog.record();
   document.execCommand(name, false, value);
   wys.dispatchEvent(new Event("input"));
 }
@@ -1247,6 +1254,7 @@ function selectedBlocks() {
 }
 
 function styleBlocks(prop, value) {
+  undoLog.record();
   const list = selectedBlocks();
   for (const b of list) {
     b.style[prop] = value;
@@ -1348,6 +1356,7 @@ function applyFont(family) {
 
 // The paragraph's indent, in steps of half an inch.
 function indent(step) {
+  undoLog.record();
   for (const b of selectedBlocks()) {
     const now = parseFloat(b.style.marginInlineStart) || 0;
     const next = Math.max(0, Math.min(360, Math.round((now + step) / 36) * 36));
@@ -1360,6 +1369,7 @@ function indent(step) {
 // A page break after the paragraph the caret is in.
 function insertPageBreak() {
   refocus();
+  undoLog.record();
   const box = lockedNode({ type: "page_break", id: `pb${Date.now().toString(36)}` }, state.store);
   let at = getSelection().rangeCount ? getSelection().getRangeAt(0).startContainer : null;
   while (at && at.parentNode !== wys) at = at.parentNode;
@@ -1400,8 +1410,8 @@ Object.assign(VISUAL_FORMATS, {
   sup: () => command("superscript"),
   sub: () => command("subscript"),
   hr: () => command("insertHorizontalRule"),
-  undo: () => command("undo"),
-  redo: () => command("redo"),
+  undo: () => undoLog.undo(),
+  redo: () => undoLog.redo(),
   clear: () => {
     command("removeFormat");
     for (const b of selectedBlocks()) b.removeAttribute("style");
@@ -1673,6 +1683,12 @@ document.addEventListener("selectionchange", updateRibbon);
 wys.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (k === "z" || k === "y") {
+    e.preventDefault();
+    if (k === "y" || e.shiftKey) undoLog.redo();
+    else undoLog.undo();
+    return;
+  }
   const map = { e: "alignCenter", j: "alignJustify" };
   if (map[k]) {
     e.preventDefault();
@@ -1683,6 +1699,15 @@ wys.addEventListener("input", () => {
   if (wys.querySelector("font[size]")) fixSizes(pendingSize);
   fixNesting();
   keepOneParagraph();
+  undoLog.soon();
+});
+// Undo from the browser's own menu goes through the same history.
+wys.addEventListener("beforeinput", (e) => {
+  if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+    e.preventDefault();
+    if (e.inputType === "historyUndo") undoLog.undo();
+    else undoLog.redo();
+  }
 });
 
 // ---------------------------------------------------------------- input
@@ -1777,11 +1802,13 @@ function pick(img) {
   picked = img;
   if (!img) {
     frame.hidden = true;
+    showBar();
     return;
   }
   img.classList.add("picked");
   placeFrame();
   frame.hidden = false;
+  showBar();
 }
 
 function placeFrame() {
@@ -1797,6 +1824,7 @@ window.addEventListener("resize", placeFrame);
 
 /** Changes a picture's settings and shows them. */
 function setPicture(img, change) {
+  undoLog.record();
   Object.entries(change).forEach(([k, v]) => {
     if (v === null || v === undefined || v === "") delete img.dataset[k];
     else img.dataset[k] = typeof v === "string" ? v : JSON.stringify(v);
@@ -1830,6 +1858,7 @@ frame.addEventListener("pointerdown", (e) => {
   const startX = e.clientX;
   const startRot = parseInt(img.dataset.rotate, 10) || 0;
   const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+  undoLog.record();
   frame.setPointerCapture(e.pointerId);
   const move = (ev) => {
     if (h === "turn") {
@@ -2013,6 +2042,540 @@ $("sheets").addEventListener("pointerdown", (e) => {
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
 });
+
+// ------------------------------------------------------------ tables
+//
+// With the caret in a table, a bar over it adds and removes rows and
+// columns, merges and splits cells, shades them, sets their vertical
+// alignment, the header row, the borders and even column widths. Dragging
+// across cells selects them; dragging a column's edge sizes it; Tab goes to
+// the next cell, and adds a row at the end.
+
+const tbar = document.createElement("div");
+tbar.className = "tbl-bar";
+tbar.hidden = true;
+tbar.setAttribute("role", "toolbar");
+tbar.setAttribute("aria-label", "أدوات الجدول");
+document.body.append(tbar);
+const tmenu = document.createElement("div");
+tmenu.className = "tbl-menu";
+tmenu.hidden = true;
+document.body.append(tmenu);
+
+let cellSel = null; // { table, a, b }: cells selected by dragging, a to b
+let lastCell = null; // the cell the caret was last in
+let dragFrom = null;
+let sizing = null;
+
+// Firefox has its own table handles; the bar does their work.
+try {
+  document.execCommand("enableObjectResizing", false, "false");
+  document.execCommand("enableInlineTableEditing", false, "false");
+} catch {
+  // Other browsers have none.
+}
+
+function cellAtCaret() {
+  const sel = getSelection();
+  if (!sel.rangeCount || !wys.contains(sel.anchorNode)) return null;
+  const n = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  const td = n && n.closest("td, th");
+  return td && wys.contains(td) ? td : null;
+}
+
+/** The table and cells the bar works on: the selected cells, or the cell
+ *  with the caret. */
+function current() {
+  if (cellSel && wys.contains(cellSel.a) && wys.contains(cellSel.b)) {
+    const g = grid.gridOf(cellSel.table);
+    const a = grid.cellOf(g, cellSel.a);
+    const b = grid.cellOf(g, cellSel.b);
+    if (a && b) {
+      const box = grid.expand(g, a.r, a.c, b.r + b.rs - 1, b.c + b.cs - 1);
+      return { table: cellSel.table, g, box, cell: a, many: grid.cellsIn(g, box).length > 1 };
+    }
+  }
+  const td = cellAtCaret() || (lastCell && wys.contains(lastCell) ? lastCell : null);
+  if (!td) return null;
+  const table = td.closest("table");
+  const g = grid.gridOf(table);
+  const cell = grid.cellOf(g, td);
+  if (!cell) return null;
+  return { table, g, cell, box: { r0: cell.r, r1: cell.r + cell.rs - 1, c0: cell.c, c1: cell.c + cell.cs - 1 }, many: false };
+}
+
+function markSel() {
+  wys.querySelectorAll(".cell-sel").forEach((n) => n.classList.remove("cell-sel"));
+  const t = cellSel && current();
+  if (t) for (const x of grid.cellsIn(t.g, t.box)) x.el.classList.add("cell-sel");
+}
+
+function dropSel() {
+  if (!cellSel) return;
+  cellSel = null;
+  markSel();
+}
+
+/** Puts the caret at the end of a cell's text. */
+function caretInto(el) {
+  if (!el) return;
+  wys.focus({ preventScroll: true });
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+  lastCell = el;
+}
+
+/** Runs a change to the current table, as one step to undo. */
+function tableDo(fn) {
+  const t = current();
+  if (!t) return;
+  undoLog.record();
+  const focus = fn(t);
+  if (wys.contains(t.table)) grid.render(t.g);
+  if (focus !== false) caretInto(focus && focus.nodeType === 1 ? focus : grid.at(t.g, Math.min(t.box.r0, t.g.rows - 1), Math.min(t.box.c0, t.g.cols - 1))?.el);
+  markSel();
+  wys.dispatchEvent(new Event("input"));
+  showBar();
+}
+
+function removeTable(table) {
+  const p = document.createElement("p");
+  p.append(document.createElement("br"));
+  table.replaceWith(p);
+  dropSel();
+  lastCell = null;
+  const r = document.createRange();
+  r.setStart(p, 0);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+  return false;
+}
+
+const TABLE_ACTIONS = {
+  rowAbove: (t) => {
+    grid.insertRow(t.g, t.box.r0);
+    dropSel();
+    return grid.at(t.g, t.box.r0, t.box.c0)?.el;
+  },
+  rowBelow: (t) => {
+    grid.insertRow(t.g, t.box.r1 + 1);
+    dropSel();
+    return grid.at(t.g, t.box.r1 + 1, t.box.c0)?.el;
+  },
+  colStart: (t) => {
+    grid.insertCol(t.g, t.box.c0);
+    dropSel();
+    return grid.at(t.g, t.box.r0, t.box.c0)?.el;
+  },
+  colEnd: (t) => {
+    grid.insertCol(t.g, t.box.c1 + 1);
+    dropSel();
+    return grid.at(t.g, t.box.r0, t.box.c1 + 1)?.el;
+  },
+  delRows: (t) => {
+    grid.deleteRows(t.g, t.box.r0, t.box.r1);
+    dropSel();
+    if (!t.g.rows || !t.g.cols) return removeTable(t.table);
+    return grid.at(t.g, Math.min(t.box.r0, t.g.rows - 1), Math.min(t.box.c0, t.g.cols - 1))?.el;
+  },
+  delCols: (t) => {
+    grid.deleteCols(t.g, t.box.c0, t.box.c1);
+    dropSel();
+    if (!t.g.rows || !t.g.cols) return removeTable(t.table);
+    return grid.at(t.g, Math.min(t.box.r0, t.g.rows - 1), Math.min(t.box.c0, t.g.cols - 1))?.el;
+  },
+  delTable: (t) => removeTable(t.table),
+  clearCells: (t) => {
+    for (const x of grid.cellsIn(t.g, t.box)) x.el.innerHTML = "<br>";
+  },
+  merge: (t) => {
+    const m = grid.merge(t.g, t.box);
+    dropSel();
+    return m ? m.el : undefined;
+  },
+  split: (t) => {
+    grid.split(t.g, t.cell);
+    dropSel();
+    return t.cell.el;
+  },
+  header: (t) => {
+    t.g.header = t.g.header ? 0 : t.g.rows > 1 ? 1 : 0;
+  },
+  even: (t) => grid.setMeta(t.table, { widths: null }),
+};
+
+const shadeOf = (t) => {
+  const xs = grid.cellsIn(t.g, t.box);
+  const c = cssColor(xs[0].el.style.backgroundColor);
+  return xs.every((x) => cssColor(x.el.style.backgroundColor) === c) ? c : null;
+};
+
+function shade(color) {
+  tableDo((t) => {
+    for (const x of grid.cellsIn(t.g, t.box)) x.el.style.backgroundColor = color || "";
+    for (const x of grid.cellsIn(t.g, t.box)) if (!x.el.getAttribute("style")) x.el.removeAttribute("style");
+    return false;
+  });
+}
+
+function valign(v) {
+  tableDo((t) => {
+    for (const x of grid.cellsIn(t.g, t.box)) x.el.style.verticalAlign = v === "top" ? "" : v;
+    for (const x of grid.cellsIn(t.g, t.box)) if (!x.el.getAttribute("style")) x.el.removeAttribute("style");
+    return false;
+  });
+}
+
+const BORDERS = {
+  normal: null,
+  thick: { width: 150, color: "#57606A" },
+  none: { width: 0, color: "#D0D7DE" },
+};
+const borderName = (b) => (!b ? "normal" : b.width === 0 ? "none" : "thick");
+
+const ICON = {
+  rowAbove: "M4 14h16v6H4zM12 3v8M8 7h8",
+  rowBelow: "M4 4h16v6H4zM12 13v8M8 17h8",
+  colRight: "M4 4h6v16H4zM14 12h7M17.5 8.5v7",
+  colLeft: "M14 4h6v16h-6zM3 12h7M6.5 8.5v7",
+  merge: "M3 5h18v14H3zM12 5v4M12 15v4M8 12h8M14 10l2 2-2 2M10 10l-2 2 2 2",
+  split: "M3 5h18v14H3zM12 5v14M6 12h3M15 12h3",
+  shade: "M5 19h14M7 15l5-11 5 11M9 11h6",
+  del: "M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3",
+  header: "M3 5h18v14H3zM3 10h18",
+  even: "M3 5h18v14H3zM9 5v14M15 5v14",
+  border: "M3 5h18v14H3z",
+};
+const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+
+function barButton(label, title, icon, on, opts = {}) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.title = title;
+  b.innerHTML = `${svg(icon)}<span>${label}</span>`;
+  if (opts.pressed !== undefined) b.setAttribute("aria-pressed", String(opts.pressed));
+  if (opts.disabled) b.disabled = true;
+  if (opts.menu) b.setAttribute("aria-haspopup", "true");
+  b.addEventListener("click", (e) => on(e, b));
+  return b;
+}
+
+function openMenu(button, fill) {
+  if (!tmenu.hidden && tmenu.dataset.for === button.dataset.key) return closeMenu();
+  tmenu.textContent = "";
+  tmenu.dataset.for = button.dataset.key;
+  fill(tmenu);
+  tmenu.hidden = false;
+  const r = button.getBoundingClientRect();
+  const w = tmenu.offsetWidth;
+  tmenu.style.top = `${r.bottom + 4}px`;
+  tmenu.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w))}px`;
+}
+const closeMenu = () => {
+  tmenu.hidden = true;
+  delete tmenu.dataset.for;
+};
+
+function showBar() {
+  if (!state.visual || picked) {
+    tbar.hidden = true;
+    closeMenu();
+    return;
+  }
+  const t = current();
+  if (!t) {
+    tbar.hidden = true;
+    closeMenu();
+    return;
+  }
+  const rtl = getComputedStyle(t.table).direction === "rtl";
+  const rows = t.box.r1 - t.box.r0 + 1;
+  const cols = t.box.c1 - t.box.c0 + 1;
+  const sig = JSON.stringify([t.box, t.many, t.g.header, t.g.rows, t.g.cols, rtl, t.cell.rs, t.cell.cs, borderName(grid.borderOf(t.table))]);
+  if (tbar.dataset.sig !== sig || tbar.hidden) {
+    tbar.dataset.sig = sig;
+    tbar.textContent = "";
+    const group = (...kids) => {
+      const g = document.createElement("div");
+      g.className = "tgrp";
+      g.append(...kids);
+      tbar.append(g);
+    };
+    const act = (name) => () => tableDo(TABLE_ACTIONS[name]);
+    group(
+      barButton("صف فوق", "إضافة صف فوق الصف ده", ICON.rowAbove, act("rowAbove")),
+      barButton("صف تحت", "إضافة صف تحت الصف ده (أو Tab في آخر خانة)", ICON.rowBelow, act("rowBelow")),
+      barButton(rtl ? "عمود يمين" : "عمود شمال", `إضافة عمود على ${rtl ? "يمين" : "شمال"} العمود ده`, rtl ? ICON.colRight : ICON.colLeft, act("colStart")),
+      barButton(rtl ? "عمود شمال" : "عمود يمين", `إضافة عمود على ${rtl ? "شمال" : "يمين"} العمود ده`, rtl ? ICON.colLeft : ICON.colRight, act("colEnd")),
+    );
+    group(
+      barButton("دمج", t.many ? "دمج الخانات المحددة في خانة واحدة" : "حدّد كذا خانة بالسحب عليها علشان تدمجها", ICON.merge, act("merge"), { disabled: !t.many }),
+      barButton("فصل", "رجّع الخانة المدموجة خانات منفصلة", ICON.split, act("split"), { disabled: t.many || (t.cell.rs === 1 && t.cell.cs === 1) }),
+    );
+    const shadeBtn = barButton("تظليل", "لون خلفية الخانات", ICON.shade, (e, b) => openMenu(b, shadeMenu), { menu: true });
+    shadeBtn.dataset.key = "shade";
+    const alignBtn = barButton("المحاذاة", "مكان الكلام في الخانة: فوق، في النص، تحت", "M4 4h16M4 20h16M8 9h8M8 15h8", (e, b) => openMenu(b, alignMenu), { menu: true });
+    alignBtn.dataset.key = "align";
+    group(shadeBtn, alignBtn);
+    const borderBtn = barButton("الحدود", "شكل خطوط الجدول", ICON.border, (e, b) => openMenu(b, borderMenu), { menu: true });
+    borderBtn.dataset.key = "border";
+    group(
+      barButton("صف عناوين", "أول صف عناوين بخط عريض، ويتكرر فوق الجدول في كل صفحة", ICON.header, act("header"), { pressed: t.g.header > 0 }),
+      barButton("أعمدة متساوية", "كل الأعمدة بنفس العرض (وتقدر تسحب حافة أي عمود)", ICON.even, act("even")),
+      borderBtn,
+    );
+    const delBtn = barButton("مسح", "مسح صفوف أو أعمدة أو الجدول", ICON.del, (e, b) => openMenu(b, (m) => {
+      const item = (text, name) => {
+        const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+        i.addEventListener("click", () => {
+          closeMenu();
+          tableDo(TABLE_ACTIONS[name]);
+        });
+        m.append(i);
+      };
+      item(rows > 1 ? `مسح الصفوف (${rows})` : "مسح الصف", "delRows");
+      item(cols > 1 ? `مسح الأعمدة (${cols})` : "مسح العمود", "delCols");
+      item(t.many ? "تفريغ الخانات المحددة" : "تفريغ الخانة", "clearCells");
+      item("مسح الجدول كله", "delTable");
+    }), { menu: true });
+    delBtn.dataset.key = "delete";
+    delBtn.classList.add("danger");
+    group(delBtn);
+  }
+  tbar.hidden = false;
+  placeBar(t.table);
+}
+
+function shadeMenu(m) {
+  const t = current();
+  const now = t ? shadeOf(t) : null;
+  const row = document.createElement("div");
+  row.className = "swatches";
+  const colors = ["", "#F2F4F7", "#E3F2FD", "#E8F5E9", "#FFF8E1", "#FCE4EC", "#EDE7F6", "#FFE0B2", "#D0D7DE", "#0E3B43"];
+  for (const c of colors) {
+    const b = Object.assign(document.createElement("button"), { type: "button", title: c ? c : "من غير تظليل" });
+    b.className = c ? "sw" : "sw none";
+    if (c) b.style.background = c;
+    b.setAttribute("aria-pressed", String((now || "") === c));
+    b.addEventListener("click", () => {
+      closeMenu();
+      shade(c);
+    });
+    row.append(b);
+  }
+  const pick = Object.assign(document.createElement("input"), { type: "color", value: now || "#E3F2FD", title: "لون تاني" });
+  pick.addEventListener("change", () => {
+    closeMenu();
+    shade(pick.value);
+  });
+  row.append(pick);
+  m.append(row);
+}
+
+function alignMenu(m) {
+  const t = current();
+  const now = t ? t.cell.el.style.verticalAlign || "top" : "top";
+  for (const [v, text] of [["top", "فوق"], ["middle", "في النص"], ["bottom", "تحت"]]) {
+    const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    i.setAttribute("aria-pressed", String(now === v));
+    i.addEventListener("click", () => {
+      closeMenu();
+      valign(v);
+    });
+    m.append(i);
+  }
+}
+
+function borderMenu(m) {
+  const t = current();
+  const now = t ? borderName(grid.borderOf(t.table)) : "normal";
+  for (const [v, text] of [["normal", "خطوط عادية"], ["thick", "خطوط سميكة"], ["none", "من غير خطوط"]]) {
+    const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    i.setAttribute("aria-pressed", String(now === v));
+    i.addEventListener("click", () => {
+      closeMenu();
+      tableDo((x) => {
+        grid.setMeta(x.table, { border: BORDERS[v] });
+        return false;
+      });
+    });
+    m.append(i);
+  }
+}
+
+function placeBar(table) {
+  const r = table.getBoundingClientRect();
+  const box = wys.getBoundingClientRect();
+  if (r.bottom < box.top + 20 || r.top > box.bottom - 20) {
+    tbar.style.visibility = "hidden";
+    return;
+  }
+  tbar.style.visibility = "";
+  const h = tbar.offsetHeight;
+  const w = tbar.offsetWidth;
+  const top = Math.max(box.top + 4, r.top - h - 6);
+  const rtl = getComputedStyle(table).direction === "rtl";
+  const left = rtl ? r.right - w : r.left;
+  tbar.style.top = `${Math.min(top, r.bottom - 10)}px`;
+  tbar.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, left))}px`;
+}
+
+// The bar never takes the caret from the page.
+for (const el of [tbar, tmenu]) el.addEventListener("mousedown", (e) => {
+  if (e.target.tagName !== "INPUT") e.preventDefault();
+});
+document.addEventListener("mousedown", (e) => {
+  if (!tmenu.hidden && !e.target.closest(".tbl-menu, .tbl-bar")) closeMenu();
+});
+document.addEventListener("selectionchange", () => {
+  const td = cellAtCaret();
+  if (td) lastCell = td;
+  else if (!cellSel && document.activeElement === wys) lastCell = null;
+  showBar();
+});
+wys.addEventListener("scroll", () => !tbar.hidden && current() && placeBar(current().table));
+wys.addEventListener("input", () => requestAnimationFrame(() => !tbar.hidden && showBar()));
+window.addEventListener("resize", () => !tbar.hidden && showBar());
+
+// -- selecting cells by dragging (or Shift+click), and sizing columns
+
+/** The column edge under the pointer: the index of the column before it. */
+function edgeAt(td, x) {
+  const table = td.closest("table");
+  const g = grid.gridOf(table);
+  const cell = grid.cellOf(g, td);
+  if (!cell) return null;
+  const r = td.getBoundingClientRect();
+  const rtl = getComputedStyle(table).direction === "rtl";
+  const end = rtl ? r.left : r.right;
+  const start = rtl ? r.right : r.left;
+  if (Math.abs(x - end) <= 4 && cell.c + cell.cs < g.cols) return { table, g, k: cell.c + cell.cs - 1, rtl };
+  if (Math.abs(x - start) <= 4 && cell.c > 0) return { table, g, k: cell.c - 1, rtl };
+  return null;
+}
+
+wys.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !state.visual) return;
+  const td = e.target.closest?.("td, th");
+  if (td && wys.contains(td)) {
+    const edge = edgeAt(td, e.clientX);
+    if (edge) {
+      e.preventDefault();
+      undoLog.record();
+      const cols = edge.g.cols;
+      const w = grid.widthsOf(edge.table, cols) || Array(cols).fill(100);
+      const sum = w.reduce((a, b) => a + b, 0);
+      const fr = w.map((x) => x / sum);
+      sizing = { ...edge, fr, x: e.clientX, width: edge.table.getBoundingClientRect().width, id: e.pointerId };
+      wys.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
+  if (cellSel && !e.shiftKey) dropSel();
+  if (!td || !wys.contains(td)) return;
+  if (e.shiftKey && lastCell && lastCell !== td && lastCell.closest("table") === td.closest("table")) {
+    e.preventDefault();
+    cellSel = { table: td.closest("table"), a: lastCell, b: td };
+    markSel();
+    showBar();
+    return;
+  }
+  dragFrom = td;
+});
+
+wys.addEventListener("pointermove", (e) => {
+  if (sizing) {
+    const d = ((sizing.rtl ? -1 : 1) * (e.clientX - sizing.x)) / sizing.width;
+    const { k, fr } = sizing;
+    const min = 0.04;
+    const shift = Math.max(min - fr[k], Math.min(fr[k + 1] - min, d));
+    const next = fr.slice();
+    next[k] += shift;
+    next[k + 1] -= shift;
+    sizing.next = next;
+    grid.putWidths(sizing.table, next.map((x) => Math.round(x * 1000)));
+    return;
+  }
+  if (dragFrom && e.buttons & 1) {
+    const td = document.elementFromPoint(e.clientX, e.clientY)?.closest("td, th");
+    if (td && td !== dragFrom && td.closest("table") === dragFrom.closest("table")) {
+      const same = cellSel && cellSel.a === dragFrom && cellSel.b === td;
+      if (!same) {
+        cellSel = { table: td.closest("table"), a: dragFrom, b: td };
+        wys.classList.add("cell-selecting");
+        markSel();
+        showBar();
+      }
+      getSelection().removeAllRanges();
+    } else if (td === dragFrom && cellSel) {
+      dropSel();
+      wys.classList.remove("cell-selecting");
+    }
+    return;
+  }
+  // Show the sizing pointer on column edges.
+  const td = e.target.closest?.("td, th");
+  wys.classList.toggle("col-edge", !!(td && wys.contains(td) && edgeAt(td, e.clientX)));
+});
+
+const endDrag = () => {
+  dragFrom = null;
+  wys.classList.remove("cell-selecting");
+  if (sizing) {
+    const s = sizing;
+    sizing = null;
+    if (s.next) {
+      grid.setMeta(s.table, { widths: s.next.map((x) => Math.max(1, Math.round(x * 1000))) });
+      wys.dispatchEvent(new Event("input"));
+    }
+  }
+};
+wys.addEventListener("pointerup", endDrag);
+wys.addEventListener("pointercancel", endDrag);
+
+// Keys in tables: Tab to the next cell (a new row after the last), and
+// Delete to empty the selected cells.
+wys.addEventListener("keydown", (e) => {
+  if (cellSel && (e.key === "Delete" || e.key === "Backspace")) {
+    e.preventDefault();
+    tableDo(TABLE_ACTIONS.clearCells);
+    return;
+  }
+  if (cellSel && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    const first = current();
+    dropSel();
+    if (first) caretInto(first.cell.el);
+    return;
+  }
+  if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+  const td = cellAtCaret();
+  if (!td) return;
+  e.preventDefault();
+  const g = grid.gridOf(td.closest("table"));
+  const order = g.cells.slice().sort((a, b) => a.r - b.r || a.c - b.c);
+  const i = order.findIndex((x) => x.el === td);
+  const next = order[i + (e.shiftKey ? -1 : 1)];
+  if (next) return caretInto(next.el);
+  if (!e.shiftKey) tableDo((t) => {
+    grid.insertRow(t.g, t.g.rows);
+    return grid.at(t.g, t.g.rows - 1, 0).el;
+  });
+});
+
+/** After undo or redo has put an older page back. */
+function afterRestore() {
+  wys.querySelectorAll(".cell-sel, img.picked").forEach((n) => n.classList.remove("cell-sel", "picked"));
+  cellSel = null;
+  lastCell = null;
+  pick(null);
+  closePop();
+  wys.dispatchEvent(new Event("input"));
+  updateRibbon();
+  showBar();
+}
 
 // ------------------------------------------------------------ page setup
 //

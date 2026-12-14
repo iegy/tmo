@@ -17,6 +17,8 @@
 //
 // Lengths in the tree are in tu (1/100 pt); the page uses pt.
 
+import { setMeta } from "./tables.js";
+
 const tuToPt = (tu) => Math.round(tu) / 100;
 const ptToTu = (pt) => Math.round(pt * 100);
 const num = (n) => String(Math.round(n * 100) / 100);
@@ -441,6 +443,7 @@ function tableNode(b, picture, store) {
     body.append(tr);
   });
   t.append(body);
+  setMeta(t, {});
   return t;
 }
 

@@ -13,6 +13,8 @@ Each version's section is also its release notes on GitHub.
 
 - **تحكم كامل في الصور:** اضغط على أي صورة في المحرر يظهر حواليها إطار: اسحب ركن علشان تكبّرها أو تصغّرها، واسحب الدايرة اللي فوقها علشان تلفّها. وفي لوحة الصورة: العرض بالسنتيمتر أو ربع/نص/كامل السطر، واللف بالدرجة أو ربع لفة، والوصف، والتعليق، والمسح.
 - **أمام النص أو خلفه:** الصورة تقدر تبقى مع النص (زي الأول)، أو فوق الكلام، أو تحته زي العلامة المائية أو الختم. والصورة اللي أمام النص أو خلفه بتسحبها على الصفحة اللي جنب المحرر لأي مكان.
+- **أدوات الجدول:** أول ما تقف في جدول يظهر فوقه شريط: صف فوق أو تحت، عمود يمين أو شمال، دمج الخانات (حدّدها بالسحب عليها) وفصلها، التظليل، مكان الكلام في الخانة (فوق، في النص، تحت)، صف العناوين، الحدود (عادية، سميكة، من غير خطوط)، وأعمدة متساوية، ومسح صف أو عمود أو الجدول كله. وتقدر تسحب حافة أي عمود علشان تغيّر عرضه، وTab بينقلك للخانة اللي بعدها ويزوّد صف في الآخر.
+- **التراجع بقى بيرجّع كل حاجة:** Ctrl+Z وزرار التراجع بيرجّعوا أي تغيير، مش الكتابة بس: الصور، والجداول، والمسافات، والتنسيق.
 - الصور الملفوفة واللي قدام النص أو وراه بتطلع زي ما هي في PDF وفي الطباعة، وملفات Word اللي فيها صور ملفوفة أو عائمة بتتفتح بنفس الشكل.
 
 </div>
@@ -23,6 +25,11 @@ text area) — spec §4.2. A picture in front of or behind the text takes no
 room; layout draws it after or before the page's text. `LAYT` image items
 gained `rotate`. The SVG renderer, the PDF writer and Word import (rotation,
 `behindDoc`, `wrapNone` and margin-relative anchors) follow.
+
+The create page has a table bar (`viewer/tables.js` keeps tables as a grid
+of cells with their spans, so rows and columns can be added and removed
+around merged cells) and its own undo history (`viewer/history.js`), which
+covers changes made directly to the page as well as typing.
 
 ## v0.6.0
 
