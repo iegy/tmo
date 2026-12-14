@@ -7,30 +7,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
 <meta name="copyright" content="© 2026 Mohammed Hussein">
-<title>إنشاء مستند TMO</title>
-<meta name="description" content="اكتب مستندك بالعربي أو الإنجليزي، وشوف الصفحات وأنت بتكتب، ونزّله ملف ‎.tmo‎ أو PDF. كل ده داخل المتصفح.">
+<title data-en="Write a TMO document">إنشاء مستند TMO</title>
+<meta name="description" data-en-content="Write your document in Arabic or English, watch the pages form as you type, and download it as a .tmo file or a PDF. All inside your browser." content="اكتب مستندك بالعربي أو الإنجليزي، وشوف الصفحات وأنت بتكتب، ونزّله ملف ‎.tmo‎ أو PDF. كل ده داخل المتصفح.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#023A46">
+<script src="lang.js"></script>
 <link rel="stylesheet" href="viewer.css">
 <link rel="stylesheet" href="create.css">
 </head>
 <body class="create">
 <header class="bar">
-  <a class="brand" href="./" aria-label="عارض TMO">
+  <a class="brand" href="./" aria-label="عارض TMO" data-en-aria-label="TMO home">
     <span class="mark"><img src="mark.svg" alt="" width="28" height="28">TMO</span>
-    <span class="name">إنشاء مستند</span>
+    <span class="name" data-en="Write a document">إنشاء مستند</span>
   </a>
 
   <div class="tools">
-    <div class="modes" role="tablist" aria-label="العرض">
-      <button role="tab" id="modeWrite" aria-selected="true">كتابة</button>
-      <button role="tab" id="modePreview" aria-selected="false">معاينة</button>
+    <div class="modes" role="tablist" aria-label="العرض" data-en-aria-label="View">
+      <button role="tab" id="modeWrite" aria-selected="true" data-en="Write">كتابة</button>
+      <button role="tab" id="modePreview" aria-selected="false" data-en="Preview">معاينة</button>
     </div>
-    <label class="field">الورق
+    <label class="field"><span data-en="Paper">الورق</span>
       <select id="paper">
-        <optgroup label="بالطول">
+        <optgroup label="بالطول" data-en-label="Portrait">
           <option value="a4">A4</option>
           <option value="a5">A5</option>
           <option value="a3">A3</option>
@@ -38,210 +39,210 @@
           <option value="letter">Letter</option>
           <option value="legal">Legal</option>
         </optgroup>
-        <optgroup label="بالعرض">
-          <option value="a4-landscape">A4 بالعرض</option>
-          <option value="a5-landscape">A5 بالعرض</option>
-          <option value="a3-landscape">A3 بالعرض</option>
-          <option value="b5-landscape">B5 بالعرض</option>
-          <option value="letter-landscape">Letter بالعرض</option>
-          <option value="legal-landscape">Legal بالعرض</option>
+        <optgroup label="بالعرض" data-en-label="Landscape">
+          <option value="a4-landscape" data-en="A4 landscape">A4 بالعرض</option>
+          <option value="a5-landscape" data-en="A5 landscape">A5 بالعرض</option>
+          <option value="a3-landscape" data-en="A3 landscape">A3 بالعرض</option>
+          <option value="b5-landscape" data-en="B5 landscape">B5 بالعرض</option>
+          <option value="letter-landscape" data-en="Letter landscape">Letter بالعرض</option>
+          <option value="legal-landscape" data-en="Legal landscape">Legal بالعرض</option>
         </optgroup>
       </select>
     </label>
-    <label class="field">الاتجاه
+    <label class="field"><span data-en="Direction">الاتجاه</span>
       <select id="dir">
-        <option value="auto">تلقائي</option>
-        <option value="rtl">من اليمين</option>
-        <option value="ltr">من اليسار</option>
+        <option value="auto" data-en="Automatic">تلقائي</option>
+        <option value="rtl" data-en="Right to left">من اليمين</option>
+        <option value="ltr" data-en="Left to right">من اليسار</option>
       </select>
     </label>
     <span class="field font-field">
-      <button class="text" id="fontBtn" title="خط المستند كله: اختر ملف خط ‎.ttf‎ أو ‎.otf‎ من جهازك">الخط الأساسي: <span id="fontName">Noto Naskh</span></button>
-      <button class="icon small" id="fontReset" aria-label="رجوع للخط الافتراضي" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      <button class="text" id="fontBtn" title="خط المستند كله: اختر ملف خط ‎.ttf‎ أو ‎.otf‎ من جهازك" data-en-title="The whole document’s font: choose a .ttf or .otf font file from your device"><span data-en="Font:">الخط الأساسي:</span> <span id="fontName">Noto Naskh</span></button>
+      <button class="icon small" id="fontReset" aria-label="رجوع للخط الافتراضي" data-en-aria-label="Back to the default font" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
     </span>
 
     <span class="spacer"></span>
-    <a class="text" href="view.html" id="toViewer">العارض</a>
-    <button class="text" id="viewBtn">افتح في العارض</button>
-    <button class="text" id="printBtn" title="طباعة (Ctrl+P)">طباعة</button>
+    <a class="text" href="view.html" id="toViewer" data-en="Viewer">العارض</a>
+    <button class="text" id="viewBtn" data-en="Open in viewer">افتح في العارض</button>
+    <button class="text" id="printBtn" title="طباعة (Ctrl+P)" data-en-title="Print (Ctrl+P)" data-en="Print">طباعة</button>
     <button class="text" id="pdfBtn">PDF</button>
-    <button class="text" id="lockBtn">مقفول بكلمة سر</button>
-    <button class="primary small" id="saveBtn" title="تنزيل ملف .tmo (Ctrl+S)">تنزيل الملف</button>
+    <button class="text" id="lockBtn" data-en="Locked copy">مقفول بكلمة سر</button>
+    <button class="primary small" id="saveBtn" title="تنزيل ملف .tmo (Ctrl+S)" data-en-title="Download the .tmo file (Ctrl+S)" data-en="Download">تنزيل الملف</button>
   </div>
 </header>
 
 <main class="studio" id="studio" data-mode="write">
-  <section class="write" aria-label="الكتابة">
+  <section class="write" aria-label="الكتابة" data-en-aria-label="Writing">
     <div class="meta-row">
-      <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" aria-label="العنوان">
-      <input id="author" type="text" placeholder="الكاتب" aria-label="الكاتب">
-      <button class="import" id="wordBtn" type="button" title="افتح ملف .tmo أو Word ‎(.docx)‎ أو PDF أو صفحة HTML واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)">
+      <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" data-en-placeholder="Title (left empty: the first heading)" aria-label="العنوان" data-en-aria-label="Title">
+      <input id="author" type="text" placeholder="الكاتب" data-en-placeholder="Author" aria-label="الكاتب" data-en-aria-label="Author">
+      <button class="import" id="wordBtn" type="button" title="افتح ملف .tmo أو Word ‎(.docx)‎ أو PDF أو صفحة HTML واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)" data-en-title="Open a .tmo, Word (.docx), PDF or HTML file and work on it here (or drag it onto the editor)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13l1.2 4 1.8-4 1.8 4L15 13"/></svg>
-        فتح ملف
+        <span data-en="Open file">فتح ملف</span>
       </button>
     </div>
-    <div class="fmt" role="toolbar" aria-label="التنسيق">
+    <div class="fmt" role="toolbar" aria-label="التنسيق" data-en-aria-label="Formatting">
       <div class="grp">
-        <select id="blockType" data-cmd-select="blockType" aria-label="نوع الفقرة" title="نوع الفقرة">
-          <option value="p">فقرة عادية</option>
-          <option value="h1">عنوان رئيسي</option>
-          <option value="h2">عنوان فرعي</option>
-          <option value="h3">عنوان صغير</option>
-          <option value="blockquote">اقتباس</option>
-          <option value="pre">كود</option>
+        <select id="blockType" data-cmd-select="blockType" aria-label="نوع الفقرة" data-en-aria-label="Paragraph style" title="نوع الفقرة" data-en-title="Paragraph style">
+          <option value="p" data-en="Normal text">فقرة عادية</option>
+          <option value="h1" data-en="Heading 1">عنوان رئيسي</option>
+          <option value="h2" data-en="Heading 2">عنوان فرعي</option>
+          <option value="h3" data-en="Heading 3">عنوان صغير</option>
+          <option value="blockquote" data-en="Quote">اقتباس</option>
+          <option value="pre" data-en="Code">كود</option>
         </select>
-        <select id="fontFamily" data-cmd-select="font" aria-label="نوع الخط" title="نوع الخط">
-          <option value="Noto Naskh Arabic" style="font-family:'Noto Naskh Arabic'">نسخ</option>
-          <option value="Amiri" style="font-family:Amiri">أميري</option>
-          <option value="Noto Kufi Arabic" style="font-family:'Noto Kufi Arabic'">كوفي</option>
-          <option value="Noto Sans Arabic" style="font-family:'Noto Sans Arabic'">سانس</option>
+        <select id="fontFamily" data-cmd-select="font" aria-label="نوع الخط" data-en-aria-label="Font" title="نوع الخط" data-en-title="Font">
+          <option value="Noto Naskh Arabic" style="font-family:'Noto Naskh Arabic'" data-en="Naskh">نسخ</option>
+          <option value="Amiri" style="font-family:Amiri" data-en="Amiri">أميري</option>
+          <option value="Noto Kufi Arabic" style="font-family:'Noto Kufi Arabic'" data-en="Kufi">كوفي</option>
+          <option value="Noto Sans Arabic" style="font-family:'Noto Sans Arabic'" data-en="Sans">سانس</option>
         </select>
-        <select id="fontSize" data-cmd-select="size" aria-label="حجم الخط" title="حجم الخط (نقطة)">
-          <option value="">الحجم</option>
+        <select id="fontSize" data-cmd-select="size" aria-label="حجم الخط" data-en-aria-label="Font size" title="حجم الخط (نقطة)" data-en-title="Font size (points)">
+          <option value="" data-en="Size">الحجم</option>
           <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>36</option><option>48</option><option>72</option>
         </select>
       </div>
       <div class="grp">
-        <button data-fmt="bold" title="عريض (Ctrl+B)"><b>B</b></button>
-        <button data-fmt="italic" title="مائل (Ctrl+I)"><i>I</i></button>
-        <button data-fmt="underline" title="تسطير (Ctrl+U)"><u>U</u></button>
-        <button data-fmt="strike" title="شطب"><s>S</s></button>
-        <button data-fmt="sup" title="رفع النص">x<sup>2</sup></button>
-        <button data-fmt="sub" title="خفض النص">x<sub>2</sub></button>
+        <button data-fmt="bold" title="عريض (Ctrl+B)" data-en-title="Bold (Ctrl+B)"><b>B</b></button>
+        <button data-fmt="italic" title="مائل (Ctrl+I)" data-en-title="Italic (Ctrl+I)"><i>I</i></button>
+        <button data-fmt="underline" title="تسطير (Ctrl+U)" data-en-title="Underline (Ctrl+U)"><u>U</u></button>
+        <button data-fmt="strike" title="شطب" data-en-title="Strike-through"><s>S</s></button>
+        <button data-fmt="sup" title="رفع النص" data-en-title="Superscript">x<sup>2</sup></button>
+        <button data-fmt="sub" title="خفض النص" data-en-title="Subscript">x<sub>2</sub></button>
       </div>
       <div class="grp">
-        <button data-fmt="color" title="لون الخط" aria-haspopup="true"><span class="glyph">أ</span><i class="swatch" id="colorSwatch"></i></button>
-        <button data-fmt="highlight" title="تمييز بلون" aria-haspopup="true"><span class="glyph hl">أ</span><i class="swatch" id="highlightSwatch"></i></button>
+        <button data-fmt="color" title="لون الخط" data-en-title="Text colour" aria-haspopup="true"><span class="glyph" data-en="A">أ</span><i class="swatch" id="colorSwatch"></i></button>
+        <button data-fmt="highlight" title="تمييز بلون" data-en-title="Highlight" aria-haspopup="true"><span class="glyph hl" data-en="A">أ</span><i class="swatch" id="highlightSwatch"></i></button>
       </div>
       <div class="grp">
-        <button data-fmt="alignStart" title="محاذاة لبداية السطر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M10 10h10M6 14h14M12 18h8"/></svg></button>
-        <button data-fmt="alignCenter" title="توسيط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 10h10M5 14h14M8 18h8"/></svg></button>
-        <button data-fmt="alignEnd" title="محاذاة لنهاية السطر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h10M4 14h14M4 18h8"/></svg></button>
-        <button data-fmt="alignJustify" title="ضبط الطرفين"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
-        <select id="lineSpacing" data-cmd-select="line" aria-label="تباعد الأسطر" title="تباعد الأسطر">
-          <option value="">التباعد</option>
+        <button data-fmt="alignStart" title="محاذاة لبداية السطر" data-en-title="Align to the start of the line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M10 10h10M6 14h14M12 18h8"/></svg></button>
+        <button data-fmt="alignCenter" title="توسيط" data-en-title="Centre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 10h10M5 14h14M8 18h8"/></svg></button>
+        <button data-fmt="alignEnd" title="محاذاة لنهاية السطر" data-en-title="Align to the end of the line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h10M4 14h14M4 18h8"/></svg></button>
+        <button data-fmt="alignJustify" title="ضبط الطرفين" data-en-title="Justify"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button>
+        <select id="lineSpacing" data-cmd-select="line" aria-label="تباعد الأسطر" data-en-aria-label="Line spacing" title="تباعد الأسطر" data-en-title="Line spacing">
+          <option value="" data-en="Spacing">التباعد</option>
           <option>1</option><option>1.15</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option>
         </select>
       </div>
       <div class="grp">
-        <button data-fmt="indentLess" title="تقليل المسافة البادئة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M7 9l-3 3 3 3"/></svg></button>
-        <button data-fmt="indentMore" title="زيادة المسافة البادئة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M4 9l3 3-3 3"/></svg></button>
-        <button data-fmt="spacing" title="المسافات: قبل الفقرة وبعدها، وبداية السطر الأول" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/></svg></button>
+        <button data-fmt="indentLess" title="تقليل المسافة البادئة" data-en-title="Decrease indent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M7 9l-3 3 3 3"/></svg></button>
+        <button data-fmt="indentMore" title="زيادة المسافة البادئة" data-en-title="Increase indent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M11 10h9M11 14h9M4 19h16M4 9l3 3-3 3"/></svg></button>
+        <button data-fmt="spacing" title="المسافات: قبل الفقرة وبعدها، وبداية السطر الأول" data-en-title="Spacing: before and after the paragraph, and first-line indent" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2"/></svg></button>
       </div>
       <div class="grp">
-        <button data-fmt="ul" title="قائمة نقطية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
-        <button data-fmt="ol" title="قائمة مرقمة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 14.5c0-1 2-1 2 0s-2 2-2 3h2"/></svg></button>
-        <button data-fmt="quote" title="اقتباس"><span class="glyph">❝</span></button>
+        <button data-fmt="ul" title="قائمة نقطية" data-en-title="Bulleted list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+        <button data-fmt="ol" title="قائمة مرقمة" data-en-title="Numbered list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 14.5c0-1 2-1 2 0s-2 2-2 3h2"/></svg></button>
+        <button data-fmt="quote" title="اقتباس" data-en-title="Quote"><span class="glyph">❝</span></button>
       </div>
       <div class="grp">
-        <button data-fmt="table" title="إدراج جدول" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M9 5v14M15 5v14"/></svg></button>
-        <button data-fmt="image" title="إدراج صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01"/></svg></button>
-        <button data-fmt="link" title="رابط"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
-        <button data-fmt="hr" title="خط فاصل"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg></button>
-        <button data-fmt="pageBreak" title="فاصل صفحة: اللي بعده يبدأ في صفحة جديدة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v5h12V3M6 21v-5h12v5M3 12h3M9 12h2M13 12h2M18 12h3"/></svg></button>
-        <button data-fmt="insert" data-key="insert" title="إدراج حاشية أو فهرس محتويات أو معادلة أو حقل استمارة" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">إدراج</span></button>
-        <button data-fmt="code" title="كتلة كود"><span class="glyph mono">&lt;/&gt;</span></button>
+        <button data-fmt="table" title="إدراج جدول" data-en-title="Insert a table" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M9 5v14M15 5v14"/></svg></button>
+        <button data-fmt="image" title="إدراج صورة PNG أو JPEG أو WebP (أو اسحبها، أو الصقها)" data-en-title="Insert a PNG, JPEG or WebP picture (or drag or paste it)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01"/></svg></button>
+        <button data-fmt="link" title="رابط" data-en-title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+        <button data-fmt="hr" title="خط فاصل" data-en-title="Horizontal line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg></button>
+        <button data-fmt="pageBreak" title="فاصل صفحة: اللي بعده يبدأ في صفحة جديدة" data-en-title="Page break: what follows starts on a new page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v5h12V3M6 21v-5h12v5M3 12h3M9 12h2M13 12h2M18 12h3"/></svg></button>
+        <button data-fmt="insert" data-key="insert" title="إدراج حاشية أو فهرس محتويات أو معادلة أو حقل استمارة" data-en-title="Insert a footnote, table of contents, equation or form field" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl" data-en="Insert">إدراج</span></button>
+        <button data-fmt="code" title="كتلة كود" data-en-title="Code block"><span class="glyph mono">&lt;/&gt;</span></button>
       </div>
       <div class="grp">
-        <button data-fmt="undo" title="تراجع (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-        <button data-fmt="redo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-        <button data-fmt="clear" title="مسح التنسيق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M8 15l-3-3 8-8 6 6-6 6H9z"/></svg></button>
+        <button data-fmt="undo" title="تراجع (Ctrl+Z)" data-en-title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button data-fmt="redo" title="إعادة (Ctrl+Y)" data-en-title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+        <button data-fmt="clear" title="مسح التنسيق" data-en-title="Clear formatting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M8 15l-3-3 8-8 6 6-6 6H9z"/></svg></button>
       </div>
       <div class="grp">
-        <button data-fmt="find" title="بحث واستبدال (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg></button>
-        <button class="text" data-fmt="pageSetup" title="الهوامش ورأس الصفحة وتذييلها وأرقام الصفحات والأعمدة">إعداد الصفحة</button>
+        <button data-fmt="find" title="بحث واستبدال (Ctrl+F)" data-en-title="Find and replace (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg></button>
+        <button class="text" data-fmt="pageSetup" title="الهوامش ورأس الصفحة وتذييلها وأرقام الصفحات والأعمدة" data-en-title="Margins, header and footer, page numbers and columns" data-en="Page setup">إعداد الصفحة</button>
       </div>
-      <div class="seg" role="group" aria-label="طريقة الكتابة">
-        <button type="button" id="editVisual" aria-pressed="true" title="اكتب وأنت شايف الشكل">مرئي</button>
-        <button type="button" id="editMd" aria-pressed="false" title="للمتقدمين: اكتب بصيغة Markdown">Markdown</button>
+      <div class="seg" role="group" aria-label="طريقة الكتابة" data-en-aria-label="Way of writing">
+        <button type="button" id="editVisual" aria-pressed="true" title="اكتب وأنت شايف الشكل" data-en-title="Write and see the result as you go" data-en="Visual">مرئي</button>
+        <button type="button" id="editMd" aria-pressed="false" title="للمتقدمين: اكتب بصيغة Markdown" data-en-title="Advanced: write in Markdown">Markdown</button>
       </div>
-      <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
+      <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown" data-en-title="Writing in Markdown" data-en="?">؟</a>
     </div>
     <div class="pop" id="pop" hidden></div>
-    <form class="find-bar" id="findBar" role="search" aria-label="بحث واستبدال" hidden>
-      <input type="search" id="findText" placeholder="دوّر على…" aria-label="الكلام اللي بتدوّر عليه" dir="auto" autocomplete="off">
+    <form class="find-bar" id="findBar" role="search" aria-label="بحث واستبدال" data-en-aria-label="Find and replace" hidden>
+      <input type="search" id="findText" placeholder="دوّر على…" data-en-placeholder="Find…" aria-label="الكلام اللي بتدوّر عليه" data-en-aria-label="Text to find" dir="auto" autocomplete="off">
       <span class="find-count" id="findCount" aria-live="polite"></span>
-      <button type="button" id="findPrev" title="اللي قبله (Shift+Enter)" aria-label="اللي قبله"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-      <button type="button" id="findNext" title="اللي بعده (Enter)" aria-label="اللي بعده"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-      <input type="text" id="replaceText" placeholder="استبدل بـ…" aria-label="الكلام الجديد" dir="auto" autocomplete="off">
-      <button type="button" id="replaceOne" class="text">استبدال</button>
-      <button type="button" id="replaceAll" class="text">استبدال الكل</button>
-      <label class="find-opt" title="أ وإ وآ زي ا، وة زي ه، وى زي ي، ومن غير التشكيل"><input type="checkbox" id="findLoose" checked> تجاهل التشكيل والهمزات</label>
-      <label class="find-opt"><input type="checkbox" id="findWhole"> كلمة كاملة</label>
-      <button type="button" id="findClose" title="قفل (Esc)" aria-label="قفل البحث"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button type="button" id="findPrev" title="اللي قبله (Shift+Enter)" data-en-title="Previous (Shift+Enter)" aria-label="اللي قبله" data-en-aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button type="button" id="findNext" title="اللي بعده (Enter)" data-en-title="Next (Enter)" aria-label="اللي بعده" data-en-aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <input type="text" id="replaceText" placeholder="استبدل بـ…" data-en-placeholder="Replace with…" aria-label="الكلام الجديد" data-en-aria-label="Replacement text" dir="auto" autocomplete="off">
+      <button type="button" id="replaceOne" class="text" data-en="Replace">استبدال</button>
+      <button type="button" id="replaceAll" class="text" data-en="Replace all">استبدال الكل</button>
+      <label class="find-opt" title="أ وإ وآ زي ا، وة زي ه، وى زي ي، ومن غير التشكيل" data-en-title="For Arabic: أ إ آ match ا, ة matches ه, ى matches ي, and vowel marks are ignored"><input type="checkbox" id="findLoose" checked> <span data-en="Ignore Arabic marks and hamzas">تجاهل التشكيل والهمزات</span></label>
+      <label class="find-opt"><input type="checkbox" id="findWhole"> <span data-en="Whole word">كلمة كاملة</span></label>
+      <button type="button" id="findClose" title="قفل (Esc)" data-en-title="Close (Esc)" aria-label="قفل البحث" data-en-aria-label="Close find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </form>
-    <div id="wys" class="wys" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" spellcheck="true" aria-label="محرر المستند" lang="ar"></div>
-    <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)" hidden></textarea>
+    <div id="wys" class="wys" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" spellcheck="true" aria-label="محرر المستند" data-en-aria-label="Document editor" lang="ar"></div>
+    <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)" data-en-aria-label="Document text (Markdown)" hidden></textarea>
   </section>
 
-  <section class="preview" aria-label="معاينة الصفحات">
-    <p class="status" id="status" role="status" aria-live="polite">جارٍ التحميل…</p>
+  <section class="preview" aria-label="معاينة الصفحات" data-en-aria-label="Page preview">
+    <p class="status" id="status" role="status" aria-live="polite" data-en="Loading…">جارٍ التحميل…</p>
     <div class="sheets" id="sheets"></div>
   </section>
 </main>
 
 <footer class="credit">
-  <p>© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
-  <p class="made">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
-  <a href="https://github.com/iegy/tmo">الكود المصدري</a>
+  <p data-en="© 2026 &lt;a href=&quot;https://iegy.net&quot; rel=&quot;author&quot;&gt;Mohammed Hussein&lt;/a&gt;. All rights reserved.">© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
+  <p class="made" data-en="The TMO format and viewer are designed and built by Mohammed Hussein">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
+  <a href="https://github.com/iegy/tmo" data-en="Source code">الكود المصدري</a>
 </footer>
 
 <dialog class="lock" id="lockDlg" aria-labelledby="lockTitle">
   <form id="lockForm" method="dialog">
-    <h2 id="lockTitle">تنزيل نسخة مقفولة بكلمة سر</h2>
-    <p>الملف هيتشفّر بالكامل (AES-256-GCM)، ومحدش هيقدر يفتحه أو يقرأ منه حرف من غير كلمة السر. التشفير بيتم في متصفحك.</p>
-    <input type="password" id="pw1" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="new-password" required>
-    <input type="password" id="pw2" placeholder="اكتبها تاني" aria-label="تأكيد كلمة السر" autocomplete="new-password" required>
-    <p class="warn-note">لو نسيت كلمة السر، مفيش أي طريقة لاسترجاع الملف.</p>
+    <h2 id="lockTitle" data-en="Download a copy locked with a password">تنزيل نسخة مقفولة بكلمة سر</h2>
+    <p data-en="The whole file is encrypted (AES-256-GCM): nobody can open it or read a letter of it without the password. It is locked inside your browser.">الملف هيتشفّر بالكامل (AES-256-GCM)، ومحدش هيقدر يفتحه أو يقرأ منه حرف من غير كلمة السر. التشفير بيتم في متصفحك.</p>
+    <input type="password" id="pw1" placeholder="كلمة السر" data-en-placeholder="Password" aria-label="كلمة السر" data-en-aria-label="Password" autocomplete="new-password" required>
+    <input type="password" id="pw2" placeholder="اكتبها تاني" data-en-placeholder="Type it again" aria-label="تأكيد كلمة السر" data-en-aria-label="Confirm the password" autocomplete="new-password" required>
+    <p class="warn-note" data-en="If you forget the password, there is no way to get the file back.">لو نسيت كلمة السر، مفيش أي طريقة لاسترجاع الملف.</p>
     <p class="lock-status" id="lockStatus" role="status" aria-live="polite"></p>
     <div class="dlg-actions">
-      <button class="primary small" type="submit" id="lockGo">تنزيل</button>
-      <button class="text" type="button" id="lockCancel">إلغاء</button>
+      <button class="primary small" type="submit" id="lockGo" data-en="Download">تنزيل</button>
+      <button class="text" type="button" id="lockCancel" data-en="Cancel">إلغاء</button>
     </div>
   </form>
 </dialog>
 
 <dialog class="lock" id="openDlg" aria-labelledby="openTitle">
   <form id="openForm">
-    <h2 id="openTitle">الملف ده مقفول بكلمة سر</h2>
-    <p>اكتب كلمة السر بتاعة <bdi id="openName"></bdi> علشان تعدّله. الفتح بيتم في متصفحك، وكلمة السر مبتخرجش من جهازك.</p>
-    <input type="password" id="openPw" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="current-password" required>
+    <h2 id="openTitle" data-en="This file is locked">الملف ده مقفول بكلمة سر</h2>
+    <p><span data-en="Type the password of">اكتب كلمة السر بتاعة</span> <bdi id="openName"></bdi> <span data-en="to edit it. It is unlocked inside your browser, and the password never leaves your device.">علشان تعدّله. الفتح بيتم في متصفحك، وكلمة السر مبتخرجش من جهازك.</span></p>
+    <input type="password" id="openPw" placeholder="كلمة السر" data-en-placeholder="Password" aria-label="كلمة السر" data-en-aria-label="Password" autocomplete="current-password" required>
     <p class="lock-status" id="openStatus" role="status" aria-live="polite"></p>
     <div class="dlg-actions">
-      <button class="primary small" type="submit">افتح</button>
-      <button class="text" type="button" id="openCancel">إلغاء</button>
+      <button class="primary small" type="submit" data-en="Open">افتح</button>
+      <button class="text" type="button" id="openCancel" data-en="Cancel">إلغاء</button>
     </div>
   </form>
 </dialog>
 
 <dialog class="lock setup" id="setupDlg" aria-labelledby="setupTitle">
   <form id="setupForm" method="dialog">
-    <h2 id="setupTitle">إعداد الصفحة</h2>
+    <h2 id="setupTitle" data-en="Page setup">إعداد الصفحة</h2>
     <fieldset>
-      <legend>الهوامش (سم)</legend>
+      <legend data-en="Margins (cm)">الهوامش (سم)</legend>
       <div class="cols4">
-        <label>فوق <input type="number" id="mTop" min="0" max="10" step="0.1" inputmode="decimal"></label>
-        <label>تحت <input type="number" id="mBottom" min="0" max="10" step="0.1" inputmode="decimal"></label>
-        <label>يمين <input type="number" id="mRight" min="0" max="10" step="0.1" inputmode="decimal"></label>
-        <label>شمال <input type="number" id="mLeft" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label><span data-en="Top">فوق</span> <input type="number" id="mTop" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label><span data-en="Bottom">تحت</span> <input type="number" id="mBottom" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label><span data-en="Right">يمين</span> <input type="number" id="mRight" min="0" max="10" step="0.1" inputmode="decimal"></label>
+        <label><span data-en="Left">شمال</span> <input type="number" id="mLeft" min="0" max="10" step="0.1" inputmode="decimal"></label>
       </div>
     </fieldset>
-    <label class="row">أعمدة النص
-      <select id="sColumns"><option value="1">عمود واحد</option><option value="2">عمودين</option><option value="3">٣ أعمدة</option></select>
+    <label class="row"><span data-en="Text columns">أعمدة النص</span>
+      <select id="sColumns"><option value="1" data-en="One column">عمود واحد</option><option value="2" data-en="Two columns">عمودين</option><option value="3" data-en="Three columns">٣ أعمدة</option></select>
     </label>
-    <label class="row">رأس الصفحة <input type="text" id="sHeader" placeholder="كلام يظهر فوق كل صفحة" dir="auto"></label>
-    <label class="row">تذييل الصفحة <input type="text" id="sFooter" placeholder="كلام يظهر تحت كل صفحة" dir="auto"></label>
-    <label class="row">أرقام الصفحات
+    <label class="row"><span data-en="Header">رأس الصفحة</span> <input type="text" id="sHeader" placeholder="كلام يظهر فوق كل صفحة" data-en-placeholder="Text at the top of every page" dir="auto"></label>
+    <label class="row"><span data-en="Footer">تذييل الصفحة</span> <input type="text" id="sFooter" placeholder="كلام يظهر تحت كل صفحة" data-en-placeholder="Text at the bottom of every page" dir="auto"></label>
+    <label class="row"><span data-en="Page numbers">أرقام الصفحات</span>
       <select id="sNumbers">
-        <option value="plain">رقم الصفحة تحت</option>
-        <option value="of">صفحة ٣ من ١٠</option>
-        <option value="none">من غير أرقام</option>
+        <option value="plain" data-en="Number at the bottom">رقم الصفحة تحت</option>
+        <option value="of" data-en="Page 3 of 10">صفحة ٣ من ١٠</option>
+        <option value="none" data-en="No numbers">من غير أرقام</option>
       </select>
     </label>
-    <label class="row">الترقيم يبدأ من <input type="number" id="sFirst" min="0" max="99999" step="1" value="1" inputmode="numeric"></label>
+    <label class="row"><span data-en="Numbering starts at">الترقيم يبدأ من</span> <input type="number" id="sFirst" min="0" max="99999" step="1" value="1" inputmode="numeric"></label>
     <div class="dlg-actions">
-      <button class="primary small" type="submit" id="setupGo">تطبيق</button>
-      <button class="text" type="button" id="setupCancel">إلغاء</button>
+      <button class="primary small" type="submit" id="setupGo" data-en="Apply">تطبيق</button>
+      <button class="text" type="button" id="setupCancel" data-en="Cancel">إلغاء</button>
     </div>
   </form>
 </dialog>

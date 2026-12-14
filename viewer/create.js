@@ -16,13 +16,17 @@ import { treeToDom, domToTree, lockedNode, showPicture, cssColor } from "./tree.
 import { makeHistory } from "./history.js";
 import * as grid from "./tables.js";
 import { isDesktop, saveFile } from "./desktop.js";
+import { EN, L, LOCALE, translatePage, languageLink } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
-const nf = new Intl.NumberFormat("ar-EG");
+translatePage();
+document.querySelector(".credit").append(languageLink());
+
+const nf = new Intl.NumberFormat(LOCALE);
 const n = (v) => nf.format(v);
 const DRAFT = "tmo-create-draft";
 
-const STARTER = `<div style="text-align:center">
+const STARTER_AR = `<div style="text-align:center">
 
 # عنوان المستند
 
@@ -43,6 +47,30 @@ const STARTER = `<div style="text-align:center">
 
 > لما تخلص، دوس «تنزيل الملف». الملف فيه الخط والصفحات والنص الحقيقي، ويتفتح بنفس الشكل في أي مكان.
 `;
+
+const STARTER_EN = `<div style="text-align:center">
+
+# Document title
+
+</div>
+
+Type here in English or العربية; the pages beside you update as you write.
+
+## How do I format text?
+
+- Select any words, then change their font, colour or size, or underline them, with the buttons above.
+- Centre or justify a paragraph, and change its indent or the space between paragraphs.
+- Add a table, a picture, a link or a page break from the same bar.
+- Margins, header, footer and page numbers are under “Page setup”.
+
+| Item | Value |
+|---|---|
+| Example | 100 |
+
+> When you are done, press “Download”. The file holds the font, the pages and the real text, and opens looking the same everywhere.
+`;
+
+const STARTER = L(STARTER_AR, STARTER_EN);
 
 const state = {
   builder: null,
@@ -90,7 +118,7 @@ async function start() {
     if (!state.tree) fromMarkdown(legacy ?? STARTER);
     feedBuilder();
   } catch (e) {
-    setStatus(`تعذّر تحميل محرك الصفحات: ${e.message || e}`, true);
+    setStatus(L(`تعذّر تحميل محرك الصفحات: ${e.message || e}`, `Could not load the page engine: ${e.message || e}`), true);
     return;
   }
   // Markdown cannot hold everything; such a document opens on the page.
@@ -110,7 +138,7 @@ async function fetchFont(file = "NotoNaskhArabic-Regular.ttf") {
     const res = await fetch(url).catch(() => null);
     if (res && res.ok) return new Uint8Array(await res.arrayBuffer());
   }
-  throw new Error("الخط غير موجود");
+  throw new Error(L("الخط غير موجود", "The font is missing"));
 }
 
 // ---------------------------------------------------------------- fonts
@@ -218,7 +246,7 @@ function rebuild() {
       readEditor();
     } catch (e) {
       state.stale = true;
-      setStatus(`في مشكلة في النص: ${e.message || e}`, true);
+      setStatus(L(`في مشكلة في النص: ${e.message || e}`, `There is a problem in the text: ${e.message || e}`), true);
       return;
     }
   }
@@ -231,7 +259,7 @@ function rebuild() {
     // The last good pages stay on screen, but they are not what is written
     // now, so nothing is saved from them.
     state.stale = true;
-    setStatus(`في مشكلة في النص: ${e.message || e}`, true);
+    setStatus(L(`في مشكلة في النص: ${e.message || e}`, `There is a problem in the text: ${e.message || e}`), true);
     return;
   }
   state.stale = false;
@@ -240,8 +268,8 @@ function rebuild() {
     drawPages(doc);
     state.bytes = bytes;
     state.pages = doc.pageCount();
-    const pages = state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
-    setStatus([pages, sizeText(bytes.length), "الخط مدمج جوه الملف"]);
+    const pages = EN ? `${n(state.pages)} page${state.pages === 1 ? "" : "s"}` : state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
+    setStatus([pages, sizeText(bytes.length), L("الخط مدمج جوه الملف", "font embedded in the file")]);
   } finally {
     doc.free();
   }
@@ -256,7 +284,7 @@ function drawPages(doc) {
     if (!sheet) {
       sheet = document.createElement("div");
       sheet.className = "sheet";
-      sheet.setAttribute("aria-label", `صفحة ${n(i + 1)}`);
+      sheet.setAttribute("aria-label", L(`صفحة ${n(i + 1)}`, `Page ${n(i + 1)}`));
       box.append(sheet);
     }
     // The SVG comes from our own renderer: paths, rects, validated colours,
@@ -286,9 +314,9 @@ function setStatus(parts, bad = false) {
 }
 
 function sizeText(bytes) {
-  if (bytes < 1024) return `${n(bytes)} بايت`;
-  if (bytes < 1024 * 1024) return `${n(Math.round(bytes / 102.4) / 10)} ك.ب`;
-  return `${n(Math.round(bytes / 104857.6) / 10)} م.ب`;
+  if (bytes < 1024) return `${n(bytes)} ${L("بايت", "bytes")}`;
+  if (bytes < 1024 * 1024) return `${n(Math.round(bytes / 102.4) / 10)} ${L("ك.ب", "KB")}`;
+  return `${n(Math.round(bytes / 104857.6) / 10)} ${L("م.ب", "MB")}`;
 }
 
 // ---------------------------------------------------------------- draft
@@ -340,8 +368,8 @@ function restoreDraft() {
 // ------------------------------------------------------------ downloads
 
 function baseName() {
-  const fromTitle = ($("title").value || firstHeading() || "مستند").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").trim();
-  return fromTitle.slice(0, 60) || "مستند";
+  const fromTitle = ($("title").value || firstHeading() || L("مستند", "document")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").trim();
+  return fromTitle.slice(0, 60) || L("مستند", "document");
 }
 
 function firstHeading() {
@@ -356,7 +384,7 @@ async function download(data, name, type) {
     try {
       return (await saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name)) !== false;
     } catch (e) {
-      toast(`تعذّر الحفظ: ${e}`, 5000);
+      toast(L(`تعذّر الحفظ: ${e}`, `Could not save: ${e}`), 5000);
       return false;
     }
   }
@@ -376,11 +404,11 @@ async function download(data, name, type) {
 function needBytes() {
   if (state.timer) rebuild();
   if (state.stale) {
-    toast("في مشكلة في النص (مكتوبة فوق الصفحات). صلّحها الأول، علشان الملف يطلع باللي مكتوب دلوقتي.", 6000);
+    toast(L("في مشكلة في النص (مكتوبة فوق الصفحات). صلّحها الأول، علشان الملف يطلع باللي مكتوب دلوقتي.", "There is a problem in the text (shown above the pages). Fix it first, so the file has what is written now."), 6000);
     return false;
   }
   if (state.bytes) return true;
-  toast("لسه مفيش صفحات: اكتب حاجة الأول");
+  toast(L("لسه مفيش صفحات: اكتب حاجة الأول", "No pages yet: write something first"));
   return false;
 }
 
@@ -388,7 +416,7 @@ $("saveBtn").addEventListener("click", async () => {
   if (!needBytes()) return;
   if (await download(state.bytes, `${baseName()}.tmo`, "application/octet-stream")) {
     state.unsaved = false;
-    toast("نُزّل الملف");
+    toast(L("نُزّل الملف", "File downloaded"));
   }
 });
 
@@ -421,9 +449,9 @@ $("pdfBtn").addEventListener("click", () => {
   const doc = new TmoDocument(state.bytes);
   try {
     const pdf = doc.toPdf(`${baseName()}.tmo`);
-    download(pdf, `${baseName()}.pdf`, "application/pdf").then((ok) => ok && toast("نُزّل ملف PDF، وملف ‎.tmo‎ مرفق جواه"));
+    download(pdf, `${baseName()}.pdf`, "application/pdf").then((ok) => ok && toast(L("نُزّل ملف PDF، وملف ‎.tmo‎ مرفق جواه", "PDF downloaded, with the .tmo file attached inside it")));
   } catch (e) {
-    toast(`تعذّر إنشاء PDF: ${e.message || e}`);
+    toast(L(`تعذّر إنشاء PDF: ${e.message || e}`, `Could not make the PDF: ${e.message || e}`));
   } finally {
     doc.free();
   }
@@ -435,7 +463,7 @@ $("viewBtn").addEventListener("click", async () => {
   try {
     await handOff("view", `${baseName()}.tmo`, state.bytes);
   } catch {
-    toast("المتصفح ده مش سامح نحفظ الملف مؤقتًا؛ نزّله وافتحه في العارض.");
+    toast(L("المتصفح ده مش سامح نحفظ الملف مؤقتًا؛ نزّله وافتحه في العارض.", "This browser does not let us keep the file for a moment; download it and open it in the viewer."));
     return;
   }
   location.href = "view.html?from=create";
@@ -458,24 +486,24 @@ $("lockForm").addEventListener("submit", async (e) => {
   const status = $("lockStatus");
   status.classList.remove("bad");
   if ($("pw1").value !== $("pw2").value) {
-    status.textContent = "كلمتين السر مش زي بعض.";
+    status.textContent = L("كلمتين السر مش زي بعض.", "The two passwords are not the same.");
     status.classList.add("bad");
     return;
   }
   $("lockGo").disabled = true;
-  status.textContent = "جارٍ التشفير…";
+  status.textContent = L("جارٍ التشفير…", "Locking…");
   // Let the status paint: deriving the key takes about a second.
   await new Promise((r) => setTimeout(r, 30));
   try {
     const locked = encryptTmo(state.bytes, $("pw1").value);
-    const saved = await download(locked, `${baseName()} (مقفول).tmo`, "application/octet-stream");
+    const saved = await download(locked, L(`${baseName()} (مقفول).tmo`, `${baseName()} (locked).tmo`), "application/octet-stream");
     dlg.close();
     if (saved) {
       state.unsaved = false;
-      toast("نُزّلت النسخة المقفولة");
+      toast(L("نُزّلت النسخة المقفولة", "Locked copy downloaded"));
     }
   } catch (err) {
-    status.textContent = `تعذّر التشفير: ${err.message || err}`;
+    status.textContent = L(`تعذّر التشفير: ${err.message || err}`, `Could not lock the file: ${err.message || err}`);
     status.classList.add("bad");
   } finally {
     $("lockGo").disabled = false;
@@ -500,10 +528,10 @@ $("fontFile").addEventListener("change", async (e) => {
     state.userFont = data;
     $("fontName").textContent = file.name.replace(/\.(ttf|otf)$/i, "");
     $("fontReset").hidden = false;
-    toast("الخط ده هيتدمج في الملف؛ اتأكد إن رخصته بتسمح بكده");
+    toast(L("الخط ده هيتدمج في الملف؛ اتأكد إن رخصته بتسمح بكده", "This font will be embedded in the file; make sure its licence allows that"));
     rebuild();
   } catch (err) {
-    toast(`الملف ده مش خط مدعوم: ${err.message || err}`);
+    toast(L(`الملف ده مش خط مدعوم: ${err.message || err}`, `This file is not a supported font: ${err.message || err}`));
   }
 });
 $("fontReset").addEventListener("click", () => {
@@ -521,25 +549,25 @@ $("fontReset").addEventListener("click", () => {
 
 const IMPORT_ERRORS = {
   word: {
-    legacy: "ده ملف ‎.doc‎ قديم أو ملف Word عليه كلمة سر. افتحه في Word واحفظه بصيغة ‎.docx‎ من غير كلمة سر، وبعدين جرّب تاني.",
-    notzip: "الملف ده مش ملف Word بصيغة ‎.docx‎.",
-    invalid: "ملف Word ده ناقص أو تالف، ومقدرناش نقراه.",
+    legacy: L("ده ملف ‎.doc‎ قديم أو ملف Word عليه كلمة سر. افتحه في Word واحفظه بصيغة ‎.docx‎ من غير كلمة سر، وبعدين جرّب تاني.", "This is an old .doc file, or a Word file with a password. Open it in Word, save it as .docx without a password, then try again."),
+    notzip: L("الملف ده مش ملف Word بصيغة ‎.docx‎.", "This is not a Word .docx file."),
+    invalid: L("ملف Word ده ناقص أو تالف، ومقدرناش نقراه.", "This Word file is incomplete or damaged; we could not read it."),
   },
   pdf: {
-    encrypted: "ملف PDF ده محتاج كلمة سر علشان يتفتح. افتحه في برنامج PDF واحفظ نسخة من غير كلمة سر، وبعدين جرّب تاني.",
-    empty: "ملف PDF ده مفيهوش نص نقدر نقراه ولا صور. لو كان صفحات متصوّرة (سكانر)، محتاج برنامج تعرّف على النص (OCR) الأول.",
-    toolarge: "ملف PDF ده أكبر من اللي نقدر نقراه هنا.",
-    invalid: "ملف PDF ده ناقص أو تالف، ومقدرناش نقراه.",
+    encrypted: L("ملف PDF ده محتاج كلمة سر علشان يتفتح. افتحه في برنامج PDF واحفظ نسخة من غير كلمة سر، وبعدين جرّب تاني.", "This PDF needs a password to open. Open it in a PDF program, save a copy without a password, then try again."),
+    empty: L("ملف PDF ده مفيهوش نص نقدر نقراه ولا صور. لو كان صفحات متصوّرة (سكانر)، محتاج برنامج تعرّف على النص (OCR) الأول.", "This PDF has no text we can read and no pictures. If it is scanned pages, it needs text recognition (OCR) first."),
+    toolarge: L("ملف PDF ده أكبر من اللي نقدر نقراه هنا.", "This PDF is larger than we can read here."),
+    invalid: L("ملف PDF ده ناقص أو تالف، ومقدرناش نقراه.", "This PDF is incomplete or damaged; we could not read it."),
   },
   html: {
-    empty: "الصفحة دي مفيهاش نص ولا صور.",
-    toolarge: "صفحة HTML دي أكبر من اللي نقدر نقراه هنا.",
-    toocomplex: "صفحة HTML دي فيها عناصر كتير أو متداخلة لعمق كبير، ومقدرناش نقراها.",
-    invalid: "مقدرناش نقرا صفحة HTML دي.",
+    empty: L("الصفحة دي مفيهاش نص ولا صور.", "This page has no text and no pictures."),
+    toolarge: L("صفحة HTML دي أكبر من اللي نقدر نقراه هنا.", "This HTML page is larger than we can read here."),
+    toocomplex: L("صفحة HTML دي فيها عناصر كتير أو متداخلة لعمق كبير، ومقدرناش نقراها.", "This HTML page has too many elements, or nests them too deeply, for us to read."),
+    invalid: L("مقدرناش نقرا صفحة HTML دي.", "We could not read this HTML page."),
   },
   tmo: {
-    damaged: "ملف .tmo ده اتغيّر أو اتلف بعد ما اتعمل (جزء منه مش مطابق لبصمته)، فمش هنفتحه للتعديل.",
-    invalid: "الملف ده مش ملف .tmo سليم.",
+    damaged: L("ملف .tmo ده اتغيّر أو اتلف بعد ما اتعمل (جزء منه مش مطابق لبصمته)، فمش هنفتحه للتعديل.", "This .tmo file was changed or damaged after it was made (a part does not match its checksum), so it will not be opened for editing."),
+    invalid: L("الملف ده مش ملف .tmo سليم.", "This is not a valid .tmo file."),
   },
 };
 const KIND_NAME = { word: "Word", pdf: "PDF", html: "HTML", tmo: "TMO" };
@@ -563,7 +591,7 @@ function paperFor([w, h]) {
 function askPassword(name, wrong) {
   const dialog = $("openDlg");
   $("openName").textContent = name;
-  $("openStatus").textContent = wrong ? "كلمة السر مش صح. جرّب تاني." : "";
+  $("openStatus").textContent = wrong ? L("كلمة السر مش صح. جرّب تاني.", "Wrong password. Try again.") : "";
   $("openPw").value = "";
   return new Promise((resolve) => {
     const finish = (value) => {
@@ -620,9 +648,8 @@ function isUntouched() {
   const blocks = state.tree.blocks;
   if (!blocks.length || (blocks.length === 1 && blocks[0].type === "paragraph" && !blocks[0].content.length)) return true;
   try {
-    const starter = JSON.parse(markdownToTree(STARTER)).tree.blocks;
     const strip = (v) => JSON.stringify(v, (k, x) => (k === "id" ? undefined : x));
-    return strip(starter) === strip(blocks);
+    return [STARTER_AR, STARTER_EN].some((m) => strip(JSON.parse(markdownToTree(m)).tree.blocks) === strip(blocks));
   } catch {
     return false;
   }
@@ -641,16 +668,16 @@ function newDocument() {
 
 async function loadImport(file, kind = importKind(file)) {
   if (!state.builder) {
-    toast("استنى لحد ما المحرك يحمّل، وبعدين جرّب تاني");
+    toast(L("استنى لحد ما المحرك يحمّل، وبعدين جرّب تاني", "Wait until the engine has loaded, then try again"));
     return;
   }
   if (!kind) {
-    toast("الملف ده مش .tmo ولا Word ‎(.docx)‎ ولا PDF ولا صفحة HTML.");
+    toast(L("الملف ده مش .tmo ولا Word ‎(.docx)‎ ولا PDF ولا صفحة HTML.", "This is not a .tmo, Word (.docx), PDF or HTML file."));
     return;
   }
   const name = KIND_NAME[kind];
   const data = new Uint8Array(await file.arrayBuffer());
-  const reading = setTimeout(() => toast(`بنقرا ملف ${name}…`, 60000), 400);
+  const reading = setTimeout(() => toast(L(`بنقرا ملف ${name}…`, `Reading the ${name} file…`), 60000), 400);
   let doc;
   let password;
   try {
@@ -668,12 +695,12 @@ async function loadImport(file, kind = importKind(file)) {
       }
     }
   } catch (e) {
-    toast(IMPORT_ERRORS[kind][e.message] || `تعذّر فتح ملف ${name}: ${e.message || e}`, 7000);
+    toast(IMPORT_ERRORS[kind][e.message] || L(`تعذّر فتح ملف ${name}: ${e.message || e}`, `Could not open the ${name} file: ${e.message || e}`), 7000);
     return;
   } finally {
     clearTimeout(reading);
   }
-  if (!isUntouched() && !confirm(`المستند اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`)) {
+  if (!isUntouched() && !confirm(L(`المستند اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`, `The document in the editor will be replaced by the ${name} file. Continue?`))) {
     hideToast();
     return;
   }
@@ -708,37 +735,37 @@ async function loadImport(file, kind = importKind(file)) {
   state.unsaved = false;
   rebuild();
   saveImages();
-  const pics = doc.images.length ? ` ومعاه ${n(doc.images.length)} صورة` : "";
+  const pics = doc.images.length ? L(` ومعاه ${n(doc.images.length)} صورة`, `, with ${n(doc.images.length)} picture${doc.images.length === 1 ? "" : "s"}`) : "";
   let note = "";
   if (doc.source === "tmo-file") {
     if (doc.signatures) {
       const count = doc.signatures === 1 ? "توقيع" : doc.signatures === 2 ? "توقيعين"
         : `${n(doc.signatures)} ${doc.signatures <= 10 ? "توقيعات" : "توقيع"}`;
-      note += ` الملف كان عليه ${count}، والتوقيع مبيتنقلش: أي تعديل بيعمل مستند جديد، ويتوقّع من جديد.`;
+      note += L(` الملف كان عليه ${count}، والتوقيع مبيتنقلش: أي تعديل بيعمل مستند جديد، ويتوقّع من جديد.`, ` The file had ${n(doc.signatures)} signature${doc.signatures === 1 ? "" : "s"}; signatures do not carry over: any edit makes a new document, to be signed again.`);
     }
     const notes = state.kept && state.kept.annotations ? state.kept.annotations.length : 0;
-    if (notes) note += " التعليقات اللي على الملف بتفضل معاه، إلا اللي على فقرة تغيّر كلامها.";
+    if (notes) note += L(" التعليقات اللي على الملف بتفضل معاه، إلا اللي على فقرة تغيّر كلامها.", " The file’s notes stay with it, except those on words you delete.");
     if (doc.encrypted) {
-      note += " الملف كان مقفول بكلمة سر، فنصه مش هيتحفظ في المتصفح كمسودة: لو قفلت الصفحة من غير ما تنزّله، التعديلات هتضيع. والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».";
+      note += L(" الملف كان مقفول بكلمة سر، فنصه مش هيتحفظ في المتصفح كمسودة: لو قفلت الصفحة من غير ما تنزّله، التعديلات هتضيع. والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».", " The file was locked, so its text is not kept in the browser as a draft: if you close the page without downloading, your edits are lost. The copy you download is unlocked unless you use “Locked copy”.");
     }
-    if (!note) note = " عدّل اللي تحبه، وبعدين نزّل الملف.";
+    if (!note) note = L(" عدّل اللي تحبه، وبعدين نزّل الملف.", " Edit what you like, then download the file.");
   } else if (doc.source === "tmo") {
-    note = " الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.";
+    note = L(" الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.", " This file was exported from TMO and carries the original inside, so it came back exactly as it was.");
   } else {
     if (doc.missing) {
       note += doc.source === "html"
-        ? ` فيه ${n(doc.missing)} صورة مش جوه الصفحة نفسها (رابطها على النت أو في فولدر جنبها)، فمكانها هيظهر وصفها.`
-        : ` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`;
+        ? L(` فيه ${n(doc.missing)} صورة مش جوه الصفحة نفسها (رابطها على النت أو في فولدر جنبها)، فمكانها هيظهر وصفها.`, ` ${n(doc.missing)} picture${doc.missing === 1 ? " is" : "s are"} not inside the page itself (linked on the web or in a folder beside it), so a description shows in ${doc.missing === 1 ? "its" : "their"} place.`)
+        : L(` فيه ${n(doc.missing)} صورة بصيغة مش مدعومة، فمكانها هيظهر وصفها.`, ` ${n(doc.missing)} picture${doc.missing === 1 ? " is" : "s are"} in an unsupported format, so a description shows in ${doc.missing === 1 ? "its" : "their"} place.`);
     }
     if (doc.unreadable.length) {
-      note += ` الصفحات دي مقدرناش نقراها: ${doc.unreadable.map(n).join("، ")}.`;
+      note += L(` الصفحات دي مقدرناش نقراها: ${doc.unreadable.map(n).join("، ")}.`, ` We could not read these pages: ${doc.unreadable.map(n).join(", ")}.`);
     }
     note += doc.source === "pdf"
-      ? " اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف."
-      : " راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.";
+      ? L(" اتبنى من صفحات الـ PDF، فراجع العناوين والقوايم والجداول قبل ما تنزّل الملف.", " It was rebuilt from the PDF’s pages, so check the headings, lists and tables before you download.")
+      : L(" راجعه وعدّل اللي تحبه، وبعدين نزّل الملف.", " Check it, edit what you like, then download the file.");
   }
-  const opened = doc.source === "tmo-file" ? "اتفتح" : "اتنقل محتوى";
-  toast(`${opened} «${file.name}»${pics}.${note}`, doc.source === "tmo" ? 5000 : 8000);
+  const opened = doc.source === "tmo-file" ? L("اتفتح", "Opened") : L("اتنقل محتوى", "Brought in");
+  toast(L(`${opened} «${file.name}»${pics}.${note}`, `${opened} “${file.name}”${pics}.${note}`), doc.source === "tmo" ? 5000 : 8000);
 }
 
 $("wordBtn").addEventListener("click", () => $("wordFile").click());
@@ -770,14 +797,14 @@ writeArea.addEventListener("drop", async (e) => {
     loadImport(file);
   } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
     const text = await file.text();
-    if (!isUntouched() && !confirm("المستند اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟")) return;
+    if (!isUntouched() && !confirm(L("المستند اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟", "The document in the editor will be replaced by the file. Continue?"))) return;
     newDocument();
     fromMarkdown(text);
     setEditor(state.visual);
     state.unsaved = true;
     rebuild();
   } else {
-    toast("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو صفحة HTML، أو ملف Markdown ‎(.md)‎");
+    toast(L("اسحب صورة، أو ملف Word ‎(.docx)‎، أو PDF، أو صفحة HTML، أو ملف Markdown ‎(.md)‎", "Drop a picture, or a Word (.docx), PDF, HTML or Markdown (.md) file"));
   }
 });
 
@@ -811,7 +838,7 @@ function pictureName(fileName) {
   const dot = fileName.lastIndexOf(".");
   const ext = dot > 0 ? fileName.slice(dot + 1).toLowerCase().replace("jpeg", "jpg") : "png";
   const stem = (dot > 0 ? fileName.slice(0, dot) : fileName)
-    .replace(/[\s()<>\[\]\\]+/g, "-").replace(/^-+|-+$/g, "") || "صورة";
+    .replace(/[\s()<>\[\]\\]+/g, "-").replace(/^-+|-+$/g, "") || L("صورة", "picture");
   let name = `${stem}.${ext}`;
   for (let i = 2; state.images.has(name); i++) name = `${stem}-${i}.${ext}`;
   return name;
@@ -822,9 +849,9 @@ async function addPictures(files) {
   const added = [];
   for (const file of files) {
     const data = new Uint8Array(await file.arrayBuffer());
-    const name = pictureName(file.name || "صورة.png");
+    const name = pictureName(file.name || L("صورة.png", "picture.png"));
     if (!state.builder.setImage(name, data, 0)) {
-      toast(`«${file.name}» مش صورة PNG أو JPEG أو WebP، أو أكبر من المسموح`, 5000);
+      toast(L(`«${file.name}» مش صورة PNG أو JPEG أو WebP، أو أكبر من المسموح`, `“${file.name}” is not a PNG, JPEG or WebP picture, or it is too large`), 5000);
       continue;
     }
     state.images.set(name, { data, width: 0 });
@@ -834,7 +861,7 @@ async function addPictures(files) {
   if (state.visual) {
     insertPictures(added);
     saveImages();
-    toast("اضغط على الصورة علشان تكتب وصفها (ده اللي بيتقري لمكفوفي البصر)، وتغيّر حجمها أو تلفّها أو تحطها أمام النص أو خلفه.", 7000);
+    toast(L("اضغط على الصورة علشان تكتب وصفها (ده اللي بيتقري لمكفوفي البصر)، وتغيّر حجمها أو تلفّها أو تحطها أمام النص أو خلفه.", "Click the picture to describe it (this is what screen readers read out), resize or turn it, or put it in front of or behind the text."), 7000);
     return;
   }
   // Each picture becomes its own line, with the description selected so it
@@ -845,12 +872,13 @@ async function addPictures(files) {
   const end = editor.value.indexOf("\n", editor.selectionEnd);
   const lineEnd = end < 0 ? editor.value.length : end;
   editor.setSelectionRange(lineEnd, lineEnd);
-  const text = added.map((name) => `![وصف الصورة](${name})`).join("\n\n");
+  const describe = L("وصف الصورة", "picture description");
+  const text = added.map((name) => `![${describe}](${name})`).join("\n\n");
   block(text);
-  const at = editor.value.lastIndexOf(`![وصف الصورة](${added[added.length - 1]})`);
-  if (at >= 0) editor.setSelectionRange(at + 2, at + 2 + "وصف الصورة".length);
+  const at = editor.value.lastIndexOf(`![${describe}](${added[added.length - 1]})`);
+  if (at >= 0) editor.setSelectionRange(at + 2, at + 2 + describe.length);
   saveImages();
-  toast("اكتب وصف للصورة مكان «وصف الصورة»: ده اللي بيتقري لمكفوفي البصر وبيظهر لو الصورة مفتحتش", 6000);
+  toast(L("اكتب وصف للصورة مكان «وصف الصورة»: ده اللي بيتقري لمكفوفي البصر وبيظهر لو الصورة مفتحتش", "Replace “picture description” with what the picture shows: screen readers read it out, and it shows if the picture cannot"), 6000);
 }
 
 $("imageFile").addEventListener("change", (e) => {
@@ -865,7 +893,7 @@ for (const target of [$("src"), $("wys")]) target.addEventListener("paste", (e) 
   if (!files.length) return;
   e.preventDefault();
   addPictures(files.map((f, i) => (f.name && f.name !== "image.png")
-    ? f : new File([f], `صورة-ملصقة-${Date.now()}-${i}.png`, { type: f.type })));
+    ? f : new File([f], L(`صورة-ملصقة-${Date.now()}-${i}.png`, `pasted-picture-${Date.now()}-${i}.png`), { type: f.type })));
 });
 
 // Images and attached files are kept with the draft in IndexedDB (they
@@ -975,13 +1003,13 @@ function block(text) {
 const FORMATS = {
   h1: () => prefixLines("# "),
   h2: () => prefixLines("## "),
-  bold: () => wrap("**", "**", "نص عريض"),
+  bold: () => wrap("**", "**", L("نص عريض", "bold text")),
   ul: () => prefixLines("- "),
   ol: () => prefixLines((i) => `${i + 1}. `),
   quote: () => prefixLines("> "),
-  code: () => block("```\nكود هنا\n```"),
-  table: () => block("| العمود الأول | العمود الثاني |\n|---|---|\n| خانة | خانة |"),
-  link: () => wrap("[", "](https://)", "نص الرابط"),
+  code: () => block(L("```\nكود هنا\n```", "```\ncode here\n```")),
+  table: () => block(L("| العمود الأول | العمود الثاني |\n|---|---|\n| خانة | خانة |", "| First column | Second column |\n|---|---|\n| Cell | Cell |")),
+  link: () => wrap("[", "](https://)", L("نص الرابط", "link text")),
   image: () => $("imageFile").click(),
 };
 
@@ -1015,6 +1043,17 @@ function pictureUrl(name) {
 
 const NO_PICTURE = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#e8edf2"/></svg>');
 
+// The editor's direction: the one chosen, or with "Automatic" the
+// direction of the document's first letter (the interface's when empty),
+// the same rule the pages are laid out by.
+function setEditorDir() {
+  const d = $("dir").value;
+  const first = d === "auto" && wys.textContent.match(/[A-Za-z֐-ࣿ]/);
+  const rtl = d === "auto" ? (first ? !/[A-Za-z]/.test(first[0]) : !EN) : d === "rtl";
+  wys.dir = rtl ? "rtl" : "ltr";
+  wys.lang = rtl ? "ar" : "en";
+}
+
 // Shows the document on the page.
 function renderVisual() {
   const picture = (i) => {
@@ -1022,7 +1061,7 @@ function renderVisual() {
     return name ? { url: pictureUrl(name) || NO_PICTURE, name } : null;
   };
   treeToDom(state.tree, wys, picture, state.store);
-  wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
+  setEditorDir();
   caret = null;
   tidyNotes(true);
   undoLog.reset();
@@ -1068,13 +1107,13 @@ $("editMd").addEventListener("click", () => {
       readEditor();
       state.dirty = false;
     }
-    if (!markdownKeeps() && !confirm("صيغة Markdown مش بتشيل كل حاجة في المستند ده (زي الخطوط والمسافات والخانات المدموجة والأجزاء الثابتة والتعليقات). تقدر تشوفه بيها، بس لو كتبت فيها الحاجات دي هتضيع.\n\nنكمّل؟")) return;
+    if (!markdownKeeps() && !confirm(L("صيغة Markdown مش بتشيل كل حاجة في المستند ده (زي الخطوط والمسافات والخانات المدموجة والأجزاء الثابتة والتعليقات). تقدر تشوفه بيها، بس لو كتبت فيها الحاجات دي هتضيع.\n\nنكمّل؟", "Markdown cannot hold everything in this document (such as fonts, spacing, merged cells, fixed parts and notes). You can look at it that way, but if you type in Markdown, those things will be lost.\n\nContinue?"))) return;
     setEditor(false);
     $("src").focus();
   }
 });
 $("dir").addEventListener("change", () => {
-  wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
+  setEditorDir();
 });
 
 // A locked block says what it is.
@@ -1084,7 +1123,7 @@ wys.addEventListener("dblclick", async (e) => {
   if (!box) return;
   e.preventDefault();
   if (await editBlock(box)) return;
-  toast("الجزء ده بيفضل زي ما هو في الملف. تقدر تمسحه، أو تكتب قبله وبعده.", 4000);
+  toast(L("الجزء ده بيفضل زي ما هو في الملف. تقدر تمسحه، أو تكتب قبله وبعده.", "This part stays as it is in the file. You can delete it, or write before and after it."), 4000);
 });
 
 // Pasting text keeps the words and drops the look it came with.
@@ -1115,7 +1154,7 @@ function insertPictures(names) {
   for (const name of names) {
     const url = pictureUrl(name);
     const img = document.createElement("img");
-    img.alt = "وصف الصورة";
+    img.alt = L("وصف الصورة", "picture description");
     img.dataset.src = name;
     img.src = url;
     const p = document.createElement("p");
@@ -1155,15 +1194,15 @@ const VISUAL_FORMATS = {
   table: () =>
     command(
       "insertHTML",
-      "<table><thead><tr><th>العمود الأول</th><th>العمود الثاني</th></tr></thead><tbody><tr><td>خانة</td><td>خانة</td></tr></tbody></table><p><br></p>",
+      L("<table><thead><tr><th>العمود الأول</th><th>العمود الثاني</th></tr></thead><tbody><tr><td>خانة</td><td>خانة</td></tr></tbody></table><p><br></p>", "<table><thead><tr><th>First column</th><th>Second column</th></tr></thead><tbody><tr><td>Cell</td><td>Cell</td></tr></tbody></table><p><br></p>"),
     ),
   link: () => {
     refocus();
     const sel = getSelection();
-    const url = prompt("عنوان الرابط (https://…)", "https://");
+    const url = prompt(L("عنوان الرابط (https://…)", "Link address (https://…)"), "https://");
     if (!url) return;
     if (!/^(https?:\/\/|mailto:|#)/i.test(url.trim())) {
-      toast("الرابط لازم يبدأ بـ https:// أو http:// أو mailto:", 4000);
+      toast(L("الرابط لازم يبدأ بـ https:// أو http:// أو mailto:", "A link must start with https://, http:// or mailto:"), 4000);
       return;
     }
     if (sel.isCollapsed) command("insertHTML", `<a href="${url.trim().replace(/"/g, "%22")}">${url.trim().replace(/</g, "&lt;")}</a>`);
@@ -1395,14 +1434,14 @@ function insertPageBreak() {
 }
 
 function insertTable(rows, cols) {
-  const cell = (tag) => `<${tag}>${tag === "th" ? "العنوان" : "خانة"}</${tag}>`;
+  const cell = (tag) => `<${tag}>${tag === "th" ? L("العنوان", "Heading") : L("خانة", "Cell")}</${tag}>`;
   const row = (tag) => `<tr>${Array.from({ length: cols }, () => cell(tag)).join("")}</tr>`;
   command("insertHTML", `<table><thead>${row("th")}</thead><tbody>${Array.from({ length: rows - 1 }, () => row("td")).join("")}</tbody></table><p><br></p>`);
 }
 
 function mdTable(rows, cols) {
   const line = (t) => `| ${Array.from({ length: cols }, () => t).join(" | ")} |`;
-  block([line("العنوان"), `|${"---|".repeat(cols)}`, ...Array.from({ length: rows - 1 }, () => line("خانة"))].join("\n"));
+  block([line(L("العنوان", "Heading")), `|${"---|".repeat(cols)}`, ...Array.from({ length: rows - 1 }, () => line(L("خانة", "Cell")))].join("\n"));
 }
 
 function wrapSpan(css, placeholder) {
@@ -1451,9 +1490,9 @@ Object.assign(VISUAL_FORMATS, {
 for (const [name, v] of Object.entries(ALIGN_VALUES)) VISUAL_FORMATS[name] = () => styleBlocks("textAlign", v === "start" ? "" : v);
 
 Object.assign(FORMATS, {
-  italic: () => wrap("*", "*", "نص مائل"),
-  underline: () => wrap("<u>", "</u>", "نص مسطّر"),
-  strike: () => wrap("~~", "~~", "نص مشطوب"),
+  italic: () => wrap("*", "*", L("نص مائل", "italic text")),
+  underline: () => wrap("<u>", "</u>", L("نص مسطّر", "underlined text")),
+  strike: () => wrap("~~", "~~", L("نص مشطوب", "struck-out text")),
   sup: () => wrap("<sup>", "</sup>", "2"),
   sub: () => wrap("<sub>", "</sub>", "2"),
   hr: () => block("---"),
@@ -1474,14 +1513,14 @@ Object.assign(FORMATS, {
   color: (value) => {
     lastColor = value;
     $("colorSwatch").style.setProperty("--sw", value);
-    wrapSpan(`color:${value}`, "نص ملوّن");
+    wrapSpan(`color:${value}`, L("نص ملوّن", "coloured text"));
   },
   highlight: (value) => {
     if (value !== "transparent") lastShade = value;
     $("highlightSwatch").style.setProperty("--sw", value === "transparent" ? "#FFF59D" : value);
-    if (value !== "transparent") wrapSpan(`background-color:${value}`, "نص مميّز");
+    if (value !== "transparent") wrapSpan(`background-color:${value}`, L("نص مميّز", "highlighted text"));
   },
-  size: (pt) => pt && wrapSpan(`font-size:${pt}pt`, "نص"),
+  size: (pt) => pt && wrapSpan(`font-size:${pt}pt`, L("نص", "text")),
   line: (v) => mdBlockStyle("line-height", v === "1" ? "" : v),
   blockType: (tag) => {
     const marks = { p: "", h1: "# ", h2: "## ", h3: "### ", blockquote: "> " };
@@ -1490,13 +1529,13 @@ Object.assign(FORMATS, {
   },
   table: (rows, cols) => mdTable(rows, cols),
   font: (family) => {
-    wrapSpan(`font-family:${family}`, "نص");
+    wrapSpan(`font-family:${family}`, L("نص", "text"));
     if (FONT_FILES[family]) loadFont(family).then(() => schedule(false));
   },
 });
 // What only the page can do.
 for (const name of ["indentMore", "indentLess", "pageBreak", "spacing"]) {
-  FORMATS[name] = () => toast("الزرار ده بيشتغل في الكتابة المرئية: دوس «مرئي»", 4000);
+  FORMATS[name] = () => toast(L("الزرار ده بيشتغل في الكتابة المرئية: دوس «مرئي»", "This button works in visual writing: press “Visual”"), 4000);
 }
 for (const [name, v] of Object.entries(ALIGN_VALUES)) FORMATS[name] = () => mdBlockStyle("text-align", v === "start" ? "" : v);
 
@@ -1539,14 +1578,14 @@ function colorPop(kind, button) {
     const pick = document.createElement("input");
     pick.type = "color";
     pick.value = shades ? lastShade : lastColor;
-    pick.setAttribute("aria-label", "لون آخر");
+    pick.setAttribute("aria-label", L("لون آخر", "Another colour"));
     pick.addEventListener("change", () => {
       closePop();
       (state.visual ? VISUAL_FORMATS : FORMATS)[kind](pick.value.toUpperCase());
     });
-    row.append(pick, Object.assign(document.createElement("span"), { textContent: "لون آخر" }));
+    row.append(pick, Object.assign(document.createElement("span"), { textContent: L("لون آخر", "Another colour") }));
     if (shades) {
-      const none = Object.assign(document.createElement("button"), { type: "button", textContent: "بدون تمييز" });
+      const none = Object.assign(document.createElement("button"), { type: "button", textContent: L("بدون تمييز", "No highlight") });
       none.addEventListener("click", () => {
         closePop();
         (state.visual ? VISUAL_FORMATS : FORMATS).highlight("transparent");
@@ -1569,13 +1608,13 @@ function spacingPop(button) {
       const input = Object.assign(document.createElement("input"), { type: "number", min: prop === "textIndent" ? -72 : 0, max: 144, step: 1, inputMode: "numeric" });
       input.value = first ? Math.round(parseFloat(first.style[prop]) || 0) : 0;
       input.dataset.prop = prop;
-      l.append(label, input, Object.assign(document.createElement("span"), { textContent: "نقطة" }));
+      l.append(label, input, Object.assign(document.createElement("span"), { textContent: L("نقطة", "pt") }));
       form.append(l);
     };
-    field("قبل الفقرة", "marginTop");
-    field("بعد الفقرة", "marginBottom");
-    field("بداية السطر الأول", "textIndent");
-    const go = Object.assign(document.createElement("button"), { type: "submit", className: "primary small", textContent: "تطبيق" });
+    field(L("قبل الفقرة", "Before the paragraph"), "marginTop");
+    field(L("بعد الفقرة", "After the paragraph"), "marginBottom");
+    field(L("بداية السطر الأول", "First-line indent"), "textIndent");
+    const go = Object.assign(document.createElement("button"), { type: "submit", className: "primary small", textContent: L("تطبيق", "Apply") });
     form.append(go);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -1598,7 +1637,7 @@ function tablePop(button) {
   openPop(button, (box) => {
     const grid = document.createElement("div");
     grid.className = "grid";
-    const label = Object.assign(document.createElement("div"), { className: "size-label", textContent: "اختر حجم الجدول" });
+    const label = Object.assign(document.createElement("div"), { className: "size-label", textContent: L("اختر حجم الجدول", "Choose the table size") });
     const cells = [];
     for (let r = 1; r <= 6; r++)
       for (let c = 1; c <= 8; c++) {
@@ -1610,7 +1649,7 @@ function tablePop(button) {
       }
     const mark = (r, c) => {
       cells.forEach((i) => i.classList.toggle("on", +i.dataset.r <= r && +i.dataset.c <= c));
-      label.textContent = r ? `${c} أعمدة × ${r} صفوف` : "اختر حجم الجدول";
+      label.textContent = r ? L(`${c} أعمدة × ${r} صفوف`, `${c} columns × ${r} rows`) : L("اختر حجم الجدول", "Choose the table size");
     };
     grid.addEventListener("mouseover", (e) => e.target.dataset.r && mark(+e.target.dataset.r, +e.target.dataset.c));
     grid.addEventListener("click", (e) => {
@@ -1779,7 +1818,8 @@ let picked = null;
 const frame = document.createElement("div");
 frame.className = "pic-frame";
 frame.hidden = true;
-frame.innerHTML = '<i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><b data-h="turn" title="لف الصورة"></b>';
+frame.innerHTML = '<i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><b data-h="turn"></b>';
+  frame.querySelector("b").title = L("لف الصورة", "Turn the picture");
 document.body.append(frame);
 
 // Lengths in the editor: a CSS pixel is 3/4 pt, 75 tu.
@@ -1912,47 +1952,47 @@ function picturePanel(img) {
     return b;
   };
   const wrap = img.dataset.wrap || "";
-  row("المكان",
-    btn("مع النص", "الصورة في سطرها، والكلام فوقها وتحتها", () => setPicture(img, { wrap: null, position: null }), !wrap),
-    btn("أمام النص", "فوق الكلام، وتقدر تسحبها لأي مكان في الصفحة", () => setPicture(img, { wrap: "front" }), wrap === "front"),
-    btn("خلف النص", "تحت الكلام زي العلامة المائية، وتقدر تسحبها لأي مكان", () => setPicture(img, { wrap: "behind" }), wrap === "behind"));
+  row(L("المكان", "Place"),
+    btn(L("مع النص", "In line"), L("الصورة في سطرها، والكلام فوقها وتحتها", "The picture sits in its line, with text above and below"), () => setPicture(img, { wrap: null, position: null }), !wrap),
+    btn(L("أمام النص", "In front of text"), L("فوق الكلام، وتقدر تسحبها لأي مكان في الصفحة", "Over the text; you can drag it anywhere on the page"), () => setPicture(img, { wrap: "front" }), wrap === "front"),
+    btn(L("خلف النص", "Behind text"), L("تحت الكلام زي العلامة المائية، وتقدر تسحبها لأي مكان", "Under the text, like a watermark; you can drag it anywhere"), () => setPicture(img, { wrap: "behind" }), wrap === "behind"));
   // Width in cm, and quick sizes as parts of the line.
   const body = bodyBox();
   const cm = Object.assign(document.createElement("input"), { type: "number", min: 0.5, max: 60, step: 0.1, inputMode: "decimal" });
   const now = parseInt(img.dataset.width, 10) || img.offsetWidth * TU_PER_PX;
   cm.value = Math.round((now / 7200) * 2.54 * 10) / 10;
-  cm.setAttribute("aria-label", "العرض بالسنتيمتر");
+  cm.setAttribute("aria-label", L("العرض بالسنتيمتر", "Width in centimetres"));
   cm.addEventListener("change", () => setPicture(img, { width: String(Math.round((+cm.value / 2.54) * 7200)) }));
-  const part = (f, label) => btn(label, `${label} من عرض السطر`, () => setPicture(img, { width: String(Math.round(body.width * f)) }));
-  row("العرض", cm, Object.assign(document.createElement("span"), { textContent: "سم" }), part(0.25, "ربع"), part(0.5, "نص"), part(1, "كامل"));
+  const part = (f, label) => btn(label, L(`${label} من عرض السطر`, `${label} of the line width`), () => setPicture(img, { width: String(Math.round(body.width * f)) }));
+  row(L("العرض", "Width"), cm, Object.assign(document.createElement("span"), { textContent: L("سم", "cm") }), part(0.25, L("ربع", "Quarter")), part(0.5, L("نص", "Half")), part(1, L("كامل", "Full")));
   const turn = (d) => () => setPicture(img, { rotate: String(((((parseInt(img.dataset.rotate, 10) || 0) + d) % 360) + 360) % 360 || "") });
   const deg = Object.assign(document.createElement("input"), { type: "number", min: 0, max: 359, step: 1, value: parseInt(img.dataset.rotate, 10) || 0 });
-  deg.setAttribute("aria-label", "زاوية اللف بالدرجات");
+  deg.setAttribute("aria-label", L("زاوية اللف بالدرجات", "Turn angle in degrees"));
   deg.addEventListener("change", () => setPicture(img, { rotate: String(((Math.round(+deg.value) % 360) + 360) % 360 || "") }));
-  row("اللف", btn("↺", "لف ربع لفة عكس عقارب الساعة", turn(-90)), btn("↻", "لف ربع لفة مع عقارب الساعة", turn(90)), deg, Object.assign(document.createElement("span"), { textContent: "درجة" }));
-  const alt = Object.assign(document.createElement("input"), { type: "text", value: img.getAttribute("alt") || "", placeholder: "اكتب إيه اللي في الصورة", dir: "auto" });
+  row(L("اللف", "Turn"), btn("↺", L("لف ربع لفة عكس عقارب الساعة", "Quarter turn anticlockwise"), turn(-90)), btn("↻", L("لف ربع لفة مع عقارب الساعة", "Quarter turn clockwise"), turn(90)), deg, Object.assign(document.createElement("span"), { textContent: L("درجة", "degrees") }));
+  const alt = Object.assign(document.createElement("input"), { type: "text", value: img.getAttribute("alt") || "", placeholder: L("اكتب إيه اللي في الصورة", "Say what the picture shows"), dir: "auto" });
   alt.addEventListener("input", () => {
     img.setAttribute("alt", alt.value);
     wys.dispatchEvent(new Event("input"));
   });
-  row("الوصف", alt);
+  row(L("الوصف", "Description"), alt);
   let capText = "";
   try {
     capText = JSON.parse(img.dataset.caption || "[]").map((x) => x.text).join("");
   } catch {
     capText = "";
   }
-  const cap = Object.assign(document.createElement("input"), { type: "text", value: capText, placeholder: "كلام يظهر تحت الصورة (اختياري)", dir: "auto" });
+  const cap = Object.assign(document.createElement("input"), { type: "text", value: capText, placeholder: L("كلام يظهر تحت الصورة (اختياري)", "Text under the picture (optional)"), dir: "auto" });
   cap.addEventListener("input", () => {
     if (cap.value.trim()) img.dataset.caption = JSON.stringify([{ text: cap.value }]);
     else delete img.dataset.caption;
     wys.dispatchEvent(new Event("input"));
   });
-  row("التعليق", cap);
+  row(L("التعليق", "Caption"), cap);
   const acts = document.createElement("div");
   acts.className = "prow acts";
-  if (img.dataset.position) acts.append(btn("رجّعها لمكانها في النص", "تبقى عند الفقرة اللي هي فيها", () => setPicture(img, { position: null })));
-  acts.append(btn("مسح الصورة", "تتشال من المستند", () => {
+  if (img.dataset.position) acts.append(btn(L("رجّعها لمكانها في النص", "Back to its place in the text"), L("تبقى عند الفقرة اللي هي فيها", "It stays with its paragraph"), () => setPicture(img, { position: null })));
+  acts.append(btn(L("مسح الصورة", "Delete picture"), L("تتشال من المستند", "Removes it from the document"), () => {
     const p = img.closest("p.pic") || img;
     pick(null);
     closePop();
@@ -1960,7 +2000,7 @@ function picturePanel(img) {
     wys.dispatchEvent(new Event("input"));
   }));
   box.append(acts);
-  if (wrap) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "اسحب الصورة على الصفحة اللي جنبك علشان تحطها في أي مكان." }));
+  if (wrap) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: L("اسحب الصورة على الصفحة اللي جنبك علشان تحطها في أي مكان.", "Drag the picture on the page preview to put it anywhere.") }));
   pop.append(box);
   pop.hidden = false;
   const r = img.getBoundingClientRect();
@@ -1996,7 +2036,7 @@ $("sheets").addEventListener("pointerdown", (e) => {
     pick(img);
     img.scrollIntoView({ block: "nearest" });
     picturePanel(img);
-    toast("علشان تحرّك الصورة بحرية، خليها «أمام النص» أو «خلف النص».", 4500);
+    toast(L("علشان تحرّك الصورة بحرية، خليها «أمام النص» أو «خلف النص».", "To move a picture freely, set it “In front of text” or “Behind text”."), 4500);
     return;
   }
   e.preventDefault();
@@ -2058,7 +2098,7 @@ const tbar = document.createElement("div");
 tbar.className = "tbl-bar";
 tbar.hidden = true;
 tbar.setAttribute("role", "toolbar");
-tbar.setAttribute("aria-label", "أدوات الجدول");
+tbar.setAttribute("aria-label", L("أدوات الجدول", "Table tools"));
 document.body.append(tbar);
 const tmenu = document.createElement("div");
 tmenu.className = "tbl-menu";
@@ -2309,28 +2349,28 @@ function showBar() {
     };
     const act = (name) => () => tableDo(TABLE_ACTIONS[name]);
     group(
-      barButton("صف فوق", "إضافة صف فوق الصف ده", ICON.rowAbove, act("rowAbove")),
-      barButton("صف تحت", "إضافة صف تحت الصف ده (أو Tab في آخر خانة)", ICON.rowBelow, act("rowBelow")),
-      barButton(rtl ? "عمود يمين" : "عمود شمال", `إضافة عمود على ${rtl ? "يمين" : "شمال"} العمود ده`, rtl ? ICON.colRight : ICON.colLeft, act("colStart")),
-      barButton(rtl ? "عمود شمال" : "عمود يمين", `إضافة عمود على ${rtl ? "شمال" : "يمين"} العمود ده`, rtl ? ICON.colLeft : ICON.colRight, act("colEnd")),
+      barButton(L("صف فوق", "Row above"), L("إضافة صف فوق الصف ده", "Add a row above this one"), ICON.rowAbove, act("rowAbove")),
+      barButton(L("صف تحت", "Row below"), L("إضافة صف تحت الصف ده (أو Tab في آخر خانة)", "Add a row below this one (or Tab in the last cell)"), ICON.rowBelow, act("rowBelow")),
+      barButton(rtl ? L("عمود يمين", "Column right") : L("عمود شمال", "Column left"), L(`إضافة عمود على ${rtl ? "يمين" : "شمال"} العمود ده`, `Add a column to the ${rtl ? "right" : "left"} of this one`), rtl ? ICON.colRight : ICON.colLeft, act("colStart")),
+      barButton(rtl ? L("عمود شمال", "Column left") : L("عمود يمين", "Column right"), L(`إضافة عمود على ${rtl ? "شمال" : "يمين"} العمود ده`, `Add a column to the ${rtl ? "left" : "right"} of this one`), rtl ? ICON.colLeft : ICON.colRight, act("colEnd")),
     );
     group(
-      barButton("دمج", t.many ? "دمج الخانات المحددة في خانة واحدة" : "حدّد كذا خانة بالسحب عليها علشان تدمجها", ICON.merge, act("merge"), { disabled: !t.many }),
-      barButton("فصل", "رجّع الخانة المدموجة خانات منفصلة", ICON.split, act("split"), { disabled: t.many || (t.cell.rs === 1 && t.cell.cs === 1) }),
+      barButton(L("دمج", "Merge"), t.many ? L("دمج الخانات المحددة في خانة واحدة", "Merge the selected cells into one") : L("حدّد كذا خانة بالسحب عليها علشان تدمجها", "Drag across several cells to select them, then merge"), ICON.merge, act("merge"), { disabled: !t.many }),
+      barButton(L("فصل", "Split"), L("رجّع الخانة المدموجة خانات منفصلة", "Split the merged cell back into separate cells"), ICON.split, act("split"), { disabled: t.many || (t.cell.rs === 1 && t.cell.cs === 1) }),
     );
-    const shadeBtn = barButton("تظليل", "لون خلفية الخانات", ICON.shade, (e, b) => openMenu(b, shadeMenu), { menu: true });
+    const shadeBtn = barButton(L("تظليل", "Shading"), L("لون خلفية الخانات", "Cell background colour"), ICON.shade, (e, b) => openMenu(b, shadeMenu), { menu: true });
     shadeBtn.dataset.key = "shade";
-    const alignBtn = barButton("المحاذاة", "مكان الكلام في الخانة: فوق، في النص، تحت", "M4 4h16M4 20h16M8 9h8M8 15h8", (e, b) => openMenu(b, alignMenu), { menu: true });
+    const alignBtn = barButton(L("المحاذاة", "Align"), L("مكان الكلام في الخانة: فوق، في النص، تحت", "Where text sits in the cell: top, middle, bottom"), "M4 4h16M4 20h16M8 9h8M8 15h8", (e, b) => openMenu(b, alignMenu), { menu: true });
     alignBtn.dataset.key = "align";
     group(shadeBtn, alignBtn);
-    const borderBtn = barButton("الحدود", "شكل خطوط الجدول", ICON.border, (e, b) => openMenu(b, borderMenu), { menu: true });
+    const borderBtn = barButton(L("الحدود", "Borders"), L("شكل خطوط الجدول", "The table’s lines"), ICON.border, (e, b) => openMenu(b, borderMenu), { menu: true });
     borderBtn.dataset.key = "border";
     group(
-      barButton("صف عناوين", "أول صف عناوين بخط عريض، ويتكرر فوق الجدول في كل صفحة", ICON.header, act("header"), { pressed: t.g.header > 0 }),
-      barButton("أعمدة متساوية", "كل الأعمدة بنفس العرض (وتقدر تسحب حافة أي عمود)", ICON.even, act("even")),
+      barButton(L("صف عناوين", "Header row"), L("أول صف عناوين بخط عريض، ويتكرر فوق الجدول في كل صفحة", "The first row is bold headings, repeated at the top of the table on every page"), ICON.header, act("header"), { pressed: t.g.header > 0 }),
+      barButton(L("أعمدة متساوية", "Even columns"), L("كل الأعمدة بنفس العرض (وتقدر تسحب حافة أي عمود)", "All columns the same width (you can also drag any column’s edge)"), ICON.even, act("even")),
       borderBtn,
     );
-    const delBtn = barButton("مسح", "مسح صفوف أو أعمدة أو الجدول", ICON.del, (e, b) => openMenu(b, (m) => {
+    const delBtn = barButton(L("مسح", "Delete"), L("مسح صفوف أو أعمدة أو الجدول", "Delete rows, columns or the table"), ICON.del, (e, b) => openMenu(b, (m) => {
       const item = (text, name) => {
         const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
         i.addEventListener("click", () => {
@@ -2339,10 +2379,10 @@ function showBar() {
         });
         m.append(i);
       };
-      item(rows > 1 ? `مسح الصفوف (${rows})` : "مسح الصف", "delRows");
-      item(cols > 1 ? `مسح الأعمدة (${cols})` : "مسح العمود", "delCols");
-      item(t.many ? "تفريغ الخانات المحددة" : "تفريغ الخانة", "clearCells");
-      item("مسح الجدول كله", "delTable");
+      item(rows > 1 ? L(`مسح الصفوف (${rows})`, `Delete rows (${rows})`) : L("مسح الصف", "Delete row"), "delRows");
+      item(cols > 1 ? L(`مسح الأعمدة (${cols})`, `Delete columns (${cols})`) : L("مسح العمود", "Delete column"), "delCols");
+      item(t.many ? L("تفريغ الخانات المحددة", "Empty the selected cells") : L("تفريغ الخانة", "Empty the cell"), "clearCells");
+      item(L("مسح الجدول كله", "Delete the whole table"), "delTable");
     }), { menu: true });
     delBtn.dataset.key = "delete";
     delBtn.classList.add("danger");
@@ -2359,7 +2399,7 @@ function shadeMenu(m) {
   row.className = "swatches";
   const colors = ["", "#F2F4F7", "#E3F2FD", "#E8F5E9", "#FFF8E1", "#FCE4EC", "#EDE7F6", "#FFE0B2", "#D0D7DE", "#0E3B43"];
   for (const c of colors) {
-    const b = Object.assign(document.createElement("button"), { type: "button", title: c ? c : "من غير تظليل" });
+    const b = Object.assign(document.createElement("button"), { type: "button", title: c ? c : L("من غير تظليل", "No shading") });
     b.className = c ? "sw" : "sw none";
     if (c) b.style.background = c;
     b.setAttribute("aria-pressed", String((now || "") === c));
@@ -2369,7 +2409,7 @@ function shadeMenu(m) {
     });
     row.append(b);
   }
-  const pick = Object.assign(document.createElement("input"), { type: "color", value: now || "#E3F2FD", title: "لون تاني" });
+  const pick = Object.assign(document.createElement("input"), { type: "color", value: now || "#E3F2FD", title: L("لون تاني", "Another colour") });
   pick.addEventListener("change", () => {
     closeMenu();
     shade(pick.value);
@@ -2381,7 +2421,7 @@ function shadeMenu(m) {
 function alignMenu(m) {
   const t = current();
   const now = t ? t.cell.el.style.verticalAlign || "top" : "top";
-  for (const [v, text] of [["top", "فوق"], ["middle", "في النص"], ["bottom", "تحت"]]) {
+  for (const [v, text] of [["top", L("فوق", "Top")], ["middle", L("في النص", "Middle")], ["bottom", L("تحت", "Bottom")]]) {
     const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
     i.setAttribute("aria-pressed", String(now === v));
     i.addEventListener("click", () => {
@@ -2395,7 +2435,7 @@ function alignMenu(m) {
 function borderMenu(m) {
   const t = current();
   const now = t ? borderName(grid.borderOf(t.table)) : "normal";
-  for (const [v, text] of [["normal", "خطوط عادية"], ["thick", "خطوط سميكة"], ["none", "من غير خطوط"]]) {
+  for (const [v, text] of [["normal", L("خطوط عادية", "Normal lines")], ["thick", L("خطوط سميكة", "Thick lines")], ["none", L("من غير خطوط", "No lines")]]) {
     const i = Object.assign(document.createElement("button"), { type: "button", textContent: text });
     i.setAttribute("aria-pressed", String(now === v));
     i.addEventListener("click", () => {
@@ -2633,7 +2673,7 @@ function tidyNotes(initial = false) {
   }
   for (const [id, box] of boxes) {
     const label = box.querySelector(".raw-label");
-    if (label && box.isConnected && order.has(id)) label.textContent = `حاشية ${live.find((r) => noteOf(r) === id).textContent}`;
+    if (label && box.isConnected && order.has(id)) label.textContent = `${L("حاشية", "Footnote")} ${live.find((r) => noteOf(r) === id).textContent}`;
   }
 }
 wys.addEventListener("input", () => tidyNotes());
@@ -2641,7 +2681,7 @@ wys.addEventListener("input", () => tidyNotes());
 /** A short dialog for one block. `fill(form)` adds its inputs and returns a
  *  function that reads them into a block, or null while something is
  *  missing. Resolves with the block, or null when cancelled. */
-function blockDialog(title, fill, okText = "إدراج") {
+function blockDialog(title, fill, okText = L("إدراج", "Insert")) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     dlg.className = "lock setup blk";
@@ -2657,7 +2697,7 @@ function blockDialog(title, fill, okText = "إدراج") {
     const acts = document.createElement("div");
     acts.className = "dlg-actions";
     const ok = Object.assign(document.createElement("button"), { type: "submit", className: "primary small", textContent: okText });
-    const no = Object.assign(document.createElement("button"), { type: "button", className: "text", textContent: "إلغاء" });
+    const no = Object.assign(document.createElement("button"), { type: "button", className: "text", textContent: L("إلغاء", "Cancel") });
     acts.append(ok, no);
     form.append(err, acts);
     dlg.append(form);
@@ -2692,13 +2732,13 @@ const el = (tag, props = {}) => Object.assign(document.createElement(tag), props
 
 function footnoteDialog(old) {
   const text = old ? old.blocks.map((b) => (b.content || []).map((s) => s.text).join("")).join("\n") : "";
-  return blockDialog(old ? "تعديل الحاشية" : "حاشية", (body) => {
-    body.append(el("p", { textContent: "الكلام ده بيظهر تحت الصفحة بخط أصغر، والرقم بيظهر مكان المؤشر في النص." }));
-    const ta = el("textarea", { rows: 4, value: text, dir: "auto", placeholder: "اكتب الحاشية هنا" });
+  return blockDialog(old ? L("تعديل الحاشية", "Edit footnote") : L("حاشية", "Footnote"), (body) => {
+    body.append(el("p", { textContent: L("الكلام ده بيظهر تحت الصفحة بخط أصغر، والرقم بيظهر مكان المؤشر في النص.", "This text shows at the bottom of the page in smaller type, and its number shows where the cursor is.") }));
+    const ta = el("textarea", { rows: 4, value: text, dir: "auto", placeholder: L("اكتب الحاشية هنا", "Write the footnote here") });
     body.append(ta);
     return () => {
       const lines = ta.value.split("\n").map((x) => x.trim()).filter(Boolean);
-      if (!lines.length) return "اكتب كلام الحاشية الأول.";
+      if (!lines.length) return L("اكتب كلام الحاشية الأول.", "Write the footnote’s text first.");
       const keep = old ? old.blocks : [];
       const blocks = lines.map((t, i) => {
         const was = keep[i] && keep[i].type === "paragraph" ? keep[i] : null;
@@ -2706,25 +2746,25 @@ function footnoteDialog(old) {
       });
       return { ...(old || {}), type: "footnote", id: old ? old.id : newId("fn"), blocks };
     };
-  }, old ? "حفظ" : "إدراج");
+  }, old ? L("حفظ", "Save") : L("إدراج", "Insert"));
 }
 
 function tocDialog(old) {
-  return blockDialog(old ? "تعديل فهرس المحتويات" : "فهرس المحتويات", (body) => {
-    body.append(el("p", { textContent: "الفهرس بيتعمل لوحده من العناوين اللي في المستند، بأرقام صفحاتها، وكل سطر فيه بيوديك لعنوانه." }));
+  return blockDialog(old ? L("تعديل فهرس المحتويات", "Edit table of contents") : L("فهرس المحتويات", "Table of contents"), (body) => {
+    body.append(el("p", { textContent: L("الفهرس بيتعمل لوحده من العناوين اللي في المستند، بأرقام صفحاتها، وكل سطر فيه بيوديك لعنوانه.", "The table of contents is made from the document’s headings, with their page numbers, and each line takes you to its heading.") }));
     const sel = el("select");
-    for (const [v, t] of [[1, "العناوين الرئيسية بس"], [2, "لحد العناوين الفرعية"], [3, "لحد المستوى التالت"], [6, "كل العناوين"]]) sel.append(el("option", { value: v, textContent: t }));
+    for (const [v, t] of [[1, L("العناوين الرئيسية بس", "Main headings only")], [2, L("لحد العناوين الفرعية", "Down to subheadings")], [3, L("لحد المستوى التالت", "Down to the third level")], [6, L("كل العناوين", "All headings")]]) sel.append(el("option", { value: v, textContent: t }));
     sel.value = String(old ? (old.levels >= 6 ? 6 : Math.min(old.levels, 3)) : 3);
-    body.append(field("يشمل", sel));
+    body.append(field(L("يشمل", "Includes"), sel));
     return () => ({ ...(old || {}), type: "toc", id: old ? old.id : newId("toc"), levels: +sel.value });
-  }, old ? "حفظ" : "إدراج");
+  }, old ? L("حفظ", "Save") : L("إدراج", "Insert"));
 }
 
 const MATH_KEYS = ["²", "³", "ⁿ", "√", "∛", "½", "π", "∞", "±", "×", "÷", "≠", "≈", "≤", "≥", "∑", "∫", "∂", "Δ", "α", "β", "θ", "λ", "μ", "σ", "→", "⇒", "∈", "∩", "∪", "°"];
 
 function mathDialog(old) {
-  return blockDialog(old ? "تعديل المعادلة" : "معادلة", (body) => {
-    body.append(el("p", { textContent: "اكتب المعادلة سطر واحد، واستخدم الرموز اللي تحت. مثال: x² + y² = r²" }));
+  return blockDialog(old ? L("تعديل المعادلة", "Edit equation") : L("معادلة", "Equation"), (body) => {
+    body.append(el("p", { textContent: L("اكتب المعادلة سطر واحد، واستخدم الرموز اللي تحت. مثال: x² + y² = r²", "Write the equation on one line, using the symbols below. For example: x² + y² = r²") }));
     const input = el("input", { type: "text", value: old ? old.text : "", dir: "ltr", className: "math-in", placeholder: "a² + b² = c²" });
     const keys = el("div", { className: "math-keys" });
     for (const k of MATH_KEYS) {
@@ -2737,16 +2777,16 @@ function mathDialog(old) {
       });
       keys.append(b);
     }
-    const alt = el("input", { type: "text", value: old && old.alt ? old.alt : "", dir: "auto", placeholder: "مثلاً: إكس تربيع زائد واي تربيع" });
-    body.append(input, keys, field("بتتقري إزاي (اختياري)", alt));
+    const alt = el("input", { type: "text", value: old && old.alt ? old.alt : "", dir: "auto", placeholder: L("مثلاً: إكس تربيع زائد واي تربيع", "For example: x squared plus y squared") });
+    body.append(input, keys, field(L("بتتقري إزاي (اختياري)", "How it is read aloud (optional)"), alt));
     return () => {
-      if (!input.value.trim()) return "اكتب المعادلة الأول.";
+      if (!input.value.trim()) return L("اكتب المعادلة الأول.", "Write the equation first.");
       const b = { ...(old || {}), type: "math", id: old ? old.id : newId("eq"), text: input.value.trim() };
       if (alt.value.trim()) b.alt = alt.value.trim();
       else delete b.alt;
       return b;
     };
-  }, old ? "حفظ" : "إدراج");
+  }, old ? L("حفظ", "Save") : L("إدراج", "Insert"));
 }
 
 /** The names of the form fields on the page, but `except`. */
@@ -2760,19 +2800,19 @@ function fieldNames(except) {
 }
 
 function fieldDialog(old) {
-  return blockDialog(old ? "تعديل حقل الاستمارة" : "حقل استمارة", (body) => {
-    body.append(el("p", { textContent: "اللي بيفتح الملف يقدر يملا الحقل ده، والإجابة بتتحفظ في الملف وبتطلع في PDF." }));
+  return blockDialog(old ? L("تعديل حقل الاستمارة", "Edit form field") : L("حقل استمارة", "Form field"), (body) => {
+    body.append(el("p", { textContent: L("اللي بيفتح الملف يقدر يملا الحقل ده، والإجابة بتتحفظ في الملف وبتطلع في PDF.", "Whoever opens the file can fill in this field; the answer is saved in the file and shows in the PDF.") }));
     const kind = el("select");
-    for (const [v, t] of [["text", "سطر كلام"], ["multiline", "كذا سطر"], ["choice", "اختيار من قائمة"], ["checkbox", "مربع صح"]]) kind.append(el("option", { value: v, textContent: t }));
+    for (const [v, t] of [["text", L("سطر كلام", "One line of text")], ["multiline", L("كذا سطر", "Several lines")], ["choice", L("اختيار من قائمة", "Choice from a list")], ["checkbox", L("مربع صح", "Checkbox")]]) kind.append(el("option", { value: v, textContent: t }));
     kind.value = old ? old.kind : "text";
-    const label = el("input", { type: "text", value: old ? old.label : "", dir: "auto", placeholder: "مثلاً: الاسم بالكامل" });
-    const opts = el("textarea", { rows: 4, value: old && old.options ? old.options.join("\n") : "", dir: "auto", placeholder: "كل اختيار في سطر" });
-    const optRow = field("الاختيارات", opts);
-    const max = el("input", { type: "number", min: 1, max: 10000, step: 1, value: old && old.max_length ? old.max_length : "", placeholder: "من غير حد" });
-    const maxRow = field("أقصى عدد حروف", max);
+    const label = el("input", { type: "text", value: old ? old.label : "", dir: "auto", placeholder: L("مثلاً: الاسم بالكامل", "For example: Full name") });
+    const opts = el("textarea", { rows: 4, value: old && old.options ? old.options.join("\n") : "", dir: "auto", placeholder: L("كل اختيار في سطر", "One choice per line") });
+    const optRow = field(L("الاختيارات", "Choices"), opts);
+    const max = el("input", { type: "number", min: 1, max: 10000, step: 1, value: old && old.max_length ? old.max_length : "", placeholder: L("من غير حد", "No limit") });
+    const maxRow = field(L("أقصى عدد حروف", "Most characters"), max);
     const req = el("input", { type: "checkbox", checked: !!(old && old.required) });
-    const reqRow = field(req, el("span", { textContent: "لازم يتملا" }), "check");
-    body.append(field("نوعه", kind), field("السؤال", label), optRow, maxRow, reqRow);
+    const reqRow = field(req, el("span", { textContent: L("لازم يتملا", "Required") }), "check");
+    body.append(field(L("نوعه", "Kind"), kind), field(L("السؤال", "Question"), label), optRow, maxRow, reqRow);
     const show = () => {
       optRow.hidden = kind.value !== "choice";
       maxRow.hidden = !(kind.value === "text" || kind.value === "multiline");
@@ -2781,13 +2821,13 @@ function fieldDialog(old) {
     show();
     return () => {
       const q = label.value.trim();
-      if (!q) return "اكتب السؤال اللي الحقل بيسأله.";
+      if (!q) return L("اكتب السؤال اللي الحقل بيسأله.", "Write the question the field asks.");
       const b = { ...(old || {}), type: "field", id: old ? old.id : newId("f"), kind: kind.value, label: q };
       delete b.options;
       delete b.max_length;
       if (kind.value === "choice") {
         const list = [...new Set(opts.value.split("\n").map((x) => x.trim()).filter(Boolean))];
-        if (list.length < 2) return "اكتب اختيارين على الأقل، كل واحد في سطر.";
+        if (list.length < 2) return L("اكتب اختيارين على الأقل، كل واحد في سطر.", "Write at least two choices, one per line.");
         b.options = list;
       }
       if (b.kind !== "choice" && old && old.kind === "choice") delete b.options;
@@ -2797,14 +2837,14 @@ function fieldDialog(old) {
       if (!old) {
         // The answer is stored under the name: unique, from the question.
         const taken = fieldNames();
-        const base = q.replace(/[\s:؟?!.،,]+/g, " ").trim().slice(0, 40) || "حقل";
+        const base = q.replace(/[\s:؟?!.،,]+/g, " ").trim().slice(0, 40) || L("حقل", "field");
         let name = base;
         for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
         b.name = name;
       }
       return b;
     };
-  }, old ? "حفظ" : "إدراج");
+  }, old ? L("حفظ", "Save") : L("إدراج", "Insert"));
 }
 
 const DIALOGS = { footnote: footnoteDialog, toc: tocDialog, math: mathDialog, field: fieldDialog };
@@ -2842,7 +2882,7 @@ const isBlockNode = (n) => /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR)$/.test
 
 async function insertBlock(kind) {
   if (!state.visual) {
-    toast("الإدراج متاح في المحرر المرئي. دوس «مرئي» فوق.", 4000);
+    toast(L("الإدراج متاح في المحرر المرئي. دوس «مرئي» فوق.", "Inserting works in the visual editor. Press “Visual” above."), 4000);
     return;
   }
   const saved = caret ? caret.cloneRange() : null;
@@ -2857,13 +2897,13 @@ async function insertBlock(kind) {
     let range = sel.rangeCount && wys.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
     if (range && range.startContainer.parentElement?.closest("[data-locked], .note-ref")) range = null;
     if (!range) {
-      toast("حط المؤشر في الكلام اللي عايز الحاشية عنده الأول.", 4000);
+      toast(L("حط المؤشر في الكلام اللي عايز الحاشية عنده الأول.", "First put the cursor in the text where the footnote goes."), 4000);
       return;
     }
     const sup = document.createElement("sup");
     sup.className = "note-ref";
     sup.contentEditable = "false";
-    sup.title = "رقم حاشية: دبل كليك علشان تعدّلها";
+    sup.title = L("رقم حاشية: دبل كليك علشان تعدّلها", "Footnote number: double-click to edit it");
     const arabic = wys.dir !== "ltr";
     sup.textContent = digits(1, arabic);
     sup.dataset.span = JSON.stringify({ text: sup.textContent, marks: [{ note: b.id }] });
@@ -2903,10 +2943,10 @@ function insertMenu(m) {
     });
     m.append(i);
   };
-  item("حاشية", "رقم صغير في النص، وكلامه تحت الصفحة", "footnote");
-  item("فهرس المحتويات", "العناوين بأرقام صفحاتها، بيتعمل لوحده", "toc");
-  item("معادلة", "x² + y² = r²", "math");
-  item("حقل استمارة", "خانة يملاها اللي بيفتح الملف", "field");
+  item(L("حاشية", "Footnote"), L("رقم صغير في النص، وكلامه تحت الصفحة", "A small number in the text, its words at the bottom of the page"), "footnote");
+  item(L("فهرس المحتويات", "Table of contents"), L("العناوين بأرقام صفحاتها، بيتعمل لوحده", "Headings with their page numbers, made for you"), "toc");
+  item(L("معادلة", "Equation"), "x² + y² = r²", "math");
+  item(L("حقل استمارة", "Form field"), L("خانة يملاها اللي بيفتح الملف", "A box the reader fills in"), "field");
 }
 
 // ------------------------------------------------------------ find and replace
@@ -2999,7 +3039,7 @@ function showFound(scroll = true) {
     else CSS.highlights.delete("tmo-find-now");
   }
   const n = found.length;
-  $("findCount").textContent = !findText.value.trim() ? "" : n ? `${(foundAt + 1).toLocaleString("ar-EG")} من ${n.toLocaleString("ar-EG")}` : "مفيش";
+  $("findCount").textContent = !findText.value.trim() ? "" : n ? L(`${(foundAt + 1).toLocaleString("ar-EG")} من ${n.toLocaleString("ar-EG")}`, `${foundAt + 1} of ${n}`) : L("مفيش", "None");
   $("findCount").classList.toggle("none", !!findText.value.trim() && !n);
   for (const id of ["findPrev", "findNext", "replaceOne", "replaceAll"]) $(id).disabled = !n;
   const r = found[foundAt];
@@ -3034,7 +3074,7 @@ function step(d) {
 
 function openFind() {
   if (!state.visual) {
-    toast("البحث هنا للمحرر المرئي. في Markdown استخدم Ctrl+F بتاع المتصفح.", 4500);
+    toast(L("البحث هنا للمحرر المرئي. في Markdown استخدم Ctrl+F بتاع المتصفح.", "Find works in the visual editor. In Markdown, use the browser’s Ctrl+F."), 4500);
     return;
   }
   const sel = getSelection();
@@ -3083,7 +3123,7 @@ function replaceAll() {
   wys.normalize();
   wys.dispatchEvent(new Event("input"));
   refind(false);
-  toast(`اتغيّر ${n.toLocaleString("ar-EG")} ${n === 1 ? "مكان" : n <= 10 ? "أماكن" : "مكان"}.`, 3000);
+  toast(L(`اتغيّر ${n.toLocaleString("ar-EG")} ${n === 1 ? "مكان" : n <= 10 ? "أماكن" : "مكان"}.`, `Replaced ${n} ${n === 1 ? "place" : "places"}.`), 3000);
 }
 
 findBar.addEventListener("submit", (e) => e.preventDefault());
@@ -3220,7 +3260,7 @@ function applySetup(was, rtl) {
     const spans = footer ? [{ text: footer }] : [];
     if (numbers !== "none" && (footer || numbers === "of")) {
       if (footer) spans.push({ text: "   " });
-      if (numbers === "of") spans.push({ text: "صفحة " }, { text: "1", marks: ["page"] }, { text: " من " }, { text: "1", marks: ["pages"] });
+      if (numbers === "of") spans.push({ text: L("صفحة ", "Page ") }, { text: "1", marks: ["page"] }, { text: L(" من ", " of ") }, { text: "1", marks: ["pages"] });
       else spans.push({ text: "1", marks: ["page"] });
     }
     if (spans.length) p.footer = [{ type: "paragraph", id: "pg-footer", content: spans, style: NOTE_STYLE }];
@@ -3234,7 +3274,7 @@ function applySetup(was, rtl) {
   state.page = Object.keys(p).length ? p : null;
   state.unsaved = true;
   rebuild();
-  toast("اتطبّق إعداد الصفحة");
+  toast(L("اتطبّق إعداد الصفحة", "Page setup applied"));
 }
 
 // Exposed for automated tests.

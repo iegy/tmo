@@ -8,13 +8,15 @@
 // Documents themselves never pass through here: they are opened from the
 // device, inside the page.
 
-const CACHE = "tmo-app-1";
+const CACHE = "tmo-app-2";
 const SHELL = [
   "./",
   "index.html",
   "view.html",
   "viewer.css",
   "viewer.js",
+  "lang.js",
+  "i18n.js",
   "content.js",
   "print.js",
   "handoff.js",

@@ -7,47 +7,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
 <meta name="copyright" content="© 2026 Mohammed Hussein">
-<title>عارض TMO</title>
-<meta name="description" content="اعرض ملفات ‎.tmo‎ في المتصفح: نص حقيقي قابل للتحديد والبحث، وتحقق من سلامة الملف، بدون رفع أي شيء.">
+<title data-en="TMO Viewer">عارض TMO</title>
+<meta name="description" data-en-content="View .tmo files in your browser: real text you can select and search, and a check that the file is intact, without uploading anything." content="اعرض ملفات ‎.tmo‎ في المتصفح: نص حقيقي قابل للتحديد والبحث، وتحقق من سلامة الملف، بدون رفع أي شيء.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#023A46">
+<script src="lang.js"></script>
 <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
 <header class="bar">
-  <div class="brand" aria-label="عارض TMO">
-    <a class="mark" href="./" title="الصفحة الرئيسية"><img src="mark.svg" alt="" width="28" height="28">TMO</a>
-    <span class="name" id="docTitle">عارض</span>
+  <div class="brand" aria-label="عارض TMO" data-en-aria-label="TMO Viewer">
+    <a class="mark" href="./" title="الصفحة الرئيسية" data-en-title="Home"><img src="mark.svg" alt="" width="28" height="28">TMO</a>
+    <span class="name" id="docTitle" data-en="Viewer">عارض</span>
   </div>
 
   <div class="tools" id="tools" hidden>
-    <button class="icon" id="toggleSide" aria-label="الفهرس والمعلومات" aria-controls="side" aria-expanded="true">
+    <button class="icon" id="toggleSide" aria-label="الفهرس والمعلومات" data-en-aria-label="Contents and details" aria-controls="side" aria-expanded="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
     </button>
-    <div class="group pager" id="pagerGroup" role="group" aria-label="الصفحات">
-      <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" value="1">
-      <span class="of">من <span id="pageTotal">١</span></span>
+    <div class="group pager" id="pagerGroup" role="group" aria-label="الصفحات" data-en-aria-label="Pages">
+      <input id="pageInput" type="text" inputmode="numeric" aria-label="رقم الصفحة" data-en-aria-label="Page number" value="1">
+      <span class="of"><span data-en="of">من</span> <span id="pageTotal" data-en="1">١</span></span>
     </div>
-    <button class="text act read-toggle" id="readMode" aria-pressed="false" aria-label="وضع القراءة" title="وضع القراءة: النص وحده بحجم الشاشة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c2.5-1 6-1 9 1 3-2 6.5-2 9-1V19c-2.5-1-6-1-9 1-3-2-6.5-2-9-1zM12 6.5V20"/></svg><span class="lbl">وضع القراءة</span></button>
-    <div class="group zoom-group" role="group" aria-label="التكبير">
-      <button class="icon" id="zoomOut" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-      <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض">١٠٠٪</button>
-      <button class="icon" id="zoomIn" aria-label="تكبير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+    <button class="text act read-toggle" id="readMode" aria-pressed="false" aria-label="وضع القراءة" data-en-aria-label="Reading mode" title="وضع القراءة: النص وحده بحجم الشاشة" data-en-title="Reading mode: just the text, sized to your screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c2.5-1 6-1 9 1 3-2 6.5-2 9-1V19c-2.5-1-6-1-9 1-3-2-6.5-2-9-1zM12 6.5V20"/></svg><span class="lbl" data-en="Reading mode">وضع القراءة</span></button>
+    <div class="group zoom-group" role="group" aria-label="التكبير" data-en-aria-label="Zoom">
+      <button class="icon" id="zoomOut" aria-label="تصغير" data-en-aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+      <button class="zoom" id="zoomLabel" aria-label="ملاءمة العرض" data-en-aria-label="Fit to width" data-en="100%">١٠٠٪</button>
+      <button class="icon" id="zoomIn" aria-label="تكبير" data-en-aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
     </div>
     <form class="search" id="searchForm" role="search">
-      <input id="searchInput" type="search" placeholder="ابحث في المستند" aria-label="ابحث في المستند" autocomplete="off">
+      <input id="searchInput" type="search" placeholder="ابحث في المستند" data-en-placeholder="Search the document" aria-label="ابحث في المستند" data-en-aria-label="Search the document" autocomplete="off">
       <span class="hits" id="searchHits" aria-live="polite"></span>
-      <button type="button" class="icon small" id="prevHit" aria-label="النتيجة السابقة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></button>
-      <button type="button" class="icon small" id="nextHit" aria-label="النتيجة التالية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+      <button type="button" class="icon small" id="prevHit" aria-label="النتيجة السابقة" data-en-aria-label="Previous match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg></button>
+      <button type="button" class="icon small" id="nextHit" aria-label="النتيجة التالية" data-en-aria-label="Next match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
     </form>
-    <button class="text act" id="copyAll" aria-label="نسخ النص كله" title="نسخ النص كله"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h10v11H9zM5 15V5a1 1 0 0 1 1-1h9"/></svg><span class="lbl">نسخ النص كله</span></button>
-    <button class="text act" id="printDoc" aria-label="طباعة" title="طباعة (Ctrl+P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg><span class="lbl">طباعة</span></button>
-    <button class="text act" id="saveForm" aria-label="حفظ نسخة معبّأة" title="حفظ الاستمارة بعد تعبئتها" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span class="lbl">حفظ الاستمارة</span></button>
-    <button class="text act" id="savePdf" aria-label="تنزيل PDF" title="تنزيل PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lbl">تنزيل PDF</span></button>
-    <button class="text act" id="openOther" aria-label="فتح ملف آخر" title="فتح ملف آخر"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">فتح ملف آخر</span></button>
-    <button class="text act" id="editDoc" aria-label="تعديل" title="تعديل: افتح المستند في صفحة الكتابة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span class="lbl">تعديل</span></button>
+    <button class="text act" id="copyAll" aria-label="نسخ النص كله" data-en-aria-label="Copy all text" title="نسخ النص كله" data-en-title="Copy all text"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h10v11H9zM5 15V5a1 1 0 0 1 1-1h9"/></svg><span class="lbl" data-en="Copy all text">نسخ النص كله</span></button>
+    <button class="text act" id="printDoc" aria-label="طباعة" data-en-aria-label="Print" title="طباعة (Ctrl+P)" data-en-title="Print (Ctrl+P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg><span class="lbl" data-en="Print">طباعة</span></button>
+    <button class="text act" id="saveForm" aria-label="حفظ نسخة معبّأة" data-en-aria-label="Save a filled-in copy" title="حفظ الاستمارة بعد تعبئتها" data-en-title="Save the form with your answers" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span class="lbl" data-en="Save form">حفظ الاستمارة</span></button>
+    <button class="text act" id="savePdf" aria-label="تنزيل PDF" data-en-aria-label="Download PDF" title="تنزيل PDF" data-en-title="Download PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lbl" data-en="Download PDF">تنزيل PDF</span></button>
+    <button class="text act" id="openOther" aria-label="فتح ملف آخر" data-en-aria-label="Open another file" title="فتح ملف آخر" data-en-title="Open another file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl" data-en="Open another">فتح ملف آخر</span></button>
+    <button class="text act" id="editDoc" aria-label="تعديل" data-en-aria-label="Edit" title="تعديل: افتح المستند في صفحة الكتابة" data-en-title="Edit: open the document in the editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span class="lbl" data-en="Edit">تعديل</span></button>
   </div>
 
   <button class="seal" id="seal" hidden aria-controls="side">
@@ -56,23 +57,23 @@
       <circle cx="20" cy="20" r="13" class="ring thin"/>
       <path d="M13.5 20.5l4.5 4.5 8.5-9" class="tick"/>
     </svg>
-    <span class="seal-text"><strong>ملف سليم</strong><small id="sealDetail"></small></span>
+    <span class="seal-text"><strong data-en="File intact">ملف سليم</strong><small id="sealDetail"></small></span>
   </button>
 </header>
 
 <main class="room">
   <aside class="side" id="side" hidden>
     <nav class="tabs" role="tablist">
-      <button role="tab" id="tabOutline" aria-selected="true" aria-controls="outline">الفهرس</button>
-      <button role="tab" id="tabInfo" aria-selected="false" aria-controls="info">عن الملف</button>
-      <button role="tab" id="tabExtras" aria-selected="false" aria-controls="extras" hidden>مرفقات وتعليقات</button>
+      <button role="tab" id="tabOutline" aria-selected="true" aria-controls="outline" data-en="Contents">الفهرس</button>
+      <button role="tab" id="tabInfo" aria-selected="false" aria-controls="info" data-en="About the file">عن الملف</button>
+      <button role="tab" id="tabExtras" aria-selected="false" aria-controls="extras" hidden data-en="Attachments and notes">مرفقات وتعليقات</button>
     </nav>
     <div class="panel" id="outline" role="tabpanel" aria-labelledby="tabOutline"></div>
     <div class="panel" id="info" role="tabpanel" aria-labelledby="tabInfo" hidden></div>
     <div class="panel" id="extras" role="tabpanel" aria-labelledby="tabExtras" hidden></div>
   </aside>
 
-  <section class="desk" id="desk" tabindex="-1" aria-label="صفحات المستند">
+  <section class="desk" id="desk" tabindex="-1" aria-label="صفحات المستند" data-en-aria-label="Document pages">
     <div class="welcome" id="welcome">
       <svg class="sheet" viewBox="0 0 120 150" aria-hidden="true">
         <path d="M10 6h72l28 28v110H10z" class="paper"/>
@@ -80,27 +81,27 @@
         <path d="M28 58h64M28 72h64M40 86h52M28 100h64M52 114h40" class="lines"/>
       </svg>
       <div id="intro">
-        <h1>اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
-        <p>اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
+        <h1 data-en="Open a &lt;bdi dir=&quot;ltr&quot;&gt;.tmo&lt;/bdi&gt; file">اعرض ملف <bdi dir="ltr">.tmo</bdi></h1>
+        <p data-en="Drag the file here, or choose it from your device. It opens inside your browser and is not uploaded anywhere.">اسحب الملف وأفلته هنا، أو اختره من جهازك. الملف يُفتح داخل المتصفح ولا يُرفع إلى أي مكان.</p>
         <div class="actions">
-          <label class="primary" for="fileInput">اختر ملفًا</label>
-          <button class="secondary" id="openSample">افتح ملف المثال</button>
-          <a class="secondary" href="create.html">أنشئ مستند جديد</a>
+          <label class="primary" for="fileInput" data-en="Choose a file">اختر ملفًا</label>
+          <button class="secondary" id="openSample" data-en="Open the sample">افتح ملف المثال</button>
+          <a class="secondary" href="create.html" data-en="Write a new document">أنشئ مستند جديد</a>
         </div>
-        <p class="more-samples">أمثلة أخرى:
-          <button class="linkish" data-sample="report-ar-signed.tmo">ملف موقّع</button> ·
-          <button class="linkish" data-sample="report-ar-locked.tmo">ملف مشفّر</button>
-          (كلمة السر <bdi dir="ltr"><code>tmo-2026</code></bdi>)</p>
+        <p class="more-samples"><span data-en="More samples:">أمثلة أخرى:</span>
+          <button class="linkish" data-sample="report-ar-signed.tmo" data-en="a signed file">ملف موقّع</button> ·
+          <button class="linkish" data-sample="report-ar-locked.tmo" data-en="a locked file">ملف مشفّر</button>
+          <span data-en="(password &lt;bdi dir=&quot;ltr&quot;&gt;&lt;code&gt;tmo-2026&lt;/code&gt;&lt;/bdi&gt;)">(كلمة السر <bdi dir="ltr"><code>tmo-2026</code></bdi>)</span></p>
       </div>
       <form class="unlock" id="unlock" hidden>
-        <h1>الملف محمي بكلمة سر</h1>
-        <p><bdi id="unlockName"></bdi> مشفّر. اكتب كلمة السر لفتحه؛ فك التشفير يتم داخل متصفحك، وكلمة السر لا تغادر جهازك.</p>
+        <h1 data-en="This file is locked">الملف محمي بكلمة سر</h1>
+        <p><bdi id="unlockName"></bdi> <span data-en="is locked with a password. Type it to open the file; it is unlocked inside your browser, and the password never leaves your device.">مشفّر. اكتب كلمة السر لفتحه؛ فك التشفير يتم داخل متصفحك، وكلمة السر لا تغادر جهازك.</span></p>
         <div class="unlock-row">
-          <input type="password" id="password" placeholder="كلمة السر" aria-label="كلمة السر" autocomplete="current-password" required>
-          <button class="primary" type="submit" id="unlockBtn">فتح</button>
+          <input type="password" id="password" placeholder="كلمة السر" data-en-placeholder="Password" aria-label="كلمة السر" data-en-aria-label="Password" autocomplete="current-password" required>
+          <button class="primary" type="submit" id="unlockBtn" data-en="Open">فتح</button>
         </div>
         <p class="unlock-status" id="unlockStatus" role="status" aria-live="polite"></p>
-        <button class="linkish" type="button" id="unlockCancel">إلغاء</button>
+        <button class="linkish" type="button" id="unlockCancel" data-en="Cancel">إلغاء</button>
       </form>
       <p class="error" id="error" role="alert" hidden></p>
     </div>
@@ -110,13 +111,13 @@
 </main>
 
 <footer class="credit">
-  <p>© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
-  <p class="made">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
-  <a href="https://github.com/iegy/tmo">الكود المصدري</a>
+  <p data-en="© 2026 &lt;a href=&quot;https://iegy.net&quot; rel=&quot;author&quot;&gt;Mohammed Hussein&lt;/a&gt;. All rights reserved.">© ٢٠٢٦ <a href="https://iegy.net" rel="author">محمد حسين</a>. جميع الحقوق محفوظة.</p>
+  <p class="made" data-en="The TMO format and viewer are designed and built by Mohammed Hussein">صيغة TMO وعارضها من تصميم وتطوير محمد حسين</p>
+  <a href="https://github.com/iegy/tmo" data-en="Source code">الكود المصدري</a>
 </footer>
 
 <input type="file" id="fileInput" accept=".tmo,application/octet-stream" hidden>
-<div class="drop" id="drop" hidden><p>أفلت الملف لفتحه</p></div>
+<div class="drop" id="drop" hidden><p data-en="Drop the file to open it">أفلت الملف لفتحه</p></div>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script type="module" src="viewer.js"></script>

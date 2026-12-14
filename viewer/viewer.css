@@ -27,6 +27,8 @@
 }
 
 * { box-sizing: border-box; }
+/* English pages wait, hidden, until their text is swapped (lang.js, i18n.js). */
+.i18n-wait body { visibility: hidden; }
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; background: var(--desk); overflow: hidden; }
 button, input, label { font: inherit; }
@@ -163,7 +165,7 @@ a.mark { text-decoration: none; }
   font-size: 14px; line-height: 1.5; color: var(--ink);
 }
 .outline-item:hover { background: #E1E8EE; }
-.outline-item .pg { float: left; color: var(--ink-faint); font-size: 12.5px; margin-inline-start: 8px; }
+.outline-item .pg { float: inline-end; color: var(--ink-faint); font-size: 12.5px; margin-inline-start: 8px; }
 .outline-item[data-level="1"] { font-weight: 600; }
 .outline-item[data-level="2"] { padding-inline-start: 22px; }
 .outline-item[data-level="3"] { padding-inline-start: 34px; font-size: 13.5px; }
@@ -405,10 +407,11 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
   .search input { width: 100%; min-width: 0; }
   .brand { flex: 1; }
   .side {
-    position: absolute; inset-block: 0; right: 0; z-index: 4;
+    position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 4;
     width: min(86vw, 320px);
     box-shadow: -8px 0 24px rgba(2, 58, 70, .2);
   }
+  [dir="ltr"] .side { box-shadow: 8px 0 24px rgba(2, 58, 70, .2); }
   .pages { padding: 16px 8px 50px; gap: 16px; }
   .credit .made { display: none; }
   .credit { height: 30px; gap: 12px; font-size: 12px; }

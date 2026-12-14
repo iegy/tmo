@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" dir="ltr" data-fixed-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
+<meta name="copyright" content="© 2026 Mohammed Hussein">
+<meta name="theme-color" content="#023A46">
+<title>TMO: documents that read the way they were written</title>
+<meta name="description" content="TMO is an open-source document format, a replacement for PDF designed Arabic-first: the same look on every device, text that copies and searches correctly, signatures and encryption, and no code that can run.">
+<meta property="og:title" content="TMO: documents that read the way they were written">
+<meta property="og:description" content="An open-source replacement for PDF, designed Arabic-first.">
+<meta property="og:image" content="https://iegy.net/tmo/logo.svg">
+<link rel="alternate" hreflang="ar" href="https://iegy.net/tmo/">
+<link rel="alternate" hreflang="en" href="https://iegy.net/tmo/en.html">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="NotoNaskhArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<script src="lang.js"></script>
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" href="en.html" aria-label="TMO home">
+      <img src="mark.svg" alt="" width="36" height="36"><span>TMO</span>
+    </a>
+    <nav aria-label="Site">
+      <a href="create.html?lang=en">Write a document</a>
+      <a href="view.html?lang=en">Open a file</a>
+      <a href="guide-en.html">Guide</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/iegy/tmo/blob/main/spec/tmo-spec-v1.0.md">Specification</a>
+      <a href="https://github.com/iegy/tmo" class="gh">GitHub</a>
+      <a href="./" lang="ar" dir="rtl" class="lang-switch">العربية</a>
+    </nav>
+    <a class="release" id="release" href="https://github.com/iegy/tmo/releases/latest" hidden></a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="heroTitle">
+    <div class="hero-in">
+      <div class="pitch">
+        <h1 id="heroTitle">Documents that read the way they were written.</h1>
+        <p class="lede">TMO is an open format for finished documents, a replacement for PDF designed Arabic-first. Every page looks the same on every device, and the text inside stays real text: it copies and searches correctly, in any language.</p>
+        <div class="ctas">
+          <a class="btn mint" href="create.html?lang=en">Write a document now</a>
+          <a class="btn ghost" href="view.html?lang=en">Open a .tmo file</a>
+        </div>
+        <p class="aside">It works inside your browser, and your file is never uploaded. Or <a href="#download">download the <code>tmo</code> tool</a> for your computer.</p>
+      </div>
+
+      <figure class="demo" id="demo" aria-labelledby="demoCap">
+        <div class="sheet">
+          <label class="sheet-label" for="sample" id="demoCap">Try it: type any Arabic sentence on the paper</label>
+          <p class="sheet-text" dir="rtl" lang="ar"><span id="sample" class="sweep" role="textbox" aria-multiline="false" spellcheck="false">النص العربي يُنسخ من الملف كما كُتب تمامًا</span></p>
+          <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10M7 20h10M12 4v16"/></svg>
+        </div>
+        <div class="clips" aria-live="polite">
+          <div class="clip bad">
+            <span class="from">Copied from an ordinary Arabic PDF</span>
+            <span class="pasted" id="pdfCopy" dir="rtl" lang="ar"></span>
+            <span class="verdict" id="pdfVerdict"></span>
+          </div>
+          <div class="clip good">
+            <span class="from">Copied from a TMO file</span>
+            <span class="pasted" id="tmoCopy" dir="rtl" lang="ar"></span>
+            <span class="verdict">The same text, in order, with its vowel marks.</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sources" aria-labelledby="srcTitle">
+    <div class="sources-in">
+      <div class="sources-text">
+        <h2 id="srcTitle">Start from the file you have.</h2>
+        <p>Open a Word, PDF, web page or Markdown file in the editor: its headings, paragraphs, lists, tables and pictures come in ready to check. Then download it as a <code>.tmo</code> file. All of it inside your browser.</p>
+        <a class="btn ink" href="create.html?lang=en">Open a file in the editor</a>
+      </div>
+      <div class="flow">
+        <ul class="files" aria-label="Files that turn into TMO">
+          <li class="file"><span class="ext">.docx</span><strong>Word</strong><span>Headings, formatting, tables and pictures.</span></li>
+          <li class="file"><span class="ext">.pdf</span><strong>PDF</strong><span>As well as it can be done, with reversed Arabic put right.</span></li>
+          <li class="file"><span class="ext">.html</span><strong>Web page</strong><span>Just the article, without the site’s menus and ads.</span></li>
+          <li class="file"><span class="ext">.md</span><strong>Markdown</strong><span>As it is: Markdown is how TMO is written.</span></li>
+        </ul>
+        <svg class="funnel" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M12.5 0C12.5 22 50 18 50 40M37.5 0C37.5 20 50 20 50 40M62.5 0C62.5 20 50 20 50 40M87.5 0C87.5 22 50 18 50 40"/></svg>
+        <div class="file tmo"><img src="mark.svg" alt="" width="34" height="34"><span class="ext">.tmo</span><strong>One TMO file</strong><span>Fixed pages on every device, and real text you can copy and search.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="layers" id="layers" aria-labelledby="layersTitle">
+    <div class="layers-in">
+      <div class="layers-text">
+        <h2 id="layersTitle">One file, two layers.</h2>
+        <p>Every TMO file has precisely drawn pages that look the way their author designed them, and the text itself, organised into headings, paragraphs and tables. The first is for printing and viewing; the second is for copying, searching, screen readers and small screens.</p>
+        <p class="hint">This is a real report, opened by the viewer itself inside this page. Switch between the layers, and in the flowing text drag the frame’s edge to watch the lines reflow.</p>
+        <div class="switch" role="tablist" aria-label="Document layers">
+          <button type="button" role="tab" id="tabPage" aria-selected="true" aria-controls="layerPage">The page as printed</button>
+          <button type="button" role="tab" id="tabText" aria-selected="false" aria-controls="layerText" tabindex="-1">The text as written</button>
+        </div>
+        <p class="doc-facts" id="docFacts"></p>
+      </div>
+      <div class="stage" id="stage" data-state="idle">
+        <div class="layer page-layer" id="layerPage" role="tabpanel" aria-labelledby="tabPage">
+          <div class="page-holder" id="pageHolder"><p class="stage-note" id="stageNote">The viewer loads when you reach this point…</p></div>
+          <div class="pager" id="pager" hidden>
+            <button type="button" id="prevPage" aria-label="Previous page">‹</button>
+            <span id="pageNo" aria-live="polite"></span>
+            <button type="button" id="nextPage" aria-label="Next page">›</button>
+            <a href="view.html?file=report-ar.tmo&amp;lang=en">Open it in the viewer</a>
+          </div>
+        </div>
+        <div class="layer text-layer" id="layerText" role="tabpanel" aria-labelledby="tabText" hidden>
+          <article class="reflow" id="reflow" tabindex="0" aria-label="Document text" dir="rtl" lang="ar"></article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="print" id="print" aria-labelledby="printTitle">
+    <div class="print-in">
+      <div class="print-text">
+        <h2 id="printTitle">The printed page is a copy of the screen.</h2>
+        <p>Every page leaves the printer at its true size and in its colours, with no margins or headings added by the browser, and with sharp lines because they are vector drawings, not pictures. One document can mix portrait and landscape pages, and each prints on its own sheet.</p>
+        <ul class="print-facts">
+          <li>A3, A4, A5, B5, Letter and Legal, portrait and landscape.</li>
+          <li>“Save as PDF” in the print dialog gives a file whose text you can search and copy.</li>
+          <li>A PDF exported by TMO asks the printer for its actual size, with no shrinking.</li>
+        </ul>
+        <a class="btn ink" href="view.html?file=report-ar.tmo&amp;print=1&amp;lang=en">Print the sample</a>
+      </div>
+      <figure class="papers" aria-label="Paper sizes A3, A4 and A5 compared">
+        <svg viewBox="0 0 440 320" role="img" aria-labelledby="papersCap">
+          <g class="crop"><path d="M14 4v18M4 14h18M426 4v18M436 14h-18M14 316v-18M4 306h18M426 316v-18M436 306h-18"/></g>
+          <rect class="a3" x="22" y="22" width="396" height="280"/>
+          <rect class="a4" x="220" y="22" width="198" height="280"/>
+          <rect class="a5" x="220" y="22" width="198" height="140"/>
+          <text x="32" y="290">A3 landscape</text>
+          <text x="232" y="290">A4</text>
+          <text x="232" y="150">A5 landscape</text>
+        </svg>
+        <figcaption id="papersCap">Each size is half the one before, and each page prints on its own sheet.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="ledger-wrap" aria-labelledby="whyTitle">
+    <h2 id="whyTitle">What changes from PDF?</h2>
+    <table class="ledger">
+      <thead>
+        <tr><th scope="col">In PDF</th><th scope="col">In TMO</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Copying Arabic gives broken or reversed letters.</td><td>Text is kept in reading order, so copying and searching work in every language.</td></tr>
+        <tr><td>A file can carry JavaScript and harmful code.</td><td>There is no place for code that runs, and readers refuse a file that tries.</td></tr>
+        <tr><td>Structure for screen readers is optional, and rare.</td><td>Headings, paragraphs, lists and tables are a required part of every file.</td></tr>
+        <tr><td>A signature does not say what changed after it.</td><td>The viewer says whether the file changed after signing, and exactly what changed.</td></tr>
+        <tr><td>A specification of about a thousand pages.</td><td>A short specification a developer can read in one sitting.</td></tr>
+        <tr><td>Moving to a new format is a risk.</td><td>Any <code>.tmo</code> file turns into a PDF that looks the same, with the original inside it.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="trust" aria-labelledby="trustTitle">
+    <div class="trust-text">
+      <h2 id="trustTitle">The signature tells the whole truth.</h2>
+      <p>A signature is added to the end of the file without touching what was signed, and several people can sign. When the file is opened, the reader sees one of three states, with the signer’s key fingerprint, because anyone can type a name.</p>
+      <p>To lock a file with a password, every part of it is encrypted with AES-256-GCM, and it is unlocked only on the reader’s own device.</p>
+      <p class="try">See them in the viewer: <a href="view.html?file=report-ar-signed.tmo&amp;lang=en">a signed file</a>, and <a href="view.html?file=report-ar-locked.tmo&amp;lang=en">a locked file</a> whose password is <code>tmo-2026</code>.</p>
+    </div>
+    <ul class="stamps">
+      <li class="stamp ok">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M13.5 20.5l4.5 4.5 8.5-9"/></svg>
+        <strong>Signed and intact</strong>
+        <span>The signature covers the file as it is now.</span>
+      </li>
+      <li class="stamp warn">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M20 12v10M20 27.5v.5"/></svg>
+        <strong>Changed after signing</strong>
+        <span>The signature is valid for an earlier version, and what was added or changed is shown.</span>
+      </li>
+      <li class="stamp bad">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="13" class="thin"/><path d="M14.5 14.5l11 11M25.5 14.5l-11 11"/></svg>
+        <strong>Invalid signature</strong>
+        <span>The signature does not match the content, so do not trust it.</span>
+      </li>
+    </ul>
+  </section>
+
+  <section class="start" id="download" aria-labelledby="startTitle">
+    <h2 id="startTitle">Start the way that suits you</h2>
+    <div class="ways">
+      <div class="way main-way">
+        <h3>In your browser</h3>
+        <p>Write your document the way you would in Word: a full toolbar for alignment, font colour and size, underlining and highlighting, lists, tables, pictures and links. Or open a <code>.tmo</code>, Word, PDF or HTML file you have and edit it, watch the pages form as you type, then download it as <code>.tmo</code>, as PDF, or locked with a password. No account, and nothing is uploaded.</p>
+        <p>You can also install the site as an app: it opens <code>.tmo</code> files from your device directly, and works offline.</p>
+        <div class="way-actions">
+          <a class="btn ink" href="create.html?lang=en">Open the editor</a>
+          <a class="btn line" href="guide-en.html">Read the guide</a>
+          <button class="btn line" type="button" id="installApp" hidden>Install the app</button>
+        </div>
+      </div>
+      <div class="way">
+        <h3>On your computer</h3>
+        <p>The <code>tmo</code> tool converts Markdown, HTML, Word and PDF files, signs and verifies, encrypts, and exports PDF. The Arabic font is built in.</p>
+        <div class="downloads">
+          <a class="btn line" id="dlMain" href="https://github.com/iegy/tmo/releases/latest">Download the latest release</a>
+          <p class="others" id="dlOthers"></p>
+        </div>
+        <pre><code>tmo build document.md -o document.tmo</code></pre>
+      </div>
+      <div class="way">
+        <h3>For developers</h3>
+        <p>The code is written in Rust and fully open, with libraries for JavaScript and Python. The specification is short and open to anyone who wants to write a reader or a writer for the format.</p>
+        <ul class="links">
+          <li><a href="https://github.com/iegy/tmo">Source code on GitHub</a></li>
+          <li><a href="https://github.com/iegy/tmo/blob/main/spec/tmo-spec-v1.0.md">Format specification v1.0</a></li>
+          <li><a href="https://github.com/iegy/tmo/releases">All releases</a></li>
+          <li><a href="https://github.com/iegy/tmo/blob/main/ROADMAP.md">Roadmap</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="maker">
+      <img src="logo.svg" alt="TMO logo" width="96" height="96">
+      <p>The name: <strong>T</strong> for Text, and <strong>MO</strong> for Mohammed, the project’s founder.</p>
+      <p class="sig">Mohammed Hussein<br><a href="https://iegy.net" rel="author">iegy.net</a></p>
+    </div>
+    <div class="legal">
+      <p>© 2026 <a href="https://iegy.net" rel="author">Mohammed Hussein</a>. All rights reserved.</p>
+      <p>The code is licensed under Apache 2.0 and the specification under CC BY 4.0. The TMO name and logo are not part of either licence.</p>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="home.js"></script>
+</body>
+</html>

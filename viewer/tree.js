@@ -18,6 +18,7 @@
 // Lengths in the tree are in tu (1/100 pt); the page uses pt.
 
 import { setMeta } from "./tables.js";
+import { L } from "./i18n.js";
 
 const tuToPt = (tu) => Math.round(tu) / 100;
 const ptToTu = (pt) => Math.round(pt * 100);
@@ -155,7 +156,7 @@ function spanNode({ text, marks = [] }) {
     node.contentEditable = "false";
     node.dataset.span = JSON.stringify({ text, marks });
     node.textContent = special.note ? text : special.pg === "page" ? "#" : "##";
-    node.title = special.note ? "رقم حاشية: دبل كليك علشان تعدّلها" : special.pg === "page" ? "رقم الصفحة" : "عدد الصفحات";
+    node.title = special.note ? L("رقم حاشية: دبل كليك علشان تعدّلها", "Footnote number: double-click to edit it") : special.pg === "page" ? L("رقم الصفحة", "Page number") : L("عدد الصفحات", "Number of pages");
     return node;
   }
   let inner = textNodes(text);
@@ -257,15 +258,18 @@ function spansOf(nodes, onPicture) {
 
 /** Names of the blocks the page shows as locked boxes. */
 const LOCKED = {
-  math: "معادلة",
-  drawing: "رسم",
-  field: "حقل استمارة",
-  footnote: "حاشية",
-  toc: "فهرس المحتويات",
-  page_break: "فاصل صفحة",
+  math: L("معادلة", "Equation"),
+  drawing: L("رسم", "Drawing"),
+  field: L("حقل استمارة", "Form field"),
+  footnote: L("حاشية", "Footnote"),
+  toc: L("فهرس المحتويات", "Table of contents"),
+  page_break: L("فاصل صفحة", "Page break"),
   code: null,
 };
-export const RULE_ALT = "خط فاصل";
+// A line drawn by the editor carries this description, in the language
+// the editor was in; either one is read back as a line.
+export const RULE_ALT = L("خط فاصل", "Horizontal line");
+const RULE_ALTS = ["خط فاصل", "Horizontal line"];
 
 /** A thin line across the page. */
 export function ruleBlock(id) {
@@ -323,7 +327,7 @@ function holder(tag, blocks, picture, store) {
 export function lockedNode(b, store) {
   if (!store.locked) store.locked = new Map();
   store.locked.set(b.id, b);
-  if (b.type === "drawing" && b.alt === RULE_ALT) {
+  if (b.type === "drawing" && RULE_ALTS.includes(b.alt)) {
     const hr = document.createElement("hr");
     hr.dataset.locked = b.id;
     hr.contentEditable = "false";
@@ -333,8 +337,8 @@ export function lockedNode(b, store) {
   box.className = "raw";
   box.contentEditable = "false";
   box.dataset.locked = b.id;
-  let label = LOCKED[b.type] || "جزء خاص";
-  if (b.type === "page_break" && b.page) label = "فاصل صفحة وإعداد صفحات جديد";
+  let label = LOCKED[b.type] || L("جزء خاص", "Special part");
+  if (b.type === "page_break" && b.page) label = L("فاصل صفحة وإعداد صفحات جديد", "Page break with new page settings");
   const name = document.createElement("span");
   name.className = "raw-label";
   name.textContent = label;
@@ -348,12 +352,12 @@ export function lockedNode(b, store) {
   }
   if (b.type === "toc") {
     const c = document.createElement("code");
-    c.textContent = b.levels >= 6 ? "كل العناوين" : `لحد المستوى ${b.levels || 3}`;
+    c.textContent = b.levels >= 6 ? L("كل العناوين", "All headings") : L(`لحد المستوى ${b.levels || 3}`, `Down to level ${b.levels || 3}`);
     box.append(c);
   }
   box.title = ["math", "field", "footnote", "toc"].includes(b.type)
-    ? "دبل كليك علشان تعدّله. وتقدر تمسحه أو تكتب قبله وبعده"
-    : "الجزء ده بيفضل زي ما هو. تقدر تمسحه أو تكتب قبله وبعده";
+    ? L("دبل كليك علشان تعدّله. وتقدر تمسحه أو تكتب قبله وبعده", "Double-click to edit it. You can also delete it, or write before and after it")
+    : L("الجزء ده بيفضل زي ما هو. تقدر تمسحه أو تكتب قبله وبعده", "This part stays as it is. You can delete it, or write before and after it");
   return box;
 }
 
@@ -424,7 +428,7 @@ export function showPicture(img) {
   const r = parseInt(img.dataset.rotate, 10) || 0;
   img.style.transform = r ? `rotate(${r}deg)` : "";
   img.classList.toggle("floating", !!img.dataset.wrap);
-  img.title = img.dataset.wrap === "front" ? "أمام النص: اسحبها على الصفحة اللي جنبك" : img.dataset.wrap === "behind" ? "خلف النص: اسحبها على الصفحة اللي جنبك" : "";
+  img.title = img.dataset.wrap === "front" ? L("أمام النص: اسحبها على الصفحة اللي جنبك", "In front of text: drag it on the page preview") : img.dataset.wrap === "behind" ? L("خلف النص: اسحبها على الصفحة اللي جنبك", "Behind text: drag it on the page preview") : "";
 }
 
 function tableNode(b, picture, store) {
@@ -504,7 +508,7 @@ function pictureNumber(name, ctx) {
 }
 
 function imageBlock(img, ctx) {
-  const b = { type: "image", id: claim(img, ctx), image: pictureNumber(img.dataset.src, ctx), alt: (img.getAttribute("alt") || "").trim() || "صورة" };
+  const b = { type: "image", id: claim(img, ctx), image: pictureNumber(img.dataset.src, ctx), alt: (img.getAttribute("alt") || "").trim() || L("صورة", "Picture") };
   const w = parseInt(img.dataset.width, 10);
   if (w > 0) b.width = w;
   if (img.dataset.caption) {

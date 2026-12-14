@@ -39,8 +39,9 @@ jobs:
           echo "wasm-bindgen $v"
           curl -sSfL "https://github.com/rustwasm/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz
           echo "$PWD/wasm-bindgen-$v-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - run: python3 viewer/check-i18n.py
       - run: ./viewer/build.sh
-      - run: rm viewer/build.sh
+      - run: rm viewer/build.sh viewer/check-i18n.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: viewer

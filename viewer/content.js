@@ -8,6 +8,8 @@
 // Text is always set with textContent, and links keep only http(s) and
 // mailto addresses, so nothing in a file can run script or load anything.
 
+import { L } from "./i18n.js";
+
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const CMYK = /^cmyk\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/;
 
@@ -45,7 +47,7 @@ function drawing(b) {
   if (!(w > 0 && h > 0)) return null;
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", b.alt || "رسم");
+  svg.setAttribute("aria-label", b.alt || L("رسم", "Drawing"));
   // Natural size (1 px = 75 tu), scaled down to fit; shapes may overhang.
   svg.style.width = `${Math.round(w / 75)}px`;
   svg.style.maxWidth = "100%";
@@ -224,7 +226,7 @@ export function renderBlocks(parent, blocks, options = {}) {
           el.append(img);
         } else {
           el.className = "missing";
-          el.textContent = `صورة: ${b.alt || "بلا وصف"}`;
+          el.textContent = L(`صورة: ${b.alt || "بلا وصف"}`, `Picture: ${b.alt || "no description"}`);
         }
         break;
       }
@@ -331,7 +333,7 @@ export function renderBlocks(parent, blocks, options = {}) {
   if (notes.length) {
     const section = document.createElement("section");
     section.className = "footnotes";
-    section.setAttribute("aria-label", "الحواشي");
+    section.setAttribute("aria-label", L("الحواشي", "Footnotes"));
     for (const n of notes) {
       const div = document.createElement("div");
       div.className = "footnote";
@@ -342,7 +344,7 @@ export function renderBlocks(parent, blocks, options = {}) {
       back.href = "#";
       back.className = "note-back";
       back.textContent = "↩";
-      back.setAttribute("aria-label", "رجوع إلى النص");
+      back.setAttribute("aria-label", L("رجوع إلى النص", "Back to the text"));
       back.addEventListener("click", (e) => {
         e.preventDefault();
         const root = back.closest("[data-tmo-root]") || document;

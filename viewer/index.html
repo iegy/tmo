@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Copyright (c) 2026 Mohammed Hussein (https://iegy.net)
      SPDX-License-Identifier: Apache-2.0 -->
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-fixed-lang="ar">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,10 +13,13 @@
 <meta property="og:title" content="TMO: مستندات تُقرأ كما كُتبت">
 <meta property="og:description" content="بديل مفتوح المصدر لـ PDF، صُمّم للعربية أولًا.">
 <meta property="og:image" content="https://iegy.net/tmo/logo.svg">
+<link rel="alternate" hreflang="ar" href="https://iegy.net/tmo/">
+<link rel="alternate" hreflang="en" href="https://iegy.net/tmo/en.html">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="NotoNaskhArabic-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<script src="lang.js"></script>
 <link rel="stylesheet" href="home.css">
 <script>
   // Old viewer links (?file=..., ?from=create) now live at view.html.
@@ -33,9 +36,11 @@
     <nav aria-label="روابط الموقع">
       <a href="create.html">اكتب مستندًا</a>
       <a href="view.html">افتح ملفًا</a>
+      <a href="guide.html">الدليل</a>
       <a href="#download">التنزيل</a>
       <a href="https://github.com/iegy/tmo/blob/main/spec/tmo-spec-v1.0.md">المواصفات</a>
       <a href="https://github.com/iegy/tmo" class="gh" dir="ltr">GitHub</a>
+      <a href="en.html" lang="en" dir="ltr" class="lang-switch">English</a>
     </nav>
     <a class="release" id="release" href="https://github.com/iegy/tmo/releases/latest" hidden></a>
   </div>
@@ -204,6 +209,7 @@
         <p>وتقدر تثبّت الموقع كتطبيق: يفتح ملفات <bdi dir="ltr">.tmo</bdi> من جهازك مباشرة، ويعمل بدون إنترنت.</p>
         <div class="way-actions">
           <a class="btn ink" href="create.html">افتح صفحة الكتابة</a>
+          <a class="btn line" href="guide.html">اقرأ الدليل</a>
           <button class="btn line" type="button" id="installApp" hidden>ثبّت التطبيق</button>
         </div>
       </div>

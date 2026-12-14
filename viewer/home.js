@@ -9,6 +9,7 @@
 //  - the latest release, for the version badge and the download button.
 
 import "./app.js";
+import { EN, L, LOCALE } from "./i18n.js";
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -93,9 +94,9 @@ function wireCopyTest() {
     pdf.textContent = pdfCopy(text);
     const words = text.split(" ").map((w) => w.replace(/[^\u0621-\u064A\u0660-\u0669\u064B-\u0652]/gu, ""));
     const word = words.filter((w) => LETTER.test(w)).sort((a, b) => b.length - a.length)[0];
-    if (!text) verdict.textContent = "اكتب جملة في الورقة لترى ما يُنسخ منها.";
-    else if (!word) verdict.textContent = "النص غير العربي يُنسخ عادة سليمًا. اكتب بالعربية لترى الفرق.";
-    else verdict.textContent = `الحروف معكوسة ومقطّعة، والبحث عن «${word}» لا يجد شيئًا.`;
+    if (!text) verdict.textContent = L("اكتب جملة في الورقة لترى ما يُنسخ منها.", "Type a sentence on the paper to see what gets copied from it.");
+    else if (!word) verdict.textContent = L("النص غير العربي يُنسخ عادة سليمًا. اكتب بالعربية لترى الفرق.", "Text that is not Arabic usually copies fine. Type in Arabic to see the difference.");
+    else verdict.textContent = L(`الحروف معكوسة ومقطّعة، والبحث عن «${word}» لا يجد شيئًا.`, `The letters come out reversed and broken apart, and searching for “${word}” finds nothing.`);
   };
   sample.addEventListener("input", update);
   sample.addEventListener("keydown", (e) => {
@@ -118,11 +119,11 @@ function wireCopyTest() {
 // The latest release
 
 const PLATFORMS = [
-  { key: "windows-x64", label: "ويندوز" },
-  { key: "macos-arm64", label: "ماك (M1 وأحدث)" },
-  { key: "macos-x64", label: "ماك (Intel)" },
-  { key: "linux-x64", label: "لينكس" },
-  { key: "linux-arm64", label: "لينكس (Arm)" },
+  { key: "windows-x64", label: L("ويندوز", "Windows") },
+  { key: "macos-arm64", label: L("ماك (M1 وأحدث)", "Mac (M1 and later)") },
+  { key: "macos-x64", label: L("ماك (Intel)", "Mac (Intel)") },
+  { key: "linux-x64", label: L("لينكس", "Linux") },
+  { key: "linux-arm64", label: L("لينكس (Arm)", "Linux (Arm)") },
 ];
 
 function guessPlatform() {
@@ -153,7 +154,7 @@ async function wireRelease() {
   const badge = document.getElementById("release");
   if (release.tag_name) {
     badge.textContent = release.tag_name;
-    badge.title = "أحدث إصدار";
+    badge.title = L("أحدث إصدار", "Latest release");
     badge.href = release.html_url || badge.href;
     badge.hidden = false;
   }
@@ -169,9 +170,9 @@ async function wireRelease() {
   const others = document.getElementById("dlOthers");
   if (mine && assets.has(mine)) {
     main.href = assets.get(mine);
-    main.textContent = `نزّل لـ${PLATFORMS.find((p) => p.key === mine).label}`;
+    main.textContent = L(`نزّل لـ${PLATFORMS.find((p) => p.key === mine).label}`, `Download for ${PLATFORMS.find((p) => p.key === mine).label}`);
   }
-  others.textContent = mine ? "أو لنظام آخر: " : `الإصدار ${release.tag_name}: `;
+  others.textContent = mine ? L("أو لنظام آخر: ", "Or for another system: ") : L(`الإصدار ${release.tag_name}: `, `Release ${release.tag_name}: `);
   for (const p of PLATFORMS) {
     if (p.key === mine || !assets.has(p.key)) continue;
     const a = document.createElement("a");
@@ -253,7 +254,7 @@ function blocks(parent, list) {
       case "image":
         el = document.createElement("p");
         el.className = "figure";
-        el.textContent = `صورة: ${b.alt || "بلا وصف"}`;
+        el.textContent = L(`صورة: ${b.alt || "بلا وصف"}`, `Picture: ${b.alt || "no description"}`);
         break;
       default:
         continue;
@@ -285,9 +286,9 @@ function wireLayers() {
     const svg = holder.querySelector("svg");
     if (svg) {
       svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", `الصفحة ${page + 1} من المستند`);
+      svg.setAttribute("aria-label", L(`الصفحة ${page + 1} من المستند`, `Page ${page + 1} of the document`));
     }
-    pageNo.textContent = `صفحة ${page + 1} من ${doc.pageCount()}`;
+    pageNo.textContent = L(`صفحة ${page + 1} من ${doc.pageCount()}`, `Page ${page + 1} of ${doc.pageCount()}`);
     prev.disabled = page === 0;
     next.disabled = page === doc.pageCount() - 1;
   };
@@ -316,7 +317,7 @@ function wireLayers() {
 
   const load = async () => {
     try {
-      note.textContent = "يُحمَّل العارض…";
+      note.textContent = L("يُحمَّل العارض…", "Loading the viewer…");
       const [{ default: init, TmoDocument }, bytes] = await Promise.all([
         import("./pkg/tmo_wasm.js"),
         fetch("report-ar.tmo").then((r) => {
@@ -329,15 +330,17 @@ function wireLayers() {
       const content = JSON.parse(doc.contentJson());
       blocks(reflow, content.blocks);
       const words = doc.plainText().split(/\s+/u).filter(Boolean).length;
-      const n = (x) => x.toLocaleString("ar-EG", { maximumFractionDigits: 0 });
+      const n = (x) => x.toLocaleString(LOCALE, { maximumFractionDigits: 0 });
       const pages = doc.pageCount();
       const pageWord = pages === 1 ? "صفحة واحدة" : pages === 2 ? "صفحتان" : pages <= 10 ? `${n(pages)} صفحات` : `${n(pages)} صفحة`;
-      facts.textContent = `${pageWord}، و${n(words)} كلمة، و${n(bytes.byteLength / 1024)} ك.ب. بالخط المدمج فيه.`;
+      facts.textContent = EN
+        ? `${n(pages)} page${pages === 1 ? "" : "s"}, ${n(words)} words, ${n(bytes.byteLength / 1024)} KB with its font embedded.`
+        : `${pageWord}، و${n(words)} كلمة، و${n(bytes.byteLength / 1024)} ك.ب. بالخط المدمج فيه.`;
       show(0);
       pager.hidden = false;
       stage.dataset.state = "ready";
     } catch {
-      note.textContent = "تعذّر تحميل المستند هنا. افتحه في العارض.";
+      note.textContent = L("تعذّر تحميل المستند هنا. افتحه في العارض.", "Could not load the document here. Open it in the viewer.");
       stage.dataset.state = "error";
     }
   };
