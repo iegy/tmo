@@ -734,9 +734,9 @@ impl Typesetter {
     }
 
     /// Puts the kept answers, notes and attachments into a document built
-    /// from an edited tree: answers whose field is still there, notes whose
-    /// text did not change (with the notes that answer them), and every
-    /// attachment.
+    /// from an edited tree: answers whose field is still there, notes on
+    /// blocks that are still there and on words still in them (moved with
+    /// those words), with the notes that answer them, and every attachment.
     fn put_back(&self, doc: &mut tmo_core::Document) {
         use std::collections::{HashMap, HashSet};
         for (name, value) in &self.kept.form {
@@ -758,14 +758,24 @@ impl Typesetter {
             .kept
             .annotations
             .iter()
-            .filter(|a| match texts.get(a.block.as_str()) {
-                None => false,
-                Some(now) => match self.kept.anchors.get(&a.block) {
-                    Some(was) => now.as_deref() == Some(was.as_str()),
-                    None => a.range.is_none(),
-                },
+            .filter_map(|a| {
+                let now = texts.get(a.block.as_str())?;
+                let Some(range) = a.range else {
+                    // On the whole block: it stays while the block does.
+                    return Some(a.clone());
+                };
+                let was = self.kept.anchors.get(&a.block)?;
+                let now = now.as_deref()?;
+                let range = if now == was {
+                    range
+                } else {
+                    reanchor(was, now, range)?
+                };
+                Some(tmo_core::extras::Annotation {
+                    range: Some(range),
+                    ..a.clone()
+                })
             })
-            .cloned()
             .collect();
         loop {
             let ids: HashSet<String> = notes.iter().map(|a| a.id.clone()).collect();
@@ -1362,6 +1372,46 @@ pub fn encrypt(bytes: Vec<u8>, password: &str) -> Result<Vec<u8>, Error> {
 #[wasm_bindgen(js_name = encryptTmo)]
 pub fn encrypt_tmo(bytes: Vec<u8>, password: &str) -> Result<Vec<u8>, JsError> {
     encrypt(bytes, password).map_err(js)
+}
+
+/// Where the characters `range` of `was` are in `now`: the same words,
+/// nearest to where they were. None when they are gone.
+pub fn reanchor(was: &str, now: &str, range: [u32; 2]) -> Option<[u32; 2]> {
+    let old: Vec<char> = was.chars().collect();
+    let (s, e) = (range[0] as usize, range[1] as usize);
+    if s >= e || e > old.len() {
+        return None;
+    }
+    let words: String = old[s..e].iter().collect();
+    let len = (e - s) as u32;
+    // Where they should be: in the same place when the text before them
+    // is unchanged, moved by the change when the text after them is.
+    let new: Vec<char> = now.chars().collect();
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let expect = if head >= e {
+        s as u32
+    } else if old.len() - tail <= s {
+        (s + new.len()).saturating_sub(old.len()) as u32
+    } else {
+        s as u32
+    };
+    // Every place the words are, in characters.
+    let mut best: Option<u32> = None;
+    let mut from = 0;
+    while let Some(i) = now[from..].find(&words) {
+        let at = now[..from + i].chars().count() as u32;
+        if best.is_none_or(|b| at.abs_diff(expect) < b.abs_diff(expect)) {
+            best = Some(at);
+        }
+        from += i + now[from + i..].chars().next().map_or(1, char::len_utf8);
+    }
+    best.map(|at| [at, at + len])
 }
 
 /// The library version.

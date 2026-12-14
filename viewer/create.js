@@ -1632,6 +1632,7 @@ ribbon.querySelectorAll("button[data-fmt]").forEach((b) =>
     if (name === "spacing" && state.visual) return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), spacingPop(b)) : closePop();
     if (name === "pageSetup") return openSetup();
     if (name === "insert") return openMenu(b, insertMenu);
+    if (name === "find") return findBar.hidden ? openFind() : closeFind();
     closePop();
     const run = (state.visual ? VISUAL_FORMATS : FORMATS)[name];
     if (run) run();
@@ -1690,12 +1691,7 @@ document.addEventListener("selectionchange", updateRibbon);
 wys.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "z" || k === "y") {
-    e.preventDefault();
-    if (k === "y" || e.shiftKey) undoLog.redo();
-    else undoLog.undo();
-    return;
-  }
+
   const map = { e: "alignCenter", j: "alignJustify" };
   if (map[k]) {
     e.preventDefault();
@@ -2912,6 +2908,229 @@ function insertMenu(m) {
   item("معادلة", "x² + y² = r²", "math");
   item("حقل استمارة", "خانة يملاها اللي بيفتح الملف", "field");
 }
+
+// ------------------------------------------------------------ find and replace
+//
+// Ctrl+F (or the magnifier) opens a bar over the page: every place the
+// words are is shaded, Enter goes from one to the next, and they can be
+// replaced one at a time or all at once. By default the search ignores
+// diacritics and the ways alif, taa marbuta and yaa are written.
+
+const findBar = $("findBar");
+const findText = $("findText");
+const replaceText = $("replaceText");
+let found = []; // ranges, in page order
+let foundAt = -1;
+const canShade = typeof CSS !== "undefined" && CSS.highlights && typeof Highlight === "function";
+
+const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/;
+const SAME = { "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ؤ": "و", "ئ": "ي" };
+
+/** Text folded for searching, and where each folded character came from. */
+function fold(text, loose) {
+  let out = "";
+  const from = [];
+  for (let i = 0; i < text.length; i++) {
+    let c = text[i];
+    if (loose && MARKS.test(c)) continue;
+    c = c.toLowerCase();
+    if (loose && SAME[c]) c = SAME[c];
+    for (const x of c) {
+      out += x;
+      from.push(i);
+    }
+  }
+  from.push(text.length);
+  return { out, from };
+}
+
+const SEARCH_BLOCK = "p, h1, h2, h3, h4, h5, h6, li, td, th, pre, blockquote, div, figcaption";
+
+/** The text of the page, block by block: `{ text, parts: [{ node, at }] }`. */
+function textRuns() {
+  const runs = new Map();
+  const walk = document.createTreeWalker(wys, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest("[data-locked], .note-ref, .page-num") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const owner = n.parentElement.closest(SEARCH_BLOCK) || wys;
+    let run = runs.get(owner);
+    if (!run) runs.set(owner, (run = { text: "", parts: [] }));
+    run.parts.push({ node: n, at: run.text.length });
+    run.text += n.data;
+  }
+  return [...runs.values()];
+}
+
+function pointAt(run, i, end) {
+  let k = run.parts.length - 1;
+  while (k > 0 && (end ? run.parts[k].at >= i : run.parts[k].at > i)) k--;
+  const p = run.parts[k];
+  return [p.node, Math.min(p.node.length, i - p.at)];
+}
+
+function search() {
+  found = [];
+  const loose = $("findLoose").checked;
+  const whole = $("findWhole").checked;
+  const needle = fold(findText.value, loose).out;
+  if (needle.trim()) {
+    const letter = /[\p{L}\p{N}\p{M}]/u;
+    for (const run of textRuns()) {
+      const { out, from } = fold(run.text, loose);
+      for (let i = out.indexOf(needle); i >= 0; i = out.indexOf(needle, i + 1)) {
+        const j = i + needle.length;
+        if (whole && ((i > 0 && letter.test(out[i - 1])) || (j < out.length && letter.test(out[j])))) continue;
+        const r = document.createRange();
+        r.setStart(...pointAt(run, from[i], false));
+        r.setEnd(...pointAt(run, from[j - 1] + 1, true));
+        found.push(r);
+        i = j - 1;
+      }
+    }
+  }
+  return found.length;
+}
+
+function showFound(scroll = true) {
+  if (canShade) {
+    CSS.highlights.set("tmo-find", new Highlight(...found));
+    if (found[foundAt]) CSS.highlights.set("tmo-find-now", new Highlight(found[foundAt]));
+    else CSS.highlights.delete("tmo-find-now");
+  }
+  const n = found.length;
+  $("findCount").textContent = !findText.value.trim() ? "" : n ? `${(foundAt + 1).toLocaleString("ar-EG")} من ${n.toLocaleString("ar-EG")}` : "مفيش";
+  $("findCount").classList.toggle("none", !!findText.value.trim() && !n);
+  for (const id of ["findPrev", "findNext", "replaceOne", "replaceAll"]) $(id).disabled = !n;
+  const r = found[foundAt];
+  if (!r || !scroll) return;
+  const box = r.getBoundingClientRect();
+  const view = wys.getBoundingClientRect();
+  if (box.top < view.top + 30 || box.bottom > view.bottom - 30) wys.scrollTop += box.top - view.top - view.height / 3;
+  if (!canShade) {
+    getSelection().removeAllRanges();
+    getSelection().addRange(r.cloneRange());
+  }
+}
+
+/** Searches again, keeping the place: the first match at or after the
+ *  current one (or the caret). */
+function refind(scroll = true) {
+  const was = found[foundAt] ? found[foundAt].cloneRange() : caret ? caret.cloneRange() : null;
+  search();
+  foundAt = found.length ? 0 : -1;
+  if (was && found.length) {
+    const k = found.findIndex((r) => r.compareBoundaryPoints(Range.START_TO_START, was) >= 0);
+    foundAt = k < 0 ? 0 : k;
+  }
+  showFound(scroll);
+}
+
+function step(d) {
+  if (!found.length) return;
+  foundAt = (foundAt + d + found.length) % found.length;
+  showFound();
+}
+
+function openFind() {
+  if (!state.visual) {
+    toast("البحث هنا للمحرر المرئي. في Markdown استخدم Ctrl+F بتاع المتصفح.", 4500);
+    return;
+  }
+  const sel = getSelection();
+  const picked = sel.rangeCount && wys.contains(sel.anchorNode) ? sel.toString().trim() : "";
+  findBar.hidden = false;
+  if (picked && picked.length < 80 && !picked.includes("\n")) findText.value = picked;
+  findText.focus();
+  findText.select();
+  refind();
+}
+
+function closeFind() {
+  findBar.hidden = true;
+  found = [];
+  foundAt = -1;
+  if (canShade) {
+    CSS.highlights.delete("tmo-find");
+    CSS.highlights.delete("tmo-find-now");
+  }
+}
+
+function putText(r, text) {
+  r.deleteContents();
+  if (text) r.insertNode(document.createTextNode(text));
+}
+
+function replaceOne() {
+  const r = found[foundAt];
+  if (!r) return;
+  undoLog.record();
+  const at = foundAt;
+  putText(r, replaceText.value);
+  wys.normalize();
+  wys.dispatchEvent(new Event("input"));
+  search();
+  // The next one after the replaced place.
+  foundAt = found.length ? Math.min(at, found.length - 1) : -1;
+  showFound();
+}
+
+function replaceAll() {
+  if (!found.length) return;
+  undoLog.record();
+  const n = found.length;
+  for (const r of found.slice().reverse()) putText(r, replaceText.value);
+  wys.normalize();
+  wys.dispatchEvent(new Event("input"));
+  refind(false);
+  toast(`اتغيّر ${n.toLocaleString("ar-EG")} ${n === 1 ? "مكان" : n <= 10 ? "أماكن" : "مكان"}.`, 3000);
+}
+
+findBar.addEventListener("submit", (e) => e.preventDefault());
+findText.addEventListener("input", () => refind());
+for (const id of ["findLoose", "findWhole"]) $(id).addEventListener("change", () => refind());
+$("findNext").addEventListener("click", () => step(1));
+$("findPrev").addEventListener("click", () => step(-1));
+$("replaceOne").addEventListener("click", replaceOne);
+$("replaceAll").addEventListener("click", replaceAll);
+$("findClose").addEventListener("click", closeFind);
+findBar.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeFind();
+    wys.focus();
+  } else if (e.key === "Enter" && e.target === findText) {
+    e.preventDefault();
+    step(e.shiftKey ? -1 : 1);
+  } else if (e.key === "Enter" && e.target === replaceText) {
+    e.preventDefault();
+    replaceOne();
+  }
+});
+let refindTimer = 0;
+wys.addEventListener("input", () => {
+  if (findBar.hidden) return;
+  clearTimeout(refindTimer);
+  refindTimer = setTimeout(() => refind(false), 250);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !findBar.hidden && !document.querySelector("dialog[open]")) {
+    closeFind();
+    wys.focus();
+    return;
+  }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !state.visual) return;
+  const k = e.key.toLowerCase();
+  if (k === "f" || k === "h") {
+    e.preventDefault();
+    openFind();
+  } else if ((k === "z" || k === "y") && !e.target.closest?.("input, textarea, select, dialog")) {
+    // Undo is the page's, wherever the focus is outside a text box.
+    e.preventDefault();
+    if (k === "y" || e.shiftKey) undoLog.redo();
+    else undoLog.undo();
+  }
+});
 
 // ------------------------------------------------------------ page setup
 //

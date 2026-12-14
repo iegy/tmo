@@ -121,13 +121,52 @@ fn a_tree_is_built_with_the_answers_notes_and_files_it_had() {
             _ => {}
         }
     }
+    // Words added after the noted ones: the notes stay where they are.
     change(&mut content, noted);
+    let built = reopen(
+        t.build_tree(&content.to_string(), "[]", "a4", "auto", "", "")
+            .unwrap(),
+    );
+    assert_eq!(built.annotations, doc.annotations);
+    // The noted words gone: the note and its answer go.
+    fn retext(v: &mut serde_json::Value, id: &str, text: &str) {
+        match v {
+            serde_json::Value::Object(o) => {
+                if o.get("id").and_then(|i| i.as_str()) == Some(id) {
+                    o.insert("content".into(), serde_json::json!([{ "text": text }]));
+                }
+                o.values_mut().for_each(|v| retext(v, id, text));
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|v| retext(v, id, text)),
+            _ => {}
+        }
+    }
+    retext(&mut content, noted, "كلام تاني خالص");
     let built = reopen(
         t.build_tree(&content.to_string(), "[]", "a4", "auto", "", "")
             .unwrap(),
     );
     assert!(built.annotations.iter().all(|a| &a.block != noted));
     assert_eq!(built.attachments.len(), doc.attachments.len());
+}
+
+#[test]
+fn notes_follow_their_words() {
+    use tmo_wasm::reanchor;
+    // Words added before them move them along.
+    assert_eq!(
+        reanchor("مرحبا بالعالم", "قال: مرحبا بالعالم", [0, 5]),
+        Some([5, 10])
+    );
+    // The nearest of several places is taken.
+    assert_eq!(reanchor("أ ب أ ب أ", "س أ ب أ ب أ", [4, 5]), Some([6, 7]));
+    assert_eq!(reanchor("أ ب أ ب أ", "أ ب أ ب أ س", [4, 5]), Some([4, 5]));
+    // Changed on both sides: the nearest place.
+    assert_eq!(reanchor("x أ y", "xx أ yy", [2, 3]), Some([3, 4]));
+    // Gone, or a range that is not in the old text.
+    assert_eq!(reanchor("مرحبا", "أهلا", [0, 5]), None);
+    assert_eq!(reanchor("مرحبا", "مرحبا", [3, 9]), None);
+    assert_eq!(reanchor("abc", "xxabc", [1, 3]), Some([3, 5]));
 }
 
 #[test]

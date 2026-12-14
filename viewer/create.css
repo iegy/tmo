@@ -359,3 +359,29 @@ dialog.blk { width: min(94vw, 480px); }
 .blk .math-keys button:hover { background: #E4EAF0; }
 .wys .note-ref { cursor: pointer; }
 .wys .raw[title^="دبل"] { cursor: pointer; }
+
+/* ---------- Find and replace ---------- */
+.find-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px;
+  background: var(--paper); border-bottom: 1px solid var(--chrome-line); font-size: 13.5px;
+}
+.find-bar[hidden] { display: none; }
+.find-bar input[type="search"], .find-bar input[type="text"] {
+  height: 32px; width: 12em; padding: 0 9px; border: 1.5px solid var(--chrome-line); border-radius: 7px;
+  font: inherit; font-size: 14px; color: var(--ink); background: #fff;
+}
+.find-bar input:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+.find-bar button {
+  height: 32px; min-width: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--ink);
+  font: inherit; cursor: pointer; display: inline-grid; place-items: center; padding: 0 8px;
+}
+.find-bar button:hover:not(:disabled) { background: #E4EAF0; }
+.find-bar button:disabled { opacity: .4; cursor: default; }
+.find-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.find-bar .find-count { min-width: 4.5em; color: var(--ink-soft); font-size: 12.5px; }
+.find-bar .find-count.none { color: var(--error); }
+.find-bar .find-opt { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: 12.5px; cursor: pointer; }
+.find-bar #findClose { margin-inline-start: auto; }
+::highlight(tmo-find) { background-color: #FFF3A3; }
+::highlight(tmo-find-now) { background-color: #FFB74D; color: #1F2328; }
+@media (max-width: 1500px) { .fmt button .lbl { display: none; } }

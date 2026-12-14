@@ -148,6 +148,7 @@
         <button data-fmt="clear" title="مسح التنسيق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M8 15l-3-3 8-8 6 6-6 6H9z"/></svg></button>
       </div>
       <div class="grp">
+        <button data-fmt="find" title="بحث واستبدال (Ctrl+F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg></button>
         <button class="text" data-fmt="pageSetup" title="الهوامش ورأس الصفحة وتذييلها وأرقام الصفحات والأعمدة">إعداد الصفحة</button>
       </div>
       <div class="seg" role="group" aria-label="طريقة الكتابة">
@@ -157,6 +158,18 @@
       <a class="help" href="https://commonmark.org/help/" target="_blank" rel="noopener" title="الكتابة بصيغة Markdown">؟</a>
     </div>
     <div class="pop" id="pop" hidden></div>
+    <form class="find-bar" id="findBar" role="search" aria-label="بحث واستبدال" hidden>
+      <input type="search" id="findText" placeholder="دوّر على…" aria-label="الكلام اللي بتدوّر عليه" dir="auto" autocomplete="off">
+      <span class="find-count" id="findCount" aria-live="polite"></span>
+      <button type="button" id="findPrev" title="اللي قبله (Shift+Enter)" aria-label="اللي قبله"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+      <button type="button" id="findNext" title="اللي بعده (Enter)" aria-label="اللي بعده"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <input type="text" id="replaceText" placeholder="استبدل بـ…" aria-label="الكلام الجديد" dir="auto" autocomplete="off">
+      <button type="button" id="replaceOne" class="text">استبدال</button>
+      <button type="button" id="replaceAll" class="text">استبدال الكل</button>
+      <label class="find-opt" title="أ وإ وآ زي ا، وة زي ه، وى زي ي، ومن غير التشكيل"><input type="checkbox" id="findLoose" checked> تجاهل التشكيل والهمزات</label>
+      <label class="find-opt"><input type="checkbox" id="findWhole"> كلمة كاملة</label>
+      <button type="button" id="findClose" title="قفل (Esc)" aria-label="قفل البحث"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </form>
     <div id="wys" class="wys" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" spellcheck="true" aria-label="محرر المستند" lang="ar"></div>
     <textarea id="src" dir="auto" spellcheck="true" aria-label="نص المستند (Markdown)" hidden></textarea>
   </section>
