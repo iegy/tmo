@@ -7,6 +7,28 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.5.1
+
+<div dir="rtl">
+
+- **إجابات الاستمارات بتظهر في كل قارئات PDF:** لما تحفظ استمارة متعبّية كـ PDF، الإجابات بتترسم جوه خاناتها بخط عربي متشبّك ومحاذاة صح، فبتظهر في كل البرامج. قبل كده كانت بتظهر فاضية في برامج زي Poppler (عارض لينكس)، وبحروف مقطّعة في Chrome.
+- **الحفظ بياخد آخر حاجة كتبتها:** لو حفظت على طول بعد ما تكتب، الملف بيتعمل من النص اللي قدامك دلوقتي مش من نسخة أقدم بشوية. ولو فيه خطأ في البناء، الحفظ بيرفض بدل ما يحفظ نسخة قديمة.
+- **الملفات المقفولة بباسورد مبتسيبش نسخة مكشوفة:** لما تفتح ملف مقفول عشان تعدّله، المسودة مبتتحفظش في المتصفح، والصفحة بتنبّهك قبل ما تقفلها لو فيه تعديل محفوظش.
+- **تنبيه قبل التعديل:** لو الملف فيه حاجات المحرر لسه مبيحفظهاش (إجابات استمارة، مرفقات، ملاحظات، رسومات، فواصل صفحات، خلايا مدموجة، مسافات وإزاحات، إعدادات الصفحة)، المحرر بيقولك إيه اللي هيضيع قبل ما يفتحه.
+- رسالة "اتحفظ" بتظهر بس لما الحفظ يتم فعلًا.
+
+</div>
+
+**Form answers in PDF.** `tmo convert` and the viewer (web and desktop) shape the
+answers of text and choice fields and draw them into each widget's
+appearance stream (`/AP`), as glyph outlines clipped to the box, so the PDF
+no longer relies on `/NeedAppearances` and the reader's own fonts. A long
+answer is made smaller to fit (down to 60 %), a multi-line one is broken
+into the lines that fit. The answers stay the fields' values (`/V`) and the
+fields stay editable; no script is involved. In the viewer, the module with
+the shaper is loaded only when a document has form fields.
+`tmo_layout::shape_answers` and `tmo_pdf::PdfOptions::fields` are new.
+
 ## v0.5.0
 
 <div dir="rtl">

@@ -216,7 +216,7 @@ export async function printDocument(doc, options = {}) {
   if (!doc.pageCount()) return false;
   if (options.pdf && !options.pages && printsPdfFrames()) {
     try {
-      if (await printPdf(options.pdf())) return true;
+      if (await printPdf(await options.pdf())) return true;
     } catch {
       // fall through to the page copy
     }

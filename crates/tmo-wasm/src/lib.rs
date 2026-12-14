@@ -376,6 +376,34 @@ impl Opened {
         let opts = tmo_pdf::PdfOptions {
             attach: Some((name, &self.bytes)),
             actual_text: false,
+            fields: None,
+        };
+        tmo_pdf::to_pdf(&self.doc, &opts).map_err(fail)
+    }
+
+    /// Like [`Opened::to_pdf`], with the form's answers shaped with `font`
+    /// (and the built-in symbols) and drawn into their fields, so every
+    /// PDF reader shows them, Arabic included.
+    #[cfg(feature = "create")]
+    pub fn to_pdf_with_answers(&self, name: &str, font: Vec<u8>) -> Result<Vec<u8>, Error> {
+        let fonts = tmo_text::FontStack::new(vec![
+            tmo_text::Font::from_bytes(font, 0).map_err(fail)?,
+            tmo_text::Font::from_bytes(
+                include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
+                0,
+            )
+            .map_err(fail)?,
+        ])
+        .map_err(fail)?;
+        let answers = tmo_layout::shape_answers(&self.doc, &fonts);
+        let looks = tmo_pdf::FieldLooks {
+            fonts: answers.fonts,
+            runs: answers.runs,
+        };
+        let opts = tmo_pdf::PdfOptions {
+            attach: Some((name, &self.bytes)),
+            actual_text: false,
+            fields: Some(&looks),
         };
         tmo_pdf::to_pdf(&self.doc, &opts).map_err(fail)
     }
@@ -491,6 +519,15 @@ impl TmoDocument {
     #[wasm_bindgen(js_name = toPdf)]
     pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, JsError> {
         self.0.to_pdf(name).map_err(js)
+    }
+
+    /// Like `toPdf`, with the form's answers drawn into their fields with
+    /// `font`, so every PDF reader shows them. Only in the create module,
+    /// which has the shaper.
+    #[cfg(feature = "create")]
+    #[wasm_bindgen(js_name = toPdfWithAnswers)]
+    pub fn to_pdf_with_answers(&self, name: &str, font: Vec<u8>) -> Result<Vec<u8>, JsError> {
+        self.0.to_pdf_with_answers(name, font).map_err(js)
     }
 
     /// Metadata, integrity and structure as JSON.

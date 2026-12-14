@@ -237,6 +237,116 @@ fn heading_pages(
     out
 }
 
+/// A form's answers, shaped to fit their boxes, for exporters that draw
+/// them (PDF): for each `field` block id, glyph runs with x and baseline y
+/// in tu from the box's top left, in fonts given by their index in `fonts`.
+#[derive(Clone, Debug, Default)]
+pub struct Answers<'f> {
+    pub fonts: Vec<&'f [u8]>,
+    pub runs: BTreeMap<String, Vec<GlyphItem>>,
+}
+
+/// Shapes the text and choice answers of a fixed document into the boxes
+/// its layout gave their fields: one line, made smaller if it is too wide
+/// (down to 60 %), or the lines that fit a multi-line box. Aligned to the
+/// document's direction, like the field itself. `fonts` should cover the
+/// answers; a missing glyph comes out as the font's `.notdef`.
+pub fn shape_answers<'f>(doc: &Document, fonts: &'f FontStack) -> Answers<'f> {
+    let mut fields: HashMap<&str, (&str, FieldKind)> = HashMap::new();
+    doc.content.for_each_block(|b| {
+        if let Block::Field {
+            id, name, field, ..
+        } = b
+        {
+            fields.insert(id, (name, *field));
+        }
+    });
+    let right = doc.manifest.dir == Direction::Rtl;
+    let mut runs = BTreeMap::new();
+    for item in doc
+        .layout
+        .iter()
+        .flat_map(|l| &l.pages)
+        .flat_map(|p| &p.items)
+    {
+        let Item::Field(f) = item else { continue };
+        let Some(&(name, kind)) = fields.get(f.block.as_str()) else {
+            continue;
+        };
+        if kind == FieldKind::Checkbox {
+            continue;
+        }
+        let Some(tmo_core::FormValue::Text(text)) = doc.form.get(name) else {
+            continue;
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        if let Ok(r) = shape_answer(fonts, text, kind, f, right) {
+            if !r.is_empty() {
+                runs.insert(f.block.clone(), r);
+            }
+        }
+    }
+    Answers {
+        fonts: fonts.fonts().iter().map(|f| f.data()).collect(),
+        runs,
+    }
+}
+
+fn shape_answer(
+    fonts: &FontStack,
+    text: &str,
+    kind: FieldKind,
+    f: &FieldItem,
+    right: bool,
+) -> std::result::Result<Vec<GlyphItem>, tmo_text::TextError> {
+    let multiline = kind == FieldKind::Multiline;
+    // The layout makes a one-line box twice the body size high and a
+    // multi-line box six times.
+    let size = if multiline { f.h / 6 } else { f.h / 2 }.max(1);
+    let pad = (size / 3).max(1);
+    let inner = (f.w - 2 * pad).max(1);
+    let style = |size| ParagraphStyle {
+        size,
+        base: BaseDirection::Auto,
+        language: None,
+        isolates: Vec::new(),
+        spans: Vec::new(),
+    };
+    let mut out = Vec::new();
+    let mut place = |para: &Paragraph, line: &Line, baseline: i32| {
+        let x = if right { f.w - pad - line.width } else { pad };
+        for run in para.glyph_runs(line) {
+            if let Item::Glyphs(g) = glyph_item(run, "#000000", x, baseline) {
+                out.push(g);
+            }
+        }
+    };
+    if multiline {
+        let para = Paragraph::shape(fonts, text, &style(size))?;
+        let mut y = pad;
+        for line in para.break_lines(inner) {
+            if y + line.ascent > f.h {
+                break;
+            }
+            place(&para, &line, y + line.ascent);
+            y += line.height();
+        }
+    } else {
+        let text = text.replace(['\r', '\n'], " ");
+        let mut para = Paragraph::shape(fonts, &text, &style(size))?;
+        let wide = para.width(0..text.len());
+        if wide > inner {
+            let smaller = (i64::from(size) * i64::from(inner) / i64::from(wide)) as i32;
+            para = Paragraph::shape(fonts, &text, &style(smaller.max(size * 3 / 5)))?;
+        }
+        let line = para.break_lines(i32::MAX).remove(0);
+        place(&para, &line, (f.h + line.ascent - line.descent) / 2);
+    }
+    Ok(out)
+}
+
 /// Replaces font stack indices with `FONT` chunk ids (index + 1) and glyph
 /// ids with those of the embedded subsets.
 fn embed_fonts(

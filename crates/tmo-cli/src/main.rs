@@ -1018,9 +1018,21 @@ fn convert(file: PathBuf, out: PathBuf, no_attach: bool, actual_text: bool) -> R
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document.tmo".into());
+    // The answers of a filled form are shaped here, with the built-in
+    // fonts, and drawn into their fields.
+    let fonts = tmo_text::FontStack::new(vec![
+        tmo_text::Font::from_bytes(DEFAULT_FONT, 0)?,
+        tmo_text::Font::from_bytes(SYMBOLS_FONT, 0)?,
+    ])?;
+    let answers = tmo_layout::shape_answers(&doc, &fonts);
+    let looks = tmo_pdf::FieldLooks {
+        fonts: answers.fonts,
+        runs: answers.runs,
+    };
     let opts = tmo_pdf::PdfOptions {
         attach: (!no_attach).then_some((name.as_str(), tmo.bytes())),
         actual_text,
+        fields: Some(&looks),
     };
     let pdf = tmo_pdf::to_pdf(&doc, &opts)?;
     std::fs::write(&out, &pdf)?;

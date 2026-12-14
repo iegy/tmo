@@ -187,6 +187,7 @@ fn carries_the_original_tmo_and_optional_actual_text() {
     let opts = PdfOptions {
         attach: Some(("تقرير.tmo", &original)),
         actual_text: true,
+        fields: None,
     };
     let pdf = to_pdf(&doc, &opts).unwrap();
     assert!(find(&pdf, b"/EmbeddedFiles").is_some());
@@ -440,5 +441,102 @@ fn form_fields_become_acroform_widgets_with_their_answers() {
     // Required: bit 2 of the flags; a combo box: bit 18.
     assert!(text.contains("/Ff 2 >>") && text.contains("/Ff 131072 >>"));
     // No script of any kind.
+    assert!(!text.contains("/JavaScript") && !text.contains("/JS "));
+}
+
+#[test]
+fn answers_are_drawn_into_their_fields_so_every_reader_shows_them() {
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let field = |id: &str, name: &str, kind: FieldKind| Block::Field {
+        id: id.into(),
+        name: name.into(),
+        field: kind,
+        label: name.into(),
+        options: if kind == FieldKind::Choice {
+            vec!["القاهرة".into(), "أسوان".into()]
+        } else {
+            Vec::new()
+        },
+        required: false,
+        max_length: None,
+        width: None,
+        style: Default::default(),
+    };
+    let mut doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            page: None,
+            blocks: vec![
+                field("f1", "name", FieldKind::Text),
+                field("f2", "city", FieldKind::Choice),
+                field("f3", "long", FieldKind::Text),
+                field("f4", "notes", FieldKind::Multiline),
+                field("f5", "empty", FieldKind::Text),
+            ],
+        },
+    );
+    doc.set_field("name", "محمد").unwrap();
+    doc.set_field("city", "أسوان").unwrap();
+    doc.set_field("long", &"كلمة طويلة ".repeat(14)).unwrap();
+    doc.set_field("notes", &"سطر بعد سطر من الملاحظات ".repeat(12))
+        .unwrap();
+    let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+
+    let answers = tmo_layout::shape_answers(&fixed, &fonts);
+    let keys: Vec<&str> = answers.runs.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["f1", "f2", "f3", "f4"], "empty answers draw nothing");
+    let boxes: std::collections::HashMap<&str, &FieldItem> = fixed.layout.as_ref().unwrap().pages
+        [0]
+    .items
+    .iter()
+    .filter_map(|i| match i {
+        Item::Field(f) => Some((f.block.as_str(), f)),
+        _ => None,
+    })
+    .collect();
+    let width = |runs: &[GlyphItem]| {
+        let left = runs.iter().map(|g| g.x).min().unwrap();
+        let right = runs
+            .iter()
+            .map(|g| g.x + g.glyphs.last().map_or(0, |gl| gl.1) + g.size)
+            .max()
+            .unwrap();
+        (left, right)
+    };
+    // Right-aligned in a right-to-left document, inside the box.
+    let (l, r) = width(&answers.runs["f1"]);
+    assert!(l > boxes["f1"].w / 2 && r <= boxes["f1"].w + answers.runs["f1"][0].size);
+    // A long answer is made smaller; a multi-line one keeps several lines.
+    let size = |id: &str| answers.runs[id][0].size;
+    assert!(size("f3") < size("f1"));
+    let lines: std::collections::BTreeSet<i32> = answers.runs["f4"].iter().map(|g| g.y).collect();
+    assert!(lines.len() > 1);
+    assert!(lines.iter().all(|&y| y < boxes["f4"].h));
+
+    let looks = tmo_pdf::FieldLooks {
+        fonts: answers.fonts,
+        runs: answers.runs,
+    };
+    let opts = PdfOptions {
+        fields: Some(&looks),
+        ..Default::default()
+    };
+    let pdf = to_pdf(&fixed, &opts).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    // Every text and choice field has its own look, so readers need no
+    // fonts of their own.
+    assert!(text.contains("/NeedAppearances false"));
+    assert_eq!(text.matches("/AP << /N ").count(), 5);
+    let looks: Vec<String> = streams(&pdf)
+        .into_iter()
+        .map(|s| String::from_utf8_lossy(&s).into_owned())
+        .filter(|s| s.starts_with("/Tx BMC"))
+        .collect();
+    assert_eq!(looks.len(), 5);
+    assert_eq!(looks.iter().filter(|s| s.contains(" Do")).count(), 4);
+    assert!(looks.iter().any(|s| s == "/Tx BMC\nEMC"), "the empty field");
+    assert!(text.contains(&format!("/V <FEFF{}>", hex16("أسوان"))));
     assert!(!text.contains("/JavaScript") && !text.contains("/JS "));
 }

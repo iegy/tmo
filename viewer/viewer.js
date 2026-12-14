@@ -1202,19 +1202,55 @@ function toast(text, ms = 2200) {
   toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
-$("savePdf").addEventListener("click", () => {
+/** The create module: it has the shaper, so it can draw a form's answers
+ * into a PDF. Loaded only for documents with fields. */
+let createModule = null;
+function loadCreateModule() {
+  createModule ||= import("./pkg-create/tmo_wasm.js").then(async (m) => {
+    await m.default();
+    return m;
+  });
+  return createModule;
+}
+
+async function fetchFont() {
+  const res = await fetch("NotoNaskhArabic-Regular.ttf");
+  if (!res.ok) throw new Error("الخط غير موجود");
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** The document as a PDF, filled in as it is now. A form's answers are
+ * drawn into their fields, so PDF readers without Arabic fonts of their
+ * own still show them; if that cannot be done here, readers draw them. */
+async function pdfBytes(name) {
+  if (state.fields.length) {
+    try {
+      const [m, font] = await Promise.all([loadCreateModule(), fetchFont()]);
+      const doc = new m.TmoDocument(filledBytes());
+      try {
+        return doc.toPdfWithAnswers(name, font);
+      } finally {
+        doc.free();
+      }
+    } catch (e) {
+      console.warn("answers left to the PDF reader:", e);
+    }
+  }
+  const out = exportDoc();
+  try {
+    return out.doc.toPdf(name);
+  } finally {
+    if (out.free) out.doc.free();
+  }
+}
+
+$("savePdf").addEventListener("click", async () => {
   try {
     const name = state.name || "document.tmo";
-    const out = exportDoc();
-    let pdf;
-    try {
-      pdf = out.doc.toPdf(name);
-    } finally {
-      if (out.free) out.doc.free();
+    const pdf = await pdfBytes(name);
+    if (await download(pdf, "application/pdf", name.replace(/\.tmo$/i, "") + ".pdf")) {
+      toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله");
     }
-    download(pdf, "application/pdf", name.replace(/\.tmo$/i, "") + ".pdf").then(
-      (ok) => ok && toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله"),
-    );
   } catch (e) {
     toast(`تعذّر إنشاء PDF: ${e.message || e}`);
   }
@@ -1228,14 +1264,7 @@ $("printDoc").addEventListener("click", () => {
   if (!state.doc) return;
   const doc = state.doc;
   printDocument(doc, {
-    pdf: () => {
-      const out = exportDoc();
-      try {
-        return out.doc.toPdf(state.name || "document.tmo");
-      } finally {
-        if (out.free) out.doc.free();
-      }
-    },
+    pdf: () => pdfBytes(state.name || "document.tmo"),
   }).then((done) => {
     if (!done) window.print();
   });

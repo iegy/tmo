@@ -52,6 +52,21 @@ pub struct PdfOptions<'a> {
     pub attach: Option<(&'a str, &'a [u8])>,
     /// Also give each line an `/ActualText` with its logical text.
     pub actual_text: bool,
+    /// The form's answers, already shaped, to draw inside their fields.
+    /// Without them readers draw the answers themselves, with fonts of
+    /// their own: many have no Arabic and show the fields empty.
+    pub fields: Option<&'a FieldLooks<'a>>,
+}
+
+/// Shaped answers of a form, made by the layout engine (which has the
+/// shaper): for each `field` block id, glyph runs placed in its box (x and
+/// the baseline y in tu from the box's top left), in fonts given by their
+/// index in `fonts`. The glyphs are drawn as outlines, so the fonts need
+/// not cover anything else and are never embedded.
+#[derive(Clone, Debug, Default)]
+pub struct FieldLooks<'a> {
+    pub fonts: Vec<&'a [u8]>,
+    pub runs: BTreeMap<String, Vec<GlyphItem>>,
 }
 
 /// Name and version written into the PDF's `/Producer`.
@@ -1436,7 +1451,8 @@ fn form_widgets(
     doc: &Document,
     layout: &tmo_core::model::Layout,
     page_objs: &[(u32, u32)],
-    w: &mut Writer,
+    looks: &BTreeMap<String, Vec<GlyphItem>>,
+    cx: &mut Ctx,
 ) -> (Vec<Vec<u32>>, Vec<u32>) {
     let mut per_page: Vec<Vec<u32>> = vec![Vec::new(); layout.pages.len()];
     let mut all = Vec::new();
@@ -1462,7 +1478,7 @@ fn form_widgets(
             else {
                 continue;
             };
-            let obj = w.alloc();
+            let obj = cx.w.alloc();
             let rect = format!(
                 "[{} {} {} {}]",
                 num(pt(f.x)),
@@ -1494,6 +1510,7 @@ fn form_widgets(
                     if let Some(FormValue::Text(t)) = value {
                         let _ = write!(d, " /V {}", text(t));
                     }
+                    appearance(&mut d, f, looks.get(&f.block), cx);
                 }
                 FieldKind::Choice => {
                     flags |= 1 << 17;
@@ -1504,12 +1521,13 @@ fn form_widgets(
                     {
                         let _ = write!(d, " /V {}", text(t));
                     }
+                    appearance(&mut d, f, looks.get(&f.block), cx);
                 }
                 FieldKind::Checkbox => {
                     let on = matches!(value, Some(FormValue::Bool(true)));
                     let (cw, ch) = (pt(f.w), pt(f.h));
-                    let yes = w.alloc();
-                    let off = w.alloc();
+                    let yes = cx.w.alloc();
+                    let off = cx.w.alloc();
                     let cross = format!(
                         "q 0 G {} w {} {} m {} {} l S {} {} m {} {} l S Q",
                         num(cw / 10.0),
@@ -1523,13 +1541,13 @@ fn form_widgets(
                         num(ch * 0.2)
                     );
                     let bbox = format!("/BBox [0 0 {} {}]", num(cw), num(ch));
-                    w.stream(
+                    cx.w.stream(
                         yes,
                         &format!("/Type /XObject /Subtype /Form {bbox}"),
                         cross.as_bytes(),
                         true,
                     );
-                    w.stream(
+                    cx.w.stream(
                         off,
                         &format!("/Type /XObject /Subtype /Form {bbox}"),
                         b"",
@@ -1543,12 +1561,93 @@ fn form_widgets(
                 }
             }
             let _ = write!(d, " /Ff {flags} >>");
-            w.obj(obj, &d);
+            cx.w.obj(obj, &d);
             per_page[p].push(obj);
             all.push(obj);
         }
     }
     (per_page, all)
+}
+
+/// The look of a text or choice field: its answer drawn with the glyphs
+/// the layout engine shaped (as outlines, clipped to the box), or nothing
+/// when it is empty. Readers show this instead of drawing the answer with
+/// a font of their own.
+fn appearance(
+    d: &mut String,
+    f: &tmo_core::model::FieldItem,
+    runs: Option<&Vec<GlyphItem>>,
+    cx: &mut Ctx,
+) {
+    let (bw, bh) = (pt(f.w), pt(f.h));
+    let mut used: BTreeSet<(u32, u16)> = BTreeSet::new();
+    let mut alphas: BTreeSet<u8> = BTreeSet::new();
+    let mut out = String::from("/Tx BMC\n");
+    if let Some(runs) = runs.filter(|r| !r.is_empty()) {
+        let _ = writeln!(out, "q\n0 0 {} {} re W n", num(bw), num(bh));
+        for g in runs {
+            let Some(face) = cx.faces.get(&g.font) else {
+                continue;
+            };
+            let k = pt(g.size) / face.units_per_em() as f64;
+            let (_, _, _, a) = rgba(&g.color);
+            out.push_str("q\n");
+            set_color(&mut out, &g.color, false);
+            if a < 1.0 {
+                let key = alpha_key(a);
+                alphas.insert(key);
+                let _ = writeln!(out, "/GA{key} gs");
+            }
+            for &(gid, gx, gy) in &g.glyphs {
+                if !cx.shapes.contains_key(&(g.font, gid)) {
+                    let id = cx.w.alloc();
+                    cx.shapes.insert((g.font, gid), id);
+                }
+                used.insert((g.font, gid));
+                let _ = write!(
+                    out,
+                    "q\n{} 0 0 {} {} {} cm\n/G{}_{gid} Do\nQ\n",
+                    num6(k),
+                    num6(k),
+                    num(pt(g.x + gx)),
+                    num(pt(f.h - g.y - gy)),
+                    g.font
+                );
+            }
+            out.push_str("Q\n");
+        }
+        out.push_str("Q\n");
+    }
+    out.push_str("EMC");
+    let mut res = String::from("<<");
+    if !used.is_empty() {
+        res.push_str(" /XObject <<");
+        for (font, gid) in &used {
+            let _ = write!(res, " /G{font}_{gid} {} 0 R", cx.shapes[&(*font, *gid)]);
+        }
+        res.push_str(" >>");
+    }
+    if !alphas.is_empty() {
+        res.push_str(" /ExtGState <<");
+        for a in &alphas {
+            let v = num(*a as f64 / 255.0);
+            let _ = write!(res, " /GA{a} << /ca {v} /CA {v} >>");
+        }
+        res.push_str(" >>");
+    }
+    res.push_str(" >>");
+    let obj = cx.w.alloc();
+    cx.w.stream(
+        obj,
+        &format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 {} {}] /Resources {res}",
+            num(bw),
+            num(bh)
+        ),
+        out.as_bytes(),
+        true,
+    );
+    let _ = write!(d, " /AP << /N {obj} 0 R >>");
 }
 
 /// A URL as a PDF string of 7-bit ASCII: other bytes percent-encoded,
@@ -1578,6 +1677,28 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     let mut faces = BTreeMap::new();
     for (&id, data) in &doc.fonts {
         faces.insert(id, Face::parse(data, 0).map_err(|_| PdfError::BadFont(id))?);
+    }
+    // The fonts of the shaped answers come after the document's own, and
+    // their runs are renumbered to match.
+    let mut looks: BTreeMap<String, Vec<GlyphItem>> = BTreeMap::new();
+    if let Some(fl) = opts.fields {
+        let first = doc.fonts.keys().max().map_or(1, |m| m + 1);
+        for (i, data) in fl.fonts.iter().enumerate() {
+            let id = first + i as u32;
+            faces.insert(id, Face::parse(data, 0).map_err(|_| PdfError::BadFont(id))?);
+        }
+        for (block, runs) in &fl.runs {
+            let runs = runs
+                .iter()
+                .filter(|g| (g.font as usize) < fl.fonts.len())
+                .map(|g| GlyphItem {
+                    font: first + g.font,
+                    block: None,
+                    ..g.clone()
+                })
+                .collect();
+            looks.insert(block.clone(), runs);
+        }
     }
 
     let mut w = Writer::new();
@@ -1622,7 +1743,20 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     // text is on.
     let annots = annotations(doc, layout, &page_objs, &mut w);
     let link_annots = links(layout, &page_objs);
-    let (widgets, form_fields) = form_widgets(doc, layout, &page_objs, &mut w);
+    let texts = texts(doc);
+    let mut codes: BTreeMap<u32, Codes> = BTreeMap::new();
+    let mut shapes: BTreeMap<(u32, u16), u32> = BTreeMap::new();
+    let (widgets, form_fields) = {
+        let mut cx = Ctx {
+            faces: &faces,
+            texts: &texts,
+            codes: &mut codes,
+            shapes: &mut shapes,
+            w: &mut w,
+            actual_text: opts.actual_text,
+        };
+        form_widgets(doc, layout, &page_objs, &looks, &mut cx)
+    };
     let helv = if form_fields.is_empty() {
         None
     } else {
@@ -1635,9 +1769,6 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
     };
 
     // Pages.
-    let texts = texts(doc);
-    let mut codes: BTreeMap<u32, Codes> = BTreeMap::new();
-    let mut shapes: BTreeMap<(u32, u16), u32> = BTreeMap::new();
     let mut parent_nums = String::new();
     for (i, page) in layout.pages.iter().enumerate() {
         let mut cx = Ctx {
@@ -1917,14 +2048,16 @@ pub fn to_pdf(doc: &Document, opts: &PdfOptions<'_>) -> Result<Vec<u8>> {
         );
     }
     if let Some(helv) = helv {
-        // Readers draw the controls themselves (`NeedAppearances`); no
-        // script is involved.
+        // With the answers drawn here every field has its look; without
+        // them readers draw the controls themselves (`NeedAppearances`).
+        // No script is involved either way.
         let fields: Vec<String> = form_fields.iter().map(|o| format!("{o} 0 R")).collect();
         let _ = write!(
             c,
-            " /AcroForm << /Fields [{}] /NeedAppearances true /DA (/Helv 0 Tf 0 g) \
+            " /AcroForm << /Fields [{}] /NeedAppearances {} /DA (/Helv 0 Tf 0 g) \
              /DR << /Font << /Helv {helv} 0 R >> >> >>",
-            fields.join(" ")
+            fields.join(" "),
+            opts.fields.is_none()
         );
     }
     c.push_str(" >>");
