@@ -144,3 +144,26 @@ fn opens_a_tmo_file_for_editing() {
         Err("invalid")
     ));
 }
+
+#[test]
+fn opening_for_editing_names_what_editing_drops() {
+    let read = |name: &str| {
+        std::fs::read(format!(
+            "{}/../../conformance/valid/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    };
+    let Ok(form) = tmo_wasm::tmo_import(&read("form-answers.tmo"), None) else {
+        panic!("import")
+    };
+    assert!(form.lost.contains(&"answers"), "{:?}", form.lost);
+    let Ok(att) = tmo_wasm::tmo_import(&read("attachments-and-annotations.tmo"), None) else {
+        panic!("import")
+    };
+    assert!(att.lost.contains(&"attachments") && att.lost.contains(&"notes"));
+    let Ok(plain) = tmo_wasm::tmo_import(&read("reflow-minimal.tmo"), None) else {
+        panic!("import")
+    };
+    assert!(plain.lost.is_empty(), "{:?}", plain.lost);
+}

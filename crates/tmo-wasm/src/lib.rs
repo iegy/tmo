@@ -658,6 +658,76 @@ pub struct EditorImport {
     /// The first page's width and height in tu, or zeros for a document
     /// without fixed pages, so the editor can pick the same paper.
     pub page: [i32; 2],
+    /// What the document has that editing it here does not keep, so the
+    /// editor can say so before anything is saved: `answers`,
+    /// `attachments`, `notes`, `drawings`, `breaks`, `merged`, `spacing`,
+    /// `pagesetup`, `papers`.
+    pub lost: Vec<&'static str>,
+}
+
+/// What [`EditorImport::lost`] lists for a document.
+#[cfg(feature = "import")]
+fn lost_in_editing(doc: &tmo_core::Document) -> Vec<&'static str> {
+    use tmo_core::model::Block;
+    let mut lost = Vec::new();
+    if !doc.form.is_empty() {
+        lost.push("answers");
+    }
+    if !doc.attachments.is_empty() {
+        lost.push("attachments");
+    }
+    if !doc.annotations.is_empty() {
+        lost.push("notes");
+    }
+    let (mut drawings, mut breaks, mut merged, mut spacing) = (false, false, false, false);
+    doc.content.for_each_block(|b| {
+        match b {
+            Block::Drawing { .. } => drawings = true,
+            Block::PageBreak { .. } => breaks = true,
+            Block::Table { rows, .. } => {
+                merged |= rows.iter().flatten().any(|c| {
+                    c.colspan > 1 || c.rowspan > 1 || c.background.is_some() || c.valign.is_some()
+                })
+            }
+            _ => {}
+        }
+        if let Some(s) = b.style() {
+            spacing |= s.space_before.is_some()
+                || s.space_after.is_some()
+                || s.indent_start.is_some()
+                || s.indent_end.is_some()
+                || s.first_line.is_some()
+                || s.font.is_some();
+        }
+    });
+    for (on, code) in [
+        (drawings, "drawings"),
+        (breaks, "breaks"),
+        (merged, "merged"),
+        (spacing, "spacing"),
+    ] {
+        if on {
+            lost.push(code);
+        }
+    }
+    if doc.content.page.as_ref().is_some_and(|p| {
+        !p.header.is_empty()
+            || !p.footer.is_empty()
+            || p.margins.is_some()
+            || p.columns.unwrap_or(1) > 1
+            || p.numbers.is_some()
+    }) {
+        lost.push("pagesetup");
+    }
+    if let Some(l) = &doc.layout {
+        if l.pages
+            .windows(2)
+            .any(|w| (w[0].width, w[0].height) != (w[1].width, w[1].height))
+        {
+            lost.push("papers");
+        }
+    }
+    lost
 }
 
 /// A picture from an imported document.
@@ -714,6 +784,7 @@ fn editor_import(
         signatures: 0,
         encrypted: false,
         page,
+        lost: lost_in_editing(doc),
     }
 }
 

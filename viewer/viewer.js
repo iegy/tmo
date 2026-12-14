@@ -441,10 +441,16 @@ function missingRequired() {
   });
 }
 
-function download(bytes, type, name) {
+// Saves a file; resolves to false when it was not saved (the desktop app's
+// save dialog was cancelled, or writing failed).
+async function download(bytes, type, name) {
   if (isDesktop) {
-    saveFile(bytes, name).catch((e) => toast(`تعذّر الحفظ: ${e}`, 5000));
-    return;
+    try {
+      return (await saveFile(bytes, name)) !== false;
+    } catch (e) {
+      toast(`تعذّر الحفظ: ${e}`, 5000);
+      return false;
+    }
   }
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   const a = document.createElement("a");
@@ -454,6 +460,7 @@ function download(bytes, type, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 
 $("saveForm").addEventListener("click", () => {
@@ -464,8 +471,9 @@ $("saveForm").addEventListener("click", () => {
   }
   try {
     const name = (state.name || "document.tmo").replace(/\.tmo$/i, "") + "-معبأ.tmo";
-    download(filledBytes(), "application/octet-stream", name);
-    toast("حُفظت نسخة معبّأة. الأصل لم يتغير، والتوقيعات القديمة ما زالت صالحة");
+    download(filledBytes(), "application/octet-stream", name).then(
+      (ok) => ok && toast("حُفظت نسخة معبّأة. الأصل لم يتغير، والتوقيعات القديمة ما زالت صالحة"),
+    );
   } catch (e) {
     toast(`تعذّر الحفظ: ${messageOf(e)}`, 5000);
   }
@@ -1204,8 +1212,9 @@ $("savePdf").addEventListener("click", () => {
     } finally {
       if (out.free) out.doc.free();
     }
-    download(pdf, "application/pdf", name.replace(/\.tmo$/i, "") + ".pdf");
-    toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله");
+    download(pdf, "application/pdf", name.replace(/\.tmo$/i, "") + ".pdf").then(
+      (ok) => ok && toast("نُزّل ملف PDF، والملف الأصلي مرفق داخله"),
+    );
   } catch (e) {
     toast(`تعذّر إنشاء PDF: ${e.message || e}`);
   }

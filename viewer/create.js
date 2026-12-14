@@ -101,14 +101,20 @@ function schedule() {
 }
 
 function rebuild() {
+  clearTimeout(state.timer);
+  state.timer = null;
   if (!state.builder) return;
   let bytes;
   try {
     bytes = state.builder.build($("src").value, $("paper").value, $("dir").value, $("title").value, $("author").value);
   } catch (e) {
+    // The last good pages stay on screen, but they are not what is written
+    // now, so nothing is saved from them.
+    state.stale = true;
     setStatus(`في مشكلة في النص: ${e.message || e}`, true);
     return;
   }
+  state.stale = false;
   const doc = new TmoDocument(bytes);
   try {
     drawPages(doc);
@@ -164,6 +170,11 @@ function sizeText(bytes) {
 // ---------------------------------------------------------------- draft
 
 function saveDraft() {
+  state.unsaved = true;
+  // Text from a file that was locked with a password stays in this page
+  // only: it is never written to the browser's storage, and the draft kept
+  // from before is left as it was.
+  if (state.private) return;
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
       src: $("src").value,
@@ -205,10 +216,16 @@ function firstHeading() {
   return m ? m[1] : "";
 }
 
-function download(data, name, type) {
+// Saves a file; resolves to false when it was not saved (the desktop app's
+// save dialog was cancelled, or writing failed).
+async function download(data, name, type) {
   if (isDesktop) {
-    saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name).catch((e) => toast(`تعذّر الحفظ: ${e}`, 5000));
-    return;
+    try {
+      return (await saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name)) !== false;
+    } catch (e) {
+      toast(`تعذّر الحفظ: ${e}`, 5000);
+      return false;
+    }
   }
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");
@@ -218,18 +235,28 @@ function download(data, name, type) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 
+// Every save, print and export uses what is written now: a build still
+// waiting for the typing to pause runs first.
 function needBytes() {
+  if (state.timer) rebuild();
+  if (state.stale) {
+    toast("في مشكلة في النص (مكتوبة فوق الصفحات). صلّحها الأول، علشان الملف يطلع باللي مكتوب دلوقتي.", 6000);
+    return false;
+  }
   if (state.bytes) return true;
   toast("لسه مفيش صفحات: اكتب حاجة الأول");
   return false;
 }
 
-$("saveBtn").addEventListener("click", () => {
+$("saveBtn").addEventListener("click", async () => {
   if (!needBytes()) return;
-  download(state.bytes, `${baseName()}.tmo`, "application/octet-stream");
-  toast("نُزّل الملف");
+  if (await download(state.bytes, `${baseName()}.tmo`, "application/octet-stream")) {
+    state.unsaved = false;
+    toast("نُزّل الملف");
+  }
 });
 
 // Printing: the pages as they are in the preview, each at its paper size,
@@ -260,8 +287,8 @@ $("pdfBtn").addEventListener("click", () => {
   if (!needBytes()) return;
   const doc = new TmoDocument(state.bytes);
   try {
-    download(doc.toPdf(`${baseName()}.tmo`), `${baseName()}.pdf`, "application/pdf");
-    toast("نُزّل ملف PDF، وملف ‎.tmo‎ مرفق جواه");
+    const pdf = doc.toPdf(`${baseName()}.tmo`);
+    download(pdf, `${baseName()}.pdf`, "application/pdf").then((ok) => ok && toast("نُزّل ملف PDF، وملف ‎.tmo‎ مرفق جواه"));
   } catch (e) {
     toast(`تعذّر إنشاء PDF: ${e.message || e}`);
   } finally {
@@ -308,9 +335,12 @@ $("lockForm").addEventListener("submit", async (e) => {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const locked = encryptTmo(state.bytes, $("pw1").value);
-    download(locked, `${baseName()} (مقفول).tmo`, "application/octet-stream");
+    const saved = await download(locked, `${baseName()} (مقفول).tmo`, "application/octet-stream");
     dlg.close();
-    toast("نُزّلت النسخة المقفولة");
+    if (saved) {
+      state.unsaved = false;
+      toast("نُزّلت النسخة المقفولة");
+    }
   } catch (err) {
     status.textContent = `تعذّر التشفير: ${err.message || err}`;
     status.classList.add("bad");
@@ -395,6 +425,19 @@ function paperFor([w, h]) {
   }
   return null;
 }
+
+// What editing a document here does not keep (see EditorImport::lost).
+const LOST = {
+  answers: "إجابات الاستمارة",
+  attachments: "الملفات المرفقة",
+  notes: "تعليقات القرّاء وتظليلهم",
+  drawings: "الرسوم (هيفضل وصفها بس)",
+  breaks: "فواصل الصفحات",
+  merged: "الخانات المدموجة أو الملوّنة في الجداول",
+  spacing: "المسافات البادئة والتباعد بين الفقرات والخطوط الخاصة",
+  pagesetup: "رأس الصفحة وتذييلها وهوامشها وأرقامها وأعمدتها",
+  papers: "الصفحات اللي مقاسها مختلف عن الأولى",
+};
 
 // Asks for the password of a locked .tmo file; null when cancelled.
 function askPassword(name, wrong) {
@@ -483,12 +526,19 @@ async function loadImport(file, kind = importKind(file)) {
   } finally {
     clearTimeout(reading);
   }
+  const lost = (doc.lost || []).map((k) => LOST[k]).filter(Boolean);
+  if (lost.length && !confirm(`الملف ده فيه حاجات المحرر لسه مش بيحتفظ بيها:\n\n• ${lost.join("\n• ")}\n\nلو عدّلته ونزّلته، النسخة الجديدة مش هيبقى فيها الحاجات دي (الملف الأصلي عندك زي ما هو). لو عايز تقراه أو تملا الاستمارة بس، افتحه في العارض.\n\nنفتحه للتعديل برضه؟`)) {
+    hideToast();
+    return;
+  }
   const current = $("src").value.trim();
   if (current && current !== STARTER.trim()
       && !confirm(`النص اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`)) {
     hideToast();
     return;
   }
+  // A locked file's text and pictures stay out of the browser's storage.
+  state.private = doc.source === "tmo-file" && doc.encrypted;
   state.images.clear();
   for (const img of doc.images) {
     const data = Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0));
@@ -516,7 +566,7 @@ async function loadImport(file, kind = importKind(file)) {
       note += ` الملف كان عليه ${count}، والتوقيع مبيتنقلش: أي تعديل بيعمل مستند جديد، ويتوقّع من جديد.`;
     }
     if (doc.encrypted) {
-      note += " الملف كان مقفول بكلمة سر، والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».";
+      note += " الملف كان مقفول بكلمة سر، فنصه مش هيتحفظ في المتصفح كمسودة: لو قفلت الصفحة من غير ما تنزّله، التعديلات هتضيع. والنسخة اللي هتنزّلها هتبقى مفتوحة إلا لو نزّلتها من «مقفول بكلمة سر».";
     }
     if (!note) note = " عدّل اللي تحبه، وبعدين نزّل الملف.";
   } else if (doc.source === "tmo") {
@@ -666,6 +716,7 @@ function openDb() {
 }
 
 async function saveImages() {
+  if (state.private) return;
   try {
     const text = $("src").value;
     const db = await openDb();
@@ -1381,6 +1432,11 @@ function hideToast() {
   clearTimeout(toast.timer);
   $("toast").hidden = true;
 }
+
+// Text from a locked file lives only in this page: say so before it is lost.
+window.addEventListener("beforeunload", (e) => {
+  if (state.private && state.unsaved) e.preventDefault();
+});
 
 // Exposed for automated tests.
 window.tmoCreate = { state, rebuild, loadImport, addPictures, selectedBlocks };
