@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Spec](https://img.shields.io/badge/spec-CC%20BY%204.0-lightgrey)](spec/LICENSE.md)
 
-**[الموقع](https://iegy.net/tmo/)** · **[اكتب مستند](https://iegy.net/tmo/create.html)** · **[افتح ملف](https://iegy.net/tmo/view.html)** · **[نزّل الأداة](https://github.com/iegy/tmo/releases/latest)** · **[المواصفات](spec/tmo-spec-v1.0.md)**
+**[الموقع](https://iegy.net/tmo/)** · **[اكتب مستند](https://iegy.net/tmo/create.html)** · **[افتح ملف](https://iegy.net/tmo/view.html)** · **[نزّل الأداة](https://github.com/iegy/tmo/releases/latest)** · **[دليل الاستخدام](https://iegy.net/tmo/guide.html)** · **[المواصفات](spec/tmo-spec-v1.0.md)** · **[English](README.en.md)**
 
 <div dir="rtl">
 
@@ -61,6 +61,11 @@ tmo build صفحة.html -o صفحة.tmo
 الخط العربي مدمج في الأداة. ولو عندك Rust تقدر تثبّتها كده: `cargo install --git https://github.com/iegy/tmo tmo-cli`.
 
 **من برنامجك:** مكتبة لـ JavaScript ‏([`packages/js`](packages/js)، لـ Node.js والمتصفح) ومكتبة لـ Python ‏([`packages/python`](packages/python))، بنفس كود الأداة: فتح الملف والتحقق منه ومن توقيعاته، والنص والصفحات، والتحويل لـ PDF، والإنشاء من Markdown، والتوقيع والقفل بكلمة سر، والاستيراد من Word وPDF وHTML.
+
+```
+npm install @iegy/tmo
+pip install tmo-format
+```
 
 ```python
 import tmo
