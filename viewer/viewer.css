@@ -264,6 +264,7 @@ a.mark { text-decoration: none; }
 .reading a { color: var(--seal); }
 .reading nav.toc ol { list-style: none; padding: 0; margin: 0 0 1.2em; }
 .reading nav.toc li { margin-bottom: .3em; }
+.reading .math { text-align: center; font-size: 1.15em; margin: .4em 0 .9em; overflow-x: auto; font-family: "Cambria Math", "STIX Two Math", "Noto Sans Math", serif; }
 .reading .note-ref { text-decoration: none; }
 .reading .footnotes { border-top: 1px solid var(--line, #ccc); margin-top: 2em; padding-top: .8em; font-size: .9em; }
 .reading .footnotes p { margin-bottom: .5em; }

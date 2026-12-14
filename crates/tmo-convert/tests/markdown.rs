@@ -234,3 +234,17 @@ fn svg_code_blocks_become_drawings() {
     // Something that is not SVG stays code.
     assert!(matches!(c.blocks[1], Block::Code { .. }));
 }
+
+#[test]
+fn display_math_becomes_a_math_block_and_back() {
+    let c = to_content("قبل\n\n$$\nx² + y² = z²\n$$\n\nبعد $a+b$ ثمن 5$ و 6$.\n");
+    c.validate().unwrap();
+    let Block::Math { text, .. } = &c.blocks[1] else {
+        panic!("{:?}", c.blocks[1]);
+    };
+    assert_eq!(text, "x² + y² = z²");
+    let back = tmo_convert::markdown::from_content(&c);
+    assert!(back.contains("$$\nx² + y² = z²\n$$"), "{back}");
+    let again = to_content(&back);
+    assert_eq!(again.plain_text(), c.plain_text());
+}

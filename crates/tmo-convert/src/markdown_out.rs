@@ -111,6 +111,7 @@ fn block(b: &Block, names: Names) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Block::Toc { .. } => "[TOC]".to_string(),
+        Block::Math { text, .. } => format!("$$\n{text}\n$$"),
         // Markdown has no drawings: keep the description.
         Block::Drawing { alt, .. } => format!("*[{}]*", escape(alt)),
         Block::Footnote {
@@ -259,7 +260,9 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
                     out.push(t.to_string());
                 }
             }
-            Block::Code { text, .. } => out.push(format!("`{}`", text.replace('\n', " "))),
+            Block::Code { text, .. } | Block::Math { text, .. } => {
+                out.push(format!("`{}`", text.replace('\n', " ")))
+            }
             Block::Image { alt, .. } | Block::Drawing { alt, .. } => out.push(escape(alt)),
             Block::List { items, .. } => items.iter().for_each(|i| collect_inline(i, out)),
             Block::Quote { blocks, .. } => collect_inline(blocks, out),
@@ -397,7 +400,12 @@ fn escape(text: &str) -> String {
             && chars
                 .peek()
                 .is_some_and(|n| n.is_alphanumeric() || *n == '#');
-        if entity || matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '~' | '|') {
+        if entity
+            || matches!(
+                c,
+                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '~' | '|' | '$'
+            )
+        {
             out.push('\\');
         }
         out.push(c);

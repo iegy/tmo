@@ -28,8 +28,10 @@ pub mod markdown {
 
     /// The content, and the source of each image block: `(block id, url)`.
     fn parse(markdown: &str) -> (Content, Vec<(String, String)>) {
-        let options =
-            Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_FOOTNOTES;
+        let options = Options::ENABLE_TABLES
+            | Options::ENABLE_STRIKETHROUGH
+            | Options::ENABLE_FOOTNOTES
+            | Options::ENABLE_MATH;
         let mut b = Builder::default();
         b.stack.push(Frame::Blocks(Vec::new()));
         for event in Parser::new_ext(markdown, options) {
@@ -196,6 +198,21 @@ pub mod markdown {
                 Event::Code(t) => self.text(&t, Some(Mark::Simple(SimpleMark::Code))),
                 Event::SoftBreak => self.text(" ", None),
                 Event::HardBreak => self.text("\n", None),
+                Event::DisplayMath(t) => {
+                    self.flush_inline();
+                    let text = t.trim().to_string();
+                    if !text.is_empty() {
+                        let id = self.id();
+                        self.push_block(Block::Math {
+                            id,
+                            text,
+                            alt: None,
+                            style: Default::default(),
+                        });
+                    }
+                }
+                // Inline math stays as the code it was written as.
+                Event::InlineMath(t) => self.text(&t, Some(Mark::Simple(SimpleMark::Code))),
                 Event::FootnoteReference(label) => {
                     let (n, note) = self.note(&label);
                     let marks = std::mem::take(&mut self.marks);

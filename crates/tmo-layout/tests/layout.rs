@@ -1061,3 +1061,41 @@ fn drawings_are_scaled_to_fit_and_become_path_items() {
     assert!(max_x < 120_000 && max_x > 10_000, "scaled: {max_x}");
     assert!(p.shape.stroke_width.unwrap() < 200);
 }
+
+#[test]
+fn equations_are_centred_and_left_to_right_in_an_rtl_document() {
+    let src = doc(
+        Direction::Rtl,
+        vec![
+            para("p", "معادلة"),
+            Block::Math {
+                id: "m".into(),
+                text: "x² + y² = z²".into(),
+                alt: Some("x تربيع زائد y تربيع يساوي z تربيع".into()),
+                style: Default::default(),
+            },
+        ],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let items = glyph_items(&fixed);
+    let runs: Vec<&&GlyphItem> = items
+        .iter()
+        .map(|(_, g)| g)
+        .filter(|g| g.block.as_deref() == Some("m"))
+        .collect();
+    assert!(!runs.is_empty());
+    let page = &fixed.layout.as_ref().unwrap().pages[0];
+    let left = runs.iter().map(|g| g.x).min().unwrap();
+    let right = runs
+        .iter()
+        .map(|g| g.x + g.glyphs.iter().map(|x| x.1).max().unwrap_or(0))
+        .max()
+        .unwrap();
+    // Centred on the page (margins are symmetric in the default setup).
+    let middle = (left + right) / 2;
+    assert!(
+        (middle - page.width / 2).abs() < page.width / 20,
+        "{middle}"
+    );
+}

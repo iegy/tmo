@@ -797,6 +797,7 @@ impl Engine<'_> {
             Block::List { .. } => (0, if outer.tight { 0 } else { base / 2 }),
             Block::Quote { .. } => (0, base / 4),
             Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
+            Block::Math { .. } => (base / 4, base),
             Block::Image { .. } | Block::Drawing { .. } => (0, base * 3 / 4),
             Block::Toc { .. } => (0, base * 3 / 4),
             Block::PageBreak { page, .. } => {
@@ -852,6 +853,16 @@ impl Engine<'_> {
             }
             Block::List { ordered, items, .. } => self.list(flow, *ordered, items, inner, ctx)?,
             Block::Quote { blocks, .. } => self.quote(flow, blocks, inner, ctx)?,
+            Block::Math { id, text, .. } => {
+                let rich = Rich::plain(text);
+                let set = TextSet {
+                    // Equations read left to right, centred unless told.
+                    align: ctx.align.unwrap_or(Align::Center),
+                    rtl: Some(false),
+                    ..TextSet::new(base * 11 / 10, self.color(ctx))
+                };
+                self.text(flow, Some(id), &rich, &set, inner)?
+            }
             Block::Code { id, text, .. } => {
                 let size = style.size.unwrap_or(base * 9 / 10);
                 let color = ctx.color.unwrap_or(&self.opts.text_color);

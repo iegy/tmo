@@ -137,6 +137,17 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
+    /// A display equation in linear Unicode notation (`x² + y² = z²`),
+    /// centred and set left to right.
+    Math {
+        id: String,
+        text: String,
+        /// How to read it aloud, if the text is not enough.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
+    },
     /// A vector drawing: shapes in a box of `width` × `height` tu, scaled
     /// to fit like a picture.
     Drawing {
@@ -483,6 +494,7 @@ impl Block {
             | Block::Table { id, .. }
             | Block::Image { id, .. }
             | Block::Drawing { id, .. }
+            | Block::Math { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
             | Block::Footnote { id, .. }
@@ -534,7 +546,7 @@ impl Block {
             Block::Image { alt, .. } | Block::Drawing { alt, .. } => {
                 out.push_str(&format!("[{alt}]\n"));
             }
-            Block::Code { text, .. } => {
+            Block::Code { text, .. } | Block::Math { text, .. } => {
                 out.push_str(text);
                 out.push('\n');
             }
@@ -784,6 +796,7 @@ impl Block {
             | Block::Table { style, .. }
             | Block::Image { style, .. }
             | Block::Drawing { style, .. }
+            | Block::Math { style, .. }
             | Block::Code { style, .. }
             | Block::Quote { style, .. }
             | Block::Footnote { style, .. }
@@ -802,6 +815,15 @@ impl Block {
                 check_spans(content)
             }
             Block::Image { caption, .. } => check_spans(caption),
+            Block::Math { text, alt, .. } => {
+                if text.trim().is_empty() {
+                    return Err("an equation is empty".into());
+                }
+                if alt.as_ref().is_some_and(|a| a.trim().is_empty()) {
+                    return Err("an equation's alt must not be empty".into());
+                }
+                Ok(())
+            }
             Block::Drawing {
                 width,
                 height,
@@ -877,7 +899,7 @@ impl Block {
             Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
                 Some(content.iter().map(|s| s.text.as_str()).collect())
             }
-            Block::Code { text, .. } => Some(text.clone()),
+            Block::Code { text, .. } | Block::Math { text, .. } => Some(text.clone()),
             _ => None,
         }
     }

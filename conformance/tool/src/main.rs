@@ -1083,6 +1083,31 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Equations.
+    let math = || {
+        explode(&typeset(
+            "معادلة الجذر:\n\n$$\nx = (−b ± √(b² − 4ac)) / 2a\n$$\n",
+            "a5",
+            &[],
+        ))
+    };
+    s.accept(
+        "math",
+        "§4.2",
+        "A display equation, laid out left to right.",
+        Raw::new(math()).bytes(),
+    );
+    let mut chunks = math();
+    edit_json(&mut chunks, "CONT", |c| {
+        c["blocks"][1]["text"] = json!("  ")
+    });
+    s.reject(
+        "math-empty",
+        "§4.2",
+        "An equation with no text.",
+        Raw::new(chunks).bytes(),
+    );
+
     // Vector drawings.
     let drawn = || {
         explode(&typeset(

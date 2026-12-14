@@ -204,6 +204,16 @@ export function renderBlocks(parent, blocks, options = {}) {
         }
         break;
       }
+      case "math": {
+        // A display equation: left to right, centred.
+        el = document.createElement("div");
+        el.className = "math";
+        el.dir = "ltr";
+        el.setAttribute("role", "math");
+        if (b.alt) el.setAttribute("aria-label", b.alt);
+        el.textContent = b.text || "";
+        break;
+      }
       case "drawing": {
         const svg = drawing(b);
         if (!svg) continue;

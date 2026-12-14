@@ -249,6 +249,10 @@ impl Tree {
                 let e = self.add("P", Some(parent), w);
                 self.by_block.insert(id.clone(), e);
             }
+            Block::Math { id, .. } => {
+                let e = self.add("Formula", Some(parent), w);
+                self.by_block.insert(id.clone(), e);
+            }
             Block::Code { id, .. } => {
                 let e = self.add("Code", Some(parent), w);
                 self.by_block.insert(id.clone(), e);

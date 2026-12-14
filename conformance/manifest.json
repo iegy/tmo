@@ -504,6 +504,20 @@
     "description": "A link item whose internal target does not exist."
   },
   {
+    "file": "valid/math.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A display equation, laid out left to right."
+  },
+  {
+    "file": "invalid/math-empty.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "An equation with no text."
+  },
+  {
     "file": "valid/drawing.tmo",
     "expect": "accept",
     "level": "MUST",

@@ -241,7 +241,15 @@ Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
 optional `lang`), `quote` (with `blocks`), `page_break`, `toc`, and
-`footnote` (with `blocks`), and `drawing`.
+`footnote` (with `blocks`), `drawing`, and `math`.
+
+A `math` block is a display equation: its `text` (not empty) is written in
+**linear Unicode notation**, for example `x² + y² = z²`, `∑ᵢ aᵢ`, `√(b² − 4ac)`
+or `a/b`; it is not TeX and has no markup, so every reader can show it and
+read it. Layout engines set it on its own line, centred, **left to right**
+whatever the document's direction, and give it a `block` like a paragraph.
+It MAY have an `alt`: how to read it aloud, which MUST NOT be empty. A
+reader SHOULD use a font that has the mathematical symbols.
 
 A `drawing` block is a vector picture: a `width` and `height` in tu (> 0)
 and `shapes`, drawn in that box and scaled down, shapes and all, to fit
@@ -437,7 +445,7 @@ The origin is the **top-left** corner of the page, y grows downward.
     index (Unicode scalar values) in the block's text. Selection and copy
     use this map. The text itself always comes from `CONT`.
   - `block`, when present, MUST name a `CONT` block that has text (a
-    heading, paragraph or code block), and every `clusters` pair MUST
+    heading, paragraph, code or math block), and every `clusters` pair MUST
     point inside the run's glyphs and the block's text, in increasing
     glyph order.
   - `size` is the font size in tu and MUST be greater than 0.
@@ -804,3 +812,4 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
   items (§4.3).
 - Footnotes: the `footnote` block and the `note` mark (§4.2).
 - Vector drawings: the `drawing` block (§4.2) and `path` items (§4.3).
+- Equations: the `math` block (§4.2).
