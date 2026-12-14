@@ -444,6 +444,9 @@ fn free_name(path: &std::path::Path) -> PathBuf {
 
 /// Noto Naskh Arabic (SIL OFL 1.1, see fonts/OFL.txt): Arabic and Latin.
 const DEFAULT_FONT: &[u8] = include_bytes!("../../../fonts/NotoNaskhArabic-Regular.ttf");
+/// DejaVu Sans reduced to symbols and mathematical operators (see
+/// fonts/DEJAVU-LICENSE.txt): the last fallback.
+const SYMBOLS_FONT: &[u8] = include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf");
 
 fn inspect(path: PathBuf) -> Res {
     let opts = ReadOptions {
@@ -908,6 +911,7 @@ fn build(
             .map(tmo_text::Font::from_file)
             .collect::<Result<Vec<_>, _>>()?;
         fonts.push(tmo_text::Font::from_bytes(DEFAULT_FONT, 0)?);
+        fonts.push(tmo_text::Font::from_bytes(SYMBOLS_FONT, 0)?);
         let fonts = tmo_text::FontStack::new(fonts)?;
         let opts = tmo_layout::LayoutOptions::paper(&paper).ok_or_else(|| {
             format!(

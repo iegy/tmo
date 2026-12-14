@@ -284,6 +284,7 @@ function buildDocument(name) {
 
   buildOutline();
   buildInfo();
+  buildExtras();
   // A document without fixed pages is read as text; otherwise the last
   // choice wins, and small screens start with the text.
   $("readMode").hidden = count === 0;
@@ -964,16 +965,106 @@ function toggleSide(show) {
 }
 
 function showTab(which) {
-  const info = which === "info";
-  $("tabInfo").setAttribute("aria-selected", String(info));
-  $("tabOutline").setAttribute("aria-selected", String(!info));
-  $("info").hidden = !info;
-  $("outline").hidden = info;
+  for (const [name, tab] of [["outline", "tabOutline"], ["info", "tabInfo"], ["extras", "tabExtras"]]) {
+    $(tab).setAttribute("aria-selected", String(name === which));
+    $(name).hidden = name !== which;
+  }
+}
+
+/** Attached files and the comments readers added (spec §4.7, §4.8). */
+function buildExtras() {
+  const box = $("extras");
+  box.textContent = "";
+  let files = [];
+  let notes = [];
+  try {
+    files = JSON.parse(state.doc.attachments());
+    notes = JSON.parse(state.doc.annotations());
+  } catch {
+    // An older module without these: nothing to show.
+  }
+  $("tabExtras").hidden = !files.length && !notes.length;
+  if ($("tabExtras").hidden && $("tabExtras").getAttribute("aria-selected") === "true") showTab("outline");
+
+  const size = (b) => (b < 1024 ? `${n(b)} بايت` : b < 1048576 ? `${n(Math.round(b / 1024))} ك.ب` : `${n(Math.round(b / 104857.6) / 10)} م.ب`);
+  if (files.length) {
+    const h = document.createElement("h3");
+    h.textContent = "ملفات مرفقة";
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "تُحفظ كما هي ولا تُفتح ولا تُشغَّل من هنا. افتحها بعد حفظها فقط إن كنت تثق بمصدرها.";
+    box.append(h, hint);
+    const ul = document.createElement("ul");
+    ul.className = "attachments";
+    for (const f of files) {
+      const li = document.createElement("li");
+      const name = document.createElement("bdi");
+      name.textContent = f.name;
+      const meta = document.createElement("small");
+      meta.textContent = `${size(f.size)}${f.description ? ` — ${f.description}` : ""}`;
+      const save = document.createElement("button");
+      save.type = "button";
+      save.textContent = "حفظ";
+      save.addEventListener("click", () => {
+        const data = state.doc.attachmentData(f.id);
+        if (!data) return;
+        // Always as an opaque download, whatever the file claims to be.
+        const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = f.name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      });
+      li.append(name, meta, save);
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  if (notes.length) {
+    const h = document.createElement("h3");
+    h.textContent = "تعليقات";
+    box.append(h);
+    const kinds = { note: "تعليق", highlight: "تظليل", underline: "تسطير", strike: "شطب" };
+    const ul = document.createElement("ul");
+    ul.className = "notes";
+    for (const a of notes) {
+      const li = document.createElement("li");
+      const who = document.createElement("strong");
+      who.textContent = `${kinds[a.kind] || "تعليق"}${a.author ? ` — ${a.author}` : ""}`;
+      li.append(who);
+      if (a.date) {
+        const d = document.createElement("small");
+        d.textContent = a.date.slice(0, 10);
+        li.append(d);
+      }
+      if (a.text) {
+        const p = document.createElement("p");
+        p.textContent = a.text;
+        li.append(p);
+      }
+      const go = document.createElement("button");
+      go.type = "button";
+      go.textContent = "اذهب إليه";
+      go.addEventListener("click", () => {
+        for (let i = 0; i < state.pages.length; i++) {
+          const line = state.pages[i].lines.find((l) => l.block === a.block);
+          if (line) return goTo(i, line.top);
+        }
+      });
+      li.append(go);
+      ul.append(li);
+    }
+    box.append(ul);
+  }
 }
 
 $("toggleSide").addEventListener("click", () => toggleSide());
 $("tabOutline").addEventListener("click", () => showTab("outline"));
 $("tabInfo").addEventListener("click", () => showTab("info"));
+$("tabExtras").addEventListener("click", () => showTab("extras"));
 $("seal").addEventListener("click", () => {
   toggleSide(true);
   showTab("info");

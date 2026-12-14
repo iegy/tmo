@@ -149,6 +149,12 @@ a.mark { text-decoration: none; }
 }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
 .panel { overflow: auto; padding: 12px; flex: 1; }
+.panel h3 { font-size: 1em; margin: .4em 0 .5em; }
+.panel .hint { font-size: .85em; color: var(--chrome-muted, #666); margin: 0 0 .6em; }
+.panel ul.attachments, .panel ul.notes { list-style: none; margin: 0 0 1em; padding: 0; }
+.panel ul.attachments li, .panel ul.notes li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--chrome-line); }
+.panel ul.attachments button, .panel ul.notes button { align-self: flex-start; margin-top: 4px; }
+.panel ul.notes p { margin: 0; white-space: pre-wrap; }
 
 .outline-item {
   display: block; width: 100%; text-align: start;

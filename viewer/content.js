@@ -30,8 +30,13 @@ function drawing(b) {
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", b.alt || "رسم");
+  // Natural size (1 px = 75 tu), scaled down to fit; shapes may overhang.
+  svg.style.width = `${Math.round(w / 75)}px`;
   svg.style.maxWidth = "100%";
   svg.style.height = "auto";
+  svg.style.display = "block";
+  svg.style.margin = "0 auto";
+  svg.style.overflow = "visible";
   svg.style.aspectRatio = `${w} / ${h}`;
   const paint = (el, attr, color) => {
     if (!COLOR.test(color || "")) return false;

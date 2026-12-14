@@ -261,6 +261,36 @@ impl Opened {
         self.doc.content.plain_text()
     }
 
+    /// Attached files as JSON: `[{id, name, mime, size, description}]`.
+    /// Readers only offer them for saving; nothing is opened or run.
+    pub fn attachments(&self) -> Result<String, Error> {
+        let list: Vec<serde_json::Value> = self
+            .doc
+            .attachments
+            .iter()
+            .map(|(id, a)| {
+                serde_json::json!({
+                    "id": id,
+                    "name": a.name,
+                    "mime": a.mime,
+                    "size": a.data.len(),
+                    "description": a.description,
+                })
+            })
+            .collect();
+        serde_json::to_string(&list).map_err(fail)
+    }
+
+    /// The bytes of attached file `id`.
+    pub fn attachment_data(&self, id: u32) -> Option<Vec<u8>> {
+        self.doc.attachments.get(&id).map(|a| a.data.clone())
+    }
+
+    /// Comments and highlights readers added, as JSON (spec §4.8).
+    pub fn annotations(&self) -> Result<String, Error> {
+        serde_json::to_string(&self.doc.annotations).map_err(fail)
+    }
+
     /// The semantic content tree as JSON (the `CONT` chunk).
     pub fn content_json(&self) -> Result<String, Error> {
         serde_json::to_string(&self.doc.content).map_err(fail)
@@ -349,6 +379,22 @@ impl TmoDocument {
         self.0.plain_text()
     }
 
+    /// Attached files as JSON: `[{id, name, mime, size, description}]`.
+    pub fn attachments(&self) -> Result<String, JsError> {
+        self.0.attachments().map_err(js)
+    }
+
+    /// The bytes of attached file `id`.
+    #[wasm_bindgen(js_name = attachmentData)]
+    pub fn attachment_data(&self, id: u32) -> Option<Vec<u8>> {
+        self.0.attachment_data(id)
+    }
+
+    /// Comments and highlights readers added, as JSON.
+    pub fn annotations(&self) -> Result<String, JsError> {
+        self.0.annotations().map_err(js)
+    }
+
     /// The semantic content tree as JSON (the `CONT` chunk).
     #[wasm_bindgen(js_name = contentJson)]
     pub fn content_json(&self) -> Result<String, JsError> {
@@ -387,6 +433,14 @@ impl Typesetter {
             fonts.push(tmo_text::Font::from_bytes(f, 0).map_err(fail)?);
         }
         fonts.push(tmo_text::Font::from_bytes(default_font, 0).map_err(fail)?);
+        // Symbols and mathematical operators the default font lacks.
+        fonts.push(
+            tmo_text::Font::from_bytes(
+                include_bytes!("../../../fonts/DejaVuSansSymbols-subset.ttf").to_vec(),
+                0,
+            )
+            .map_err(fail)?,
+        );
         Ok(Typesetter {
             fonts: tmo_text::FontStack::new(fonts).map_err(fail)?,
             images: Default::default(),
