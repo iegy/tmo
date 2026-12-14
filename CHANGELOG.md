@@ -7,6 +7,35 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v0.4.0
+
+<div dir="rtl">
+
+- **استمارات تتعبّى:** حقول نص وسطور وخانة اختيار وقائمة. الإجابات بتتحفظ كنسخة جديدة من الملف، فالتوقيعات القديمة تفضل سليمة. بتتصدّر لـ PDF بحقول حقيقية، ومفيش أي سكربت. من سطر الأوامر: `tmo fields` و`tmo fill`.
+- **TMO Studio:** صفحة الكتابة بقت محرر مرئي بالعربي (من اليمين لليسار)، والـ Markdown اختيار. الرسم والمعادلة والاستمارة بتتحفظ زي ما هي وتتفتح بضغطتين.
+- **تطبيق سطح المكتب:** بيفتح ملفات .tmo بضغطتين، من غير إنترنت، ويحفظ بنافذة النظام. مثبّتات ويندوز وماك ولينكس مع الإصدار.
+- **ألوان CMYK للطباعة، حواشي سفلية، رسم متجه (SVG)، معادلات، فهرس وروابط داخلية، تعليقات، ومرفقات.**
+
+</div>
+
+**Forms.** A `field` block (text, multiline, checkbox, choice) and the
+`form` chunk that holds the answers, added as a new revision so earlier
+signatures stay valid. PDF export writes real AcroForm fields with no
+script. `tmo fields` and `tmo fill`; Markdown ` ```form ` blocks.
+
+**TMO Studio.** The create page edits visually, right to left by default;
+Markdown stays a choice. Drawings, fields, equations, footnotes and the
+table of contents stay locked, byte for byte.
+
+**Desktop app.** A Tauri shell around the viewer and editor that opens
+`.tmo` files, saves through the system dialog and opens links in the
+user's browser. Installers for Windows, macOS and Linux are attached to
+the release (not code-signed yet).
+
+**Also.** CMYK print colours, footnotes, vector drawings, equations,
+tables of contents with internal links, comments and attached files
+(specification 1.0 candidate, 101 conformance files).
+
 ## v0.3.3
 
 <div dir="rtl">

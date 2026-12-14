@@ -6,7 +6,7 @@ resolver = "2"
 members = ["crates/tmo-core", "crates/tmo-cli", "crates/tmo-text", "crates/tmo-layout", "crates/tmo-convert", "crates/tmo-render", "crates/tmo-wasm", "crates/tmo-pdf", "crates/tmo-sign", "packages/python", "conformance/tool"]
 
 [workspace.package]
-version = "0.3.3"
+version = "0.4.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Mohammed Hussein <https://iegy.net>"]
