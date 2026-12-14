@@ -334,3 +334,28 @@ dialog.setup { width: min(94vw, 460px); }
 .tbl-menu .sw.none { background: linear-gradient(135deg, #fff 45%, #D92D20 45%, #D92D20 55%, #fff 55%); }
 .tbl-menu input[type="color"] { width: 26px; height: 26px; padding: 0; border: 1px solid var(--chrome-line); border-radius: 6px; cursor: pointer; }
 @media (max-width: 700px) { .tbl-bar button span { display: none; } .tbl-bar button { padding: 0 6px; } }
+
+/* ---------- Insert menu and block dialogs ---------- */
+.tbl-menu > button b { display: block; font-size: 13.5px; }
+.tbl-menu > button small { display: block; font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
+.fmt button .lbl { margin-inline-start: 3px; font-size: 13px; }
+.fmt button:has(.lbl) { display: inline-flex; align-items: center; }
+dialog.blk { width: min(94vw, 480px); }
+.blk textarea {
+  display: block; width: 100%; margin: 0 0 10px; padding: 8px 10px; border-radius: 8px;
+  border: 1.5px solid var(--chrome-line); font: inherit; font-size: 15px; color: var(--ink); resize: vertical;
+}
+.blk textarea:focus, .blk select:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+.blk .row[hidden] { display: none; }
+.blk .row textarea { margin: 0; }
+.blk .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); margin-bottom: 8px; }
+.blk .check input { width: 18px; height: 18px; margin: 0; display: inline-block; }
+.blk .math-in { font: 18px "Noto Naskh Arabic", serif; direction: ltr; }
+.blk .math-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; margin: 0 0 12px; }
+.blk .math-keys button {
+  height: 32px; border: 1px solid var(--chrome-line); border-radius: 6px; background: var(--chrome);
+  font: 16px "Noto Naskh Arabic", serif; color: var(--ink); cursor: pointer;
+}
+.blk .math-keys button:hover { background: #E4EAF0; }
+.wys .note-ref { cursor: pointer; }
+.wys .raw[title^="دبل"] { cursor: pointer; }

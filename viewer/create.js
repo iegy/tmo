@@ -1024,6 +1024,7 @@ function renderVisual() {
   treeToDom(state.tree, wys, picture, state.store);
   wys.dir = $("dir").value === "ltr" ? "ltr" : "rtl";
   caret = null;
+  tidyNotes(true);
   undoLog.reset();
 }
 
@@ -1077,8 +1078,13 @@ $("dir").addEventListener("change", () => {
 });
 
 // A locked block says what it is.
-wys.addEventListener("dblclick", (e) => {
-  if (e.target.closest?.("[data-locked]")) toast("الجزء ده بيفضل زي ما هو في الملف. تقدر تمسحه، أو تكتب قبله وبعده.", 4000);
+wys.addEventListener("dblclick", async (e) => {
+  const ref = e.target.closest?.("sup.note-ref");
+  const box = ref ? wys.querySelector(`:scope > [data-locked="${CSS.escape(noteOf(ref) || "")}"]`) : e.target.closest?.("[data-locked]");
+  if (!box) return;
+  e.preventDefault();
+  if (await editBlock(box)) return;
+  toast("الجزء ده بيفضل زي ما هو في الملف. تقدر تمسحه، أو تكتب قبله وبعده.", 4000);
 });
 
 // Pasting text keeps the words and drops the look it came with.
@@ -1625,6 +1631,7 @@ ribbon.querySelectorAll("button[data-fmt]").forEach((b) =>
     if (name === "table") return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), tablePop(b)) : closePop();
     if (name === "spacing" && state.visual) return pop.hidden || pop.dataset.for !== name ? ((pop.dataset.for = name), spacingPop(b)) : closePop();
     if (name === "pageSetup") return openSetup();
+    if (name === "insert") return openMenu(b, insertMenu);
     closePop();
     const run = (state.visual ? VISUAL_FORMATS : FORMATS)[name];
     if (run) run();
@@ -2428,7 +2435,7 @@ for (const el of [tbar, tmenu]) el.addEventListener("mousedown", (e) => {
   if (e.target.tagName !== "INPUT") e.preventDefault();
 });
 document.addEventListener("mousedown", (e) => {
-  if (!tmenu.hidden && !e.target.closest(".tbl-menu, .tbl-bar")) closeMenu();
+  if (!tmenu.hidden && !e.target.closest(".tbl-menu, .tbl-bar, [data-fmt='insert']")) closeMenu();
 });
 document.addEventListener("selectionchange", () => {
   const td = cellAtCaret();
@@ -2575,6 +2582,335 @@ function afterRestore() {
   wys.dispatchEvent(new Event("input"));
   updateRibbon();
   showBar();
+}
+
+// ------------------------------------------------------------ inserting
+//
+// The ribbon's «إدراج» menu adds a footnote, a table of contents, an
+// equation or a form field through a short dialog, and double-clicking one
+// (or a footnote number) opens the same dialog to change it. Footnotes are
+// numbered in the order they are referred to; deleting the number deletes
+// the note, and deleting the note deletes its number.
+
+const EDITABLE = new Set(["footnote", "toc", "math", "field"]);
+const newId = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+const digits = (n, arabic) => (arabic ? String(n).replace(/\d/g, (d) => AR_DIGITS[d]) : String(n));
+
+function noteOf(ref) {
+  try {
+    return (JSON.parse(ref.dataset.span).marks || []).find((m) => m && m.note)?.note || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Footnote boxes and numbers stay in step: a number without its note or a
+ *  note without a number goes, and numbers run 1, 2, 3 in order. */
+let notesSeen = new Set(); // notes that had a number on the page last time
+
+function tidyNotes(initial = false) {
+  const locked = state.store.locked || new Map();
+  const boxes = new Map();
+  for (const box of wys.querySelectorAll(":scope > [data-locked]")) {
+    const b = locked.get(box.dataset.locked);
+    if (b && b.type === "footnote") boxes.set(b.id, box);
+  }
+  const refs = [...wys.querySelectorAll("sup.note-ref")];
+  if (!initial) for (const ref of refs) if (!boxes.has(noteOf(ref))) ref.remove();
+  const live = refs.filter((r) => r.isConnected);
+  const order = new Map();
+  for (const r of live) if (!order.has(noteOf(r))) order.set(noteOf(r), order.size + 1);
+  // A note whose number was deleted goes too (one referred to only from
+  // a page header never had a number here, and stays).
+  if (!initial) for (const [id, box] of boxes) if (!order.has(id) && notesSeen.has(id)) box.remove();
+  notesSeen = new Set(order.keys());
+  if (!live.every((r) => /^[0-9\u0660-\u0669]+$/.test(r.textContent))) return;
+  const arabic = live.some((r) => /[\u0660-\u0669]/.test(r.textContent));
+  if (!initial) for (const r of live) {
+    const num = digits(order.get(noteOf(r)), arabic);
+    if (r.textContent === num) continue;
+    r.textContent = num;
+    const sp = JSON.parse(r.dataset.span);
+    sp.text = num;
+    r.dataset.span = JSON.stringify(sp);
+  }
+  for (const [id, box] of boxes) {
+    const label = box.querySelector(".raw-label");
+    if (label && box.isConnected && order.has(id)) label.textContent = `حاشية ${live.find((r) => noteOf(r) === id).textContent}`;
+  }
+}
+wys.addEventListener("input", () => tidyNotes());
+
+/** A short dialog for one block. `fill(form)` adds its inputs and returns a
+ *  function that reads them into a block, or null while something is
+ *  missing. Resolves with the block, or null when cancelled. */
+function blockDialog(title, fill, okText = "إدراج") {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "lock setup blk";
+    const form = document.createElement("form");
+    form.method = "dialog";
+    const h = Object.assign(document.createElement("h2"), { textContent: title });
+    form.append(h);
+    const body = document.createElement("div");
+    body.className = "blk-body";
+    form.append(body);
+    const read = fill(body);
+    const err = Object.assign(document.createElement("p"), { className: "lock-status bad" });
+    const acts = document.createElement("div");
+    acts.className = "dlg-actions";
+    const ok = Object.assign(document.createElement("button"), { type: "submit", className: "primary small", textContent: okText });
+    const no = Object.assign(document.createElement("button"), { type: "button", className: "text", textContent: "إلغاء" });
+    acts.append(ok, no);
+    form.append(err, acts);
+    dlg.append(form);
+    document.body.append(dlg);
+    let result = null;
+    form.addEventListener("submit", (e) => {
+      const out = read();
+      if (typeof out === "string") {
+        e.preventDefault();
+        err.textContent = out;
+        return;
+      }
+      result = out;
+    });
+    no.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      resolve(result);
+    });
+    dlg.showModal();
+    body.querySelector("textarea, input:not([type=checkbox]), select")?.focus();
+  });
+}
+
+const field = (labelText, input, cls = "row") => {
+  const l = document.createElement("label");
+  l.className = cls;
+  l.append(labelText, input);
+  return l;
+};
+const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+
+function footnoteDialog(old) {
+  const text = old ? old.blocks.map((b) => (b.content || []).map((s) => s.text).join("")).join("\n") : "";
+  return blockDialog(old ? "تعديل الحاشية" : "حاشية", (body) => {
+    body.append(el("p", { textContent: "الكلام ده بيظهر تحت الصفحة بخط أصغر، والرقم بيظهر مكان المؤشر في النص." }));
+    const ta = el("textarea", { rows: 4, value: text, dir: "auto", placeholder: "اكتب الحاشية هنا" });
+    body.append(ta);
+    return () => {
+      const lines = ta.value.split("\n").map((x) => x.trim()).filter(Boolean);
+      if (!lines.length) return "اكتب كلام الحاشية الأول.";
+      const keep = old ? old.blocks : [];
+      const blocks = lines.map((t, i) => {
+        const was = keep[i] && keep[i].type === "paragraph" ? keep[i] : null;
+        return { type: "paragraph", id: was ? was.id : newId("fp"), content: [{ text: t }], ...(was && was.style ? { style: was.style } : {}) };
+      });
+      return { ...(old || {}), type: "footnote", id: old ? old.id : newId("fn"), blocks };
+    };
+  }, old ? "حفظ" : "إدراج");
+}
+
+function tocDialog(old) {
+  return blockDialog(old ? "تعديل فهرس المحتويات" : "فهرس المحتويات", (body) => {
+    body.append(el("p", { textContent: "الفهرس بيتعمل لوحده من العناوين اللي في المستند، بأرقام صفحاتها، وكل سطر فيه بيوديك لعنوانه." }));
+    const sel = el("select");
+    for (const [v, t] of [[1, "العناوين الرئيسية بس"], [2, "لحد العناوين الفرعية"], [3, "لحد المستوى التالت"], [6, "كل العناوين"]]) sel.append(el("option", { value: v, textContent: t }));
+    sel.value = String(old ? (old.levels >= 6 ? 6 : Math.min(old.levels, 3)) : 3);
+    body.append(field("يشمل", sel));
+    return () => ({ ...(old || {}), type: "toc", id: old ? old.id : newId("toc"), levels: +sel.value });
+  }, old ? "حفظ" : "إدراج");
+}
+
+const MATH_KEYS = ["²", "³", "ⁿ", "√", "∛", "½", "π", "∞", "±", "×", "÷", "≠", "≈", "≤", "≥", "∑", "∫", "∂", "Δ", "α", "β", "θ", "λ", "μ", "σ", "→", "⇒", "∈", "∩", "∪", "°"];
+
+function mathDialog(old) {
+  return blockDialog(old ? "تعديل المعادلة" : "معادلة", (body) => {
+    body.append(el("p", { textContent: "اكتب المعادلة سطر واحد، واستخدم الرموز اللي تحت. مثال: x² + y² = r²" }));
+    const input = el("input", { type: "text", value: old ? old.text : "", dir: "ltr", className: "math-in", placeholder: "a² + b² = c²" });
+    const keys = el("div", { className: "math-keys" });
+    for (const k of MATH_KEYS) {
+      const b = el("button", { type: "button", textContent: k, title: k });
+      b.addEventListener("click", () => {
+        const s = input.selectionStart ?? input.value.length;
+        const e = input.selectionEnd ?? s;
+        input.setRangeText(k, s, e, "end");
+        input.focus();
+      });
+      keys.append(b);
+    }
+    const alt = el("input", { type: "text", value: old && old.alt ? old.alt : "", dir: "auto", placeholder: "مثلاً: إكس تربيع زائد واي تربيع" });
+    body.append(input, keys, field("بتتقري إزاي (اختياري)", alt));
+    return () => {
+      if (!input.value.trim()) return "اكتب المعادلة الأول.";
+      const b = { ...(old || {}), type: "math", id: old ? old.id : newId("eq"), text: input.value.trim() };
+      if (alt.value.trim()) b.alt = alt.value.trim();
+      else delete b.alt;
+      return b;
+    };
+  }, old ? "حفظ" : "إدراج");
+}
+
+/** The names of the form fields on the page, but `except`. */
+function fieldNames(except) {
+  const names = new Set();
+  for (const n of wys.querySelectorAll("[data-locked]")) {
+    const b = state.store.locked?.get(n.dataset.locked);
+    if (b && b.type === "field" && b.id !== except) names.add(b.name);
+  }
+  return names;
+}
+
+function fieldDialog(old) {
+  return blockDialog(old ? "تعديل حقل الاستمارة" : "حقل استمارة", (body) => {
+    body.append(el("p", { textContent: "اللي بيفتح الملف يقدر يملا الحقل ده، والإجابة بتتحفظ في الملف وبتطلع في PDF." }));
+    const kind = el("select");
+    for (const [v, t] of [["text", "سطر كلام"], ["multiline", "كذا سطر"], ["choice", "اختيار من قائمة"], ["checkbox", "مربع صح"]]) kind.append(el("option", { value: v, textContent: t }));
+    kind.value = old ? old.kind : "text";
+    const label = el("input", { type: "text", value: old ? old.label : "", dir: "auto", placeholder: "مثلاً: الاسم بالكامل" });
+    const opts = el("textarea", { rows: 4, value: old && old.options ? old.options.join("\n") : "", dir: "auto", placeholder: "كل اختيار في سطر" });
+    const optRow = field("الاختيارات", opts);
+    const max = el("input", { type: "number", min: 1, max: 10000, step: 1, value: old && old.max_length ? old.max_length : "", placeholder: "من غير حد" });
+    const maxRow = field("أقصى عدد حروف", max);
+    const req = el("input", { type: "checkbox", checked: !!(old && old.required) });
+    const reqRow = field(req, el("span", { textContent: "لازم يتملا" }), "check");
+    body.append(field("نوعه", kind), field("السؤال", label), optRow, maxRow, reqRow);
+    const show = () => {
+      optRow.hidden = kind.value !== "choice";
+      maxRow.hidden = !(kind.value === "text" || kind.value === "multiline");
+    };
+    kind.addEventListener("change", show);
+    show();
+    return () => {
+      const q = label.value.trim();
+      if (!q) return "اكتب السؤال اللي الحقل بيسأله.";
+      const b = { ...(old || {}), type: "field", id: old ? old.id : newId("f"), kind: kind.value, label: q };
+      delete b.options;
+      delete b.max_length;
+      if (kind.value === "choice") {
+        const list = [...new Set(opts.value.split("\n").map((x) => x.trim()).filter(Boolean))];
+        if (list.length < 2) return "اكتب اختيارين على الأقل، كل واحد في سطر.";
+        b.options = list;
+      }
+      if (b.kind !== "choice" && old && old.kind === "choice") delete b.options;
+      if ((kind.value === "text" || kind.value === "multiline") && +max.value > 0) b.max_length = Math.round(+max.value);
+      if (req.checked) b.required = true;
+      else delete b.required;
+      if (!old) {
+        // The answer is stored under the name: unique, from the question.
+        const taken = fieldNames();
+        const base = q.replace(/[\s:؟?!.،,]+/g, " ").trim().slice(0, 40) || "حقل";
+        let name = base;
+        for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
+        b.name = name;
+      }
+      return b;
+    };
+  }, old ? "حفظ" : "إدراج");
+}
+
+const DIALOGS = { footnote: footnoteDialog, toc: tocDialog, math: mathDialog, field: fieldDialog };
+
+/** Where a new box goes: after the block the caret is in (in the same
+ *  table cell or list item), or in place of an empty paragraph. */
+function placeBox(box, { topLevel = false } = {}) {
+  const r = caret && wys.contains(caret.startContainer) ? caret : null;
+  let at = r ? r.startContainer : null;
+  if (at && at.nodeType === 3) at = at.parentNode;
+  const holder = !topLevel && at && at.closest ? at.closest("td, th, li") : null;
+  const parent = holder && wys.contains(holder) ? holder : wys;
+  while (at && at.parentNode !== parent) at = at.parentNode;
+  if (parent !== wys && (!at || at.nodeType !== 1 || !isBlockNode(at))) {
+    // Plain text straight in a cell: put the box after it.
+    parent.append(box);
+  } else if (at && at.nodeType === 1 && at.tagName === "P" && !at.textContent.trim() && !at.querySelector("img, [data-locked]")) {
+    at.replaceWith(box);
+  } else if (at) at.after(box);
+  else wys.append(box);
+  if (parent === wys && !box.nextSibling) {
+    const p = document.createElement("p");
+    p.append(document.createElement("br"));
+    box.after(p);
+  }
+  const after = box.nextSibling;
+  if (after) {
+    const rr = document.createRange();
+    rr.setStart(after.nodeType === 1 ? after : after.parentNode, 0);
+    getSelection().removeAllRanges();
+    getSelection().addRange(rr);
+  }
+}
+const isBlockNode = (n) => /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR)$/.test(n.tagName) || !!n.dataset.locked;
+
+async function insertBlock(kind) {
+  if (!state.visual) {
+    toast("الإدراج متاح في المحرر المرئي. دوس «مرئي» فوق.", 4000);
+    return;
+  }
+  const saved = caret ? caret.cloneRange() : null;
+  const b = await DIALOGS[kind](null);
+  caret = saved;
+  if (!b) return refocus();
+  refocus();
+  undoLog.record();
+  if (kind === "footnote") {
+    // The number at the caret, the note at the end of the document.
+    const sel = getSelection();
+    let range = sel.rangeCount && wys.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
+    if (range && range.startContainer.parentElement?.closest("[data-locked], .note-ref")) range = null;
+    if (!range) {
+      toast("حط المؤشر في الكلام اللي عايز الحاشية عنده الأول.", 4000);
+      return;
+    }
+    const sup = document.createElement("sup");
+    sup.className = "note-ref";
+    sup.contentEditable = "false";
+    sup.title = "رقم حاشية: دبل كليك علشان تعدّلها";
+    const arabic = wys.dir !== "ltr";
+    sup.textContent = digits(1, arabic);
+    sup.dataset.span = JSON.stringify({ text: sup.textContent, marks: [{ note: b.id }] });
+    range.collapse(false);
+    range.insertNode(sup);
+    const after = document.createRange();
+    after.setStartAfter(sup);
+    sel.removeAllRanges();
+    sel.addRange(after);
+    wys.append(lockedNode(b, state.store));
+  } else {
+    placeBox(lockedNode(b, state.store), { topLevel: kind === "toc" });
+  }
+  wys.dispatchEvent(new Event("input"));
+}
+
+async function editBlock(box) {
+  const b = state.store.locked?.get(box.dataset.locked);
+  if (!b || !EDITABLE.has(b.type)) return false;
+  const next = await DIALOGS[b.type](JSON.parse(JSON.stringify(b)));
+  if (!next) return true;
+  undoLog.record();
+  // Same id: the page keeps pointing at it.
+  const fresh = lockedNode(next, state.store);
+  box.replaceWith(fresh);
+  wys.dispatchEvent(new Event("input"));
+  return true;
+}
+
+function insertMenu(m) {
+  const item = (text, hint, kind) => {
+    const i = el("button", { type: "button" });
+    i.append(el("b", { textContent: text }), el("small", { textContent: hint }));
+    i.addEventListener("click", () => {
+      closeMenu();
+      insertBlock(kind);
+    });
+    m.append(i);
+  };
+  item("حاشية", "رقم صغير في النص، وكلامه تحت الصفحة", "footnote");
+  item("فهرس المحتويات", "العناوين بأرقام صفحاتها، بيتعمل لوحده", "toc");
+  item("معادلة", "x² + y² = r²", "math");
+  item("حقل استمارة", "خانة يملاها اللي بيفتح الملف", "field");
 }
 
 // ------------------------------------------------------------ page setup

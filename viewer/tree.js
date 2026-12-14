@@ -155,7 +155,7 @@ function spanNode({ text, marks = [] }) {
     node.contentEditable = "false";
     node.dataset.span = JSON.stringify({ text, marks });
     node.textContent = special.note ? text : special.pg === "page" ? "#" : "##";
-    node.title = special.note ? "رقم حاشية" : special.pg === "page" ? "رقم الصفحة" : "عدد الصفحات";
+    node.title = special.note ? "رقم حاشية: دبل كليك علشان تعدّلها" : special.pg === "page" ? "رقم الصفحة" : "عدد الصفحات";
     return node;
   }
   let inner = textNodes(text);
@@ -346,7 +346,14 @@ export function lockedNode(b, store) {
     c.textContent = peek.slice(0, 80);
     box.append(c);
   }
-  box.title = "الجزء ده بيفضل زي ما هو. تقدر تمسحه أو تكتب قبله وبعده";
+  if (b.type === "toc") {
+    const c = document.createElement("code");
+    c.textContent = b.levels >= 6 ? "كل العناوين" : `لحد المستوى ${b.levels || 3}`;
+    box.append(c);
+  }
+  box.title = ["math", "field", "footnote", "toc"].includes(b.type)
+    ? "دبل كليك علشان تعدّله. وتقدر تمسحه أو تكتب قبله وبعده"
+    : "الجزء ده بيفضل زي ما هو. تقدر تمسحه أو تكتب قبله وبعده";
   return box;
 }
 
