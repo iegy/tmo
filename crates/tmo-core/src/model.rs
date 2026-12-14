@@ -137,6 +137,19 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
+    /// A vector drawing: shapes in a box of `width` × `height` tu, scaled
+    /// to fit like a picture.
+    Drawing {
+        id: String,
+        width: i32,
+        height: i32,
+        shapes: Vec<Shape>,
+        alt: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<Span>,
+        #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
+        style: BlockStyle,
+    },
     Code {
         id: String,
         text: String,
@@ -469,6 +482,7 @@ impl Block {
             | Block::List { id, .. }
             | Block::Table { id, .. }
             | Block::Image { id, .. }
+            | Block::Drawing { id, .. }
             | Block::Code { id, .. }
             | Block::Quote { id, .. }
             | Block::Footnote { id, .. }
@@ -517,7 +531,7 @@ impl Block {
                     out.push('\n');
                 }
             }
-            Block::Image { alt, .. } => {
+            Block::Image { alt, .. } | Block::Drawing { alt, .. } => {
                 out.push_str(&format!("[{alt}]\n"));
             }
             Block::Code { text, .. } => {
@@ -599,9 +613,9 @@ impl Content {
                 if !(1..=6).contains(level) {
                     problem = Some(format!("heading `{id}` has level {level}, expected 1-6"));
                 }
-            } else if let Block::Image { alt, .. } = b {
+            } else if let Block::Image { alt, .. } | Block::Drawing { alt, .. } = b {
                 if alt.trim().is_empty() {
-                    problem = Some(format!("image `{id}` has no alt text"));
+                    problem = Some(format!("`{id}` has no alt text"));
                 }
             }
             if problem.is_none() {
@@ -651,7 +665,7 @@ impl Content {
             self.for_each_block(|b| {
                 let spans: &[Span] = match b {
                     Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
-                    Block::Image { caption, .. } => caption,
+                    Block::Image { caption, .. } | Block::Drawing { caption, .. } => caption,
                     _ => &[],
                 };
                 for m in spans.iter().flat_map(|s| &s.marks) {
@@ -769,6 +783,7 @@ impl Block {
             | Block::List { style, .. }
             | Block::Table { style, .. }
             | Block::Image { style, .. }
+            | Block::Drawing { style, .. }
             | Block::Code { style, .. }
             | Block::Quote { style, .. }
             | Block::Footnote { style, .. }
@@ -787,6 +802,21 @@ impl Block {
                 check_spans(content)
             }
             Block::Image { caption, .. } => check_spans(caption),
+            Block::Drawing {
+                width,
+                height,
+                shapes,
+                caption,
+                ..
+            } => {
+                if *width <= 0 || *height <= 0 {
+                    return Err("a drawing needs a width and height greater than 0".into());
+                }
+                for shape in shapes {
+                    shape.check()?;
+                }
+                check_spans(caption)
+            }
             Block::Toc { levels, .. } if !(1..=6).contains(levels) => {
                 Err("a table of contents lists levels 1-6".into())
             }
@@ -876,6 +906,58 @@ pub enum Item {
     Rect(RectItem),
     /// A clickable area: nothing is drawn.
     Link(LinkItem),
+    /// A vector shape.
+    Path(PathItem),
+}
+
+/// A vector shape: path data (see [`crate::path`]), filled, stroked or
+/// both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shape {
+    pub d: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<String>,
+    /// Line width in tu; 100 (1 pt) when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<i32>,
+    /// Fill with the even-odd rule instead of non-zero.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub even_odd: bool,
+}
+
+impl Shape {
+    /// The line width, in tu.
+    pub fn line_width(&self) -> i32 {
+        self.stroke_width.unwrap_or(100)
+    }
+
+    /// The rules of spec §4.3 for a shape.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        crate::path::Path::parse(&self.d)?;
+        if self.fill.is_none() && self.stroke.is_none() {
+            return Err("a shape needs a fill, a stroke or both".into());
+        }
+        check_color(&self.fill, "fill")?;
+        check_color(&self.stroke, "stroke")?;
+        if self.stroke_width.is_some_and(|w| w <= 0) {
+            return Err("stroke_width must be greater than 0".into());
+        }
+        Ok(())
+    }
+}
+
+/// A shape on a page, with its path data relative to `x`, `y`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PathItem {
+    /// The drawing block it belongs to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    #[serde(flatten)]
+    pub shape: Shape,
 }
 
 /// Where a link on a page goes: a URL, or `#id` for a block of the

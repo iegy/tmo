@@ -1028,6 +1028,17 @@ impl Conv {
             _ => return,
         };
         let name = el.name();
+        if name == "svg" && !hidden(el) {
+            let label = el.attr("aria-label").map(str::to_string);
+            if let Some(svg) = scraper::ElementRef::wrap(node).map(|e| e.html()) {
+                let id = self.id();
+                self.flush(out);
+                if let Some(b) = crate::drawing_block(&svg, id, label) {
+                    out.push(b);
+                }
+            }
+            return;
+        }
         if SKIPPED.contains(&name) || hidden(el) {
             return;
         }

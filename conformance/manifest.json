@@ -504,6 +504,41 @@
     "description": "A link item whose internal target does not exist."
   },
   {
+    "file": "valid/drawing.tmo",
+    "expect": "accept",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A vector drawing and the path items it is laid out as."
+  },
+  {
+    "file": "invalid/drawing-relative-path.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "Path data with a relative command."
+  },
+  {
+    "file": "invalid/drawing-no-alt.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A drawing without a description."
+  },
+  {
+    "file": "invalid/drawing-shape-paints-nothing.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.2",
+    "description": "A shape with neither fill nor stroke."
+  },
+  {
+    "file": "invalid/path-item-bad-data.tmo",
+    "expect": "reject",
+    "level": "MUST",
+    "section": "§4.3",
+    "description": "A path item whose data has a decimal."
+  },
+  {
     "file": "valid/footnote.tmo",
     "expect": "accept",
     "level": "MUST",

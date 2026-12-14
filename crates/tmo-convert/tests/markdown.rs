@@ -213,3 +213,24 @@ fn footnotes_become_footnote_blocks_and_come_back() {
     let again = to_content(&back);
     assert_eq!(again.plain_text(), c.plain_text());
 }
+
+#[test]
+fn svg_code_blocks_become_drawings() {
+    let md = "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" aria-label=\"مستطيل\"><rect width=\"40\" height=\"20\" fill=\"#C62828\"/></svg>\n```\n\n```svg\nnot svg\n```\n";
+    let c = to_content(md);
+    c.validate().unwrap();
+    let Block::Drawing {
+        width,
+        height,
+        shapes,
+        alt,
+        ..
+    } = &c.blocks[0]
+    else {
+        panic!("{:?}", c.blocks[0]);
+    };
+    assert_eq!((*width, *height, alt.as_str()), (3000, 1500, "مستطيل"));
+    assert_eq!(shapes[0].fill.as_deref(), Some("#C62828"));
+    // Something that is not SVG stays code.
+    assert!(matches!(c.blocks[1], Block::Code { .. }));
+}

@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tmo_core::model::{
     Align, Block, BlockStyle, Border, Cell, Direction, GlyphItem, ImageItem, Item, Layout,
-    LinkItem, Margins, Mark, Page, PageSetup, Profile, RectItem, SimpleMark, Span, VAlign,
+    LinkItem, Margins, Mark, Page, PageSetup, PathItem, Profile, RectItem, Shape, SimpleMark, Span,
+    VAlign,
 };
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle, SpanStyle};
@@ -158,7 +159,7 @@ pub fn typeset(doc: &Document, fonts: &FontStack, opts: &LayoutOptions) -> Resul
     doc.content.for_each_block(|b| {
         let spans: &[Span] = match b {
             Block::Heading { content, .. } | Block::Paragraph { content, .. } => content,
-            Block::Image { caption, .. } => caption,
+            Block::Image { caption, .. } | Block::Drawing { caption, .. } => caption,
             _ => &[],
         };
         for span in spans {
@@ -796,7 +797,7 @@ impl Engine<'_> {
             Block::List { .. } => (0, if outer.tight { 0 } else { base / 2 }),
             Block::Quote { .. } => (0, base / 4),
             Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
-            Block::Image { .. } => (0, base * 3 / 4),
+            Block::Image { .. } | Block::Drawing { .. } => (0, base * 3 / 4),
             Block::Toc { .. } => (0, base * 3 / 4),
             Block::PageBreak { page, .. } => {
                 flow.page_break(page.as_ref());
@@ -879,6 +880,14 @@ impl Engine<'_> {
                 caption,
                 ..
             } => self.image(flow, id, *image, alt, *width, caption, inner, ctx)?,
+            Block::Drawing {
+                id,
+                width,
+                height,
+                shapes,
+                caption,
+                ..
+            } => self.drawing(flow, id, (*width, *height), shapes, caption, inner, ctx)?,
             Block::Toc { levels, .. } => self.toc(flow, *levels, inner, ctx)?,
             Block::PageBreak { .. } | Block::Footnote { .. } => None,
         };
@@ -1764,7 +1773,6 @@ impl Engine<'_> {
         area: Area,
         ctx: Ctx,
     ) -> Result<Baseline> {
-        let base = ctx.size.unwrap_or(self.opts.base_size);
         let info = self
             .images
             .get(&image)
@@ -1804,7 +1812,14 @@ impl Engine<'_> {
                 flow.y += h;
             }
         }
+        self.caption(flow, caption, area, ctx)?;
+        Ok(None)
+    }
+
+    /// The caption under a picture or drawing.
+    fn caption(&self, flow: &mut Flow, caption: &[Span], area: Area, ctx: Ctx) -> Result<()> {
         if !caption.is_empty() {
+            let base = ctx.size.unwrap_or(self.opts.base_size);
             flow.y += base / 3;
             let size = base * 9 / 10;
             let rich = self.rich(caption, size, ctx.font);
@@ -1815,6 +1830,64 @@ impl Engine<'_> {
             };
             self.text(flow, None, &rich, &set, area)?;
         }
+        Ok(())
+    }
+
+    /// A vector drawing, scaled down to fit like a picture.
+    #[allow(clippy::too_many_arguments)]
+    fn drawing(
+        &self,
+        flow: &mut Flow,
+        id: &str,
+        (dw, dh): (i32, i32),
+        shapes: &[Shape],
+        caption: &[Span],
+        area: Area,
+        ctx: Ctx,
+    ) -> Result<Baseline> {
+        let (iw, ih) = (i64::from(dw.max(1)), i64::from(dh.max(1)));
+        // Scale = num / den.
+        let (mut num, mut den) = (1i64, 1i64);
+        if iw > i64::from(area.width) {
+            (num, den) = (i64::from(area.width.max(1)), iw);
+        }
+        if flow.paginate {
+            let max_h = i64::from(flow.bottom() - flow.top()).max(1);
+            if ih * num / den > max_h {
+                (num, den) = (max_h, ih);
+            }
+        }
+        let (w, h) = (
+            (iw * num / den).max(1) as i32,
+            (ih * num / den).max(1) as i32,
+        );
+        flow.ensure(h);
+        let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
+        let x = match (ctx.align, rtl) {
+            (Some(Align::Start), false) | (Some(Align::End), true) => area.x,
+            (Some(Align::Start), true) | (Some(Align::End), false) => area.x + area.width - w,
+            _ => area.x + (area.width - w) / 2,
+        };
+        for shape in shapes {
+            let Ok(path) = tmo_core::path::Path::parse(&shape.d) else {
+                continue;
+            };
+            let mut shape = shape.clone();
+            shape.d = path.transform(num, den, 0, 0).to_data();
+            if let Some(sw) = shape.stroke_width.or(shape.stroke.as_ref().map(|_| 100)) {
+                if shape.stroke.is_some() {
+                    shape.stroke_width = Some(((i64::from(sw) * num / den) as i32).max(1));
+                }
+            }
+            flow.push(Item::Path(PathItem {
+                block: Some(id.to_string()),
+                x,
+                y: flow.y,
+                shape,
+            }));
+        }
+        flow.y += h;
+        self.caption(flow, caption, area, ctx)?;
         Ok(None)
     }
 
@@ -2081,6 +2154,11 @@ fn translate(item: Item, dx: i32, dy: i32) -> Item {
             l.x += dx;
             l.y += dy;
             Item::Link(l)
+        }
+        Item::Path(mut p) => {
+            p.x += dx;
+            p.y += dy;
+            Item::Path(p)
         }
     }
 }

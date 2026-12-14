@@ -279,7 +279,7 @@ impl Tree {
                 let n = self.add("Note", Some(parent), w);
                 self.blocks(blocks, n, w);
             }
-            Block::Image { id, alt, .. } => {
+            Block::Image { id, alt, .. } | Block::Drawing { id, alt, .. } => {
                 let f = self.add("Figure", Some(parent), w);
                 self.elems[f].alt = Some(alt.clone());
                 self.by_block.insert(id.clone(), f);
@@ -556,6 +556,58 @@ struct PageOut {
 
 fn alpha_key(a: f64) -> u8 {
     (a * 255.0).round() as u8
+}
+
+/// Paints a `path` item: its outline, then fill and stroke.
+fn path_object(out: &mut String, p: &tmo_core::model::PathItem, height: i32, page: &mut PageOut) {
+    use tmo_core::path::{Path, Seg};
+    let Ok(path) = Path::parse(&p.shape.d) else {
+        return;
+    };
+    let shape = &p.shape;
+    if let Some(f) = &shape.fill {
+        fill(out, f, page);
+    }
+    if let Some(s) = &shape.stroke {
+        let (r, g, b, a) = rgba(s);
+        let _ = writeln!(out, "{} {} {} RG", num(r), num(g), num(b));
+        if a < 1.0 && shape.fill.is_none() {
+            let k = alpha_key(a);
+            page.alphas.insert(k);
+            let _ = writeln!(out, "/GA{k} gs");
+        }
+        let _ = writeln!(out, "{} w 1 J 1 j", num(pt(shape.line_width())));
+    }
+    let x = |v: i32| num(pt(p.x + v));
+    let y = |v: i32| num(pt(height - p.y - v));
+    for seg in path.cubic().segs {
+        let _ = match seg {
+            Seg::Move(a, b) => writeln!(out, "{} {} m", x(a), y(b)),
+            Seg::Line(a, b) => writeln!(out, "{} {} l", x(a), y(b)),
+            Seg::Cubic(a, b, c, d, e, f) => writeln!(
+                out,
+                "{} {} {} {} {} {} c",
+                x(a),
+                y(b),
+                x(c),
+                y(d),
+                x(e),
+                y(f)
+            ),
+            Seg::Quad(..) => Ok(()),
+            Seg::Close => writeln!(out, "h"),
+        };
+    }
+    let op = match (shape.fill.is_some(), shape.stroke.is_some(), shape.even_odd) {
+        (true, true, false) => "B",
+        (true, true, true) => "B*",
+        (true, false, false) => "f",
+        (true, false, true) => "f*",
+        (false, true, _) => "S",
+        (false, false, _) => "n",
+    };
+    out.push_str(op);
+    out.push('\n');
 }
 
 fn fill(out: &mut String, color: &str, page: &mut PageOut) {
@@ -896,6 +948,24 @@ fn page_content(
                     num(pt(height - img.y - img.h)),
                     img.image
                 );
+            }
+            Item::Path(p) => {
+                let elem = p.block.as_ref().and_then(|b| tree.by_block.get(b)).copied();
+                match elem {
+                    Some(elem) => {
+                        let mcid = page.parents.len() as u32;
+                        page.parents.push(elem);
+                        tree.elems[elem].kids.push(Kid::Mcr {
+                            page: page_index,
+                            mcid,
+                        });
+                        let _ = writeln!(out, "/Figure << /MCID {mcid} >> BDC");
+                    }
+                    None => out.push_str("/Artifact BMC\n"),
+                }
+                out.push_str("q\n");
+                path_object(&mut out, p, height, &mut page);
+                out.push_str("Q\nEMC\n");
             }
         }
     }

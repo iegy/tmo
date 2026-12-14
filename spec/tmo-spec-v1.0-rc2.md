@@ -241,7 +241,22 @@ Block types in 0.1: `heading` (with `level` 1–6), `paragraph`, `list`
 `rows`, each row a list of cells, each cell a list of blocks), `image`
 (with `image` id and **required** `alt`), `code` (with `text` and an
 optional `lang`), `quote` (with `blocks`), `page_break`, `toc`, and
-`footnote` (with `blocks`).
+`footnote` (with `blocks`), and `drawing`.
+
+A `drawing` block is a vector picture: a `width` and `height` in tu (> 0)
+and `shapes`, drawn in that box and scaled down, shapes and all, to fit
+the text width and the page like an `image`. It MUST have a non-empty
+`alt` text, and MAY have a `caption`, like an `image`. A **shape** is `{ "d": "...", "fill": "#RRGGBB",
+"stroke": "#RRGGBB", "stroke_width": 100, "even_odd": false }`: at least
+one of `fill` and `stroke`; `stroke_width` in tu (> 0, 100 when absent);
+`even_odd` selects the even-odd fill rule instead of non-zero. `d` is
+**path data**, a strict subset of SVG's: absolute commands `M x y`, `L x
+y`, `C x1 y1 x2 y2 x y`, `Q x1 y1 x y` and `Z`, each command letter
+written for each segment, numbers separated by spaces or commas, whole
+numbers in tu (|n| ≤ 2³⁰), y downward from the top-left corner of the
+drawing. A path MUST start with `M`, and MUST NOT have more than 100 000
+segments. Anything else (relative commands, arcs, decimals, units) MUST
+be refused. Converters turn SVG's richer syntax into this.
 
 A `footnote` block holds the text of a footnote. It is not shown where it
 stands: spans with a `note` mark refer to it, and readers show it at the
@@ -438,11 +453,17 @@ The origin is the **top-left** corner of the page, y grows downward.
   chunk of the file. Readers SHOULD expose the block's `alt` text to
   assistive technology.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
+- `path` items draw a shape: `x`, `y` (the top-left corner of the
+  drawing, in tu) and the fields of a shape (§4.2): `d`, `fill`,
+  `stroke`, `stroke_width` and `even_odd`; the coordinates in `d` are
+  relative to `x`, `y`. A `path` MAY name its `block`, which MUST then
+  exist. Shapes have no `clusters`: they are not text, and readers expose
+  the drawing's `alt` instead.
 - `link` items mark a clickable area (`x`, `y`, `w`, `h`, with `w`, `h` ≥
   0) and its `href`, with the rules of a `link` mark (§4.2). They draw
   nothing. A layout engine writes one for each linked run of text and for
   each entry of a table of contents.
-  General vector paths are planned for 0.2.
+  Vector shapes are `path` items.
 - Colors are `#RRGGBB` or `#RRGGBBAA` in sRGB; a reader MUST refuse any
   other form.
 - Pages MUST have a width and height greater than 0. An `image` item MAY
@@ -782,3 +803,4 @@ Release candidate 2 adds styling. Files that use none of it are unchanged.
 - Internal links (`#` and a block id), the `toc` block (§4.2) and `link`
   items (§4.3).
 - Footnotes: the `footnote` block and the `note` mark (§4.2).
+- Vector drawings: the `drawing` block (§4.2) and `path` items (§4.3).

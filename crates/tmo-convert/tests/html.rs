@@ -313,3 +313,24 @@ fn colors_sizes_alignment_and_merged_cells() {
     assert_eq!(rows[3][0].colspan, 2);
     c.validate().unwrap();
 }
+
+#[test]
+fn inline_svg_becomes_a_drawing() {
+    let html = r#"<body><p>قبل</p><svg viewBox="0 0 10 10" width="20" height="20"><title>دائرة</title><circle cx="5" cy="5" r="4" fill="green"/></svg><p>بعد</p></body>"#;
+    let c = tmo_convert::html::to_content(html).unwrap();
+    c.validate().unwrap();
+    let kinds: Vec<&str> = c
+        .blocks
+        .iter()
+        .map(|b| match b {
+            tmo_core::model::Block::Drawing { .. } => "drawing",
+            _ => "p",
+        })
+        .collect();
+    assert_eq!(kinds, ["p", "drawing", "p"]);
+    let tmo_core::model::Block::Drawing { alt, shapes, .. } = &c.blocks[1] else {
+        unreachable!()
+    };
+    assert_eq!(alt, "دائرة");
+    assert_eq!(shapes[0].fill.as_deref(), Some("#008000"));
+}

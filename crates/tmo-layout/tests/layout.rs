@@ -1019,3 +1019,45 @@ fn footnotes_sit_at_the_foot_of_the_page_that_refers_to_them() {
         .iter()
         .any(|i| matches!(i, Item::Link(l) if l.href == "#n1p")));
 }
+
+#[test]
+fn drawings_are_scaled_to_fit_and_become_path_items() {
+    let shape = |d: &str| Shape {
+        d: d.into(),
+        fill: Some("#C62828".into()),
+        stroke: Some("#000000".into()),
+        stroke_width: Some(200),
+        even_odd: false,
+    };
+    let src = doc(
+        Direction::Ltr,
+        vec![Block::Drawing {
+            id: "d1".into(),
+            // Twice as wide as the text area: it is scaled to half.
+            width: 120_000,
+            height: 60_000,
+            shapes: vec![shape("M 0 0 L 120000 0 L 120000 60000 Z")],
+            alt: "مثلث".into(),
+            caption: vec![Span::plain("شكل")],
+            style: Default::default(),
+        }],
+    );
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let page = &fixed.layout.as_ref().unwrap().pages[0];
+    let paths: Vec<&PathItem> = page
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1);
+    let p = paths[0];
+    assert_eq!(p.block.as_deref(), Some("d1"));
+    let parsed = tmo_core::path::Path::parse(&p.shape.d).unwrap();
+    let (_, _, max_x, _) = parsed.bounds().unwrap();
+    assert!(max_x < 120_000 && max_x > 10_000, "scaled: {max_x}");
+    assert!(p.shape.stroke_width.unwrap() < 200);
+}

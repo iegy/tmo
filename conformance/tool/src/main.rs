@@ -1083,6 +1083,63 @@ fn generate() -> Suite {
         Raw::new(chunks).bytes(),
     );
 
+    // Vector drawings.
+    let drawn = || {
+        explode(&typeset(
+            "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" aria-label=\"مثلث ومنحنى\"><path d=\"M0 40 L40 0 L80 40 Z\" fill=\"#C62828\"/><path d=\"M0 20 Q40 -10 80 20\" fill=\"none\" stroke=\"#0969DA\" stroke-width=\"2\"/></svg>\n```\n",
+            "a5",
+            &[],
+        ))
+    };
+    s.accept(
+        "drawing",
+        "§4.2",
+        "A vector drawing and the path items it is laid out as.",
+        Raw::new(drawn()).bytes(),
+    );
+    let bad_drawings: [Breaker; 3] = [
+        (
+            "drawing-relative-path",
+            "§4.2",
+            "Path data with a relative command.",
+            |c| c["blocks"][0]["shapes"][0]["d"] = json!("M 0 0 l 10 10"),
+        ),
+        (
+            "drawing-no-alt",
+            "§4.2",
+            "A drawing without a description.",
+            |c| c["blocks"][0]["alt"] = json!(""),
+        ),
+        (
+            "drawing-shape-paints-nothing",
+            "§4.2",
+            "A shape with neither fill nor stroke.",
+            |c| {
+                c["blocks"][0]["shapes"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("fill");
+            },
+        ),
+    ];
+    for (name, section, description, edit) in bad_drawings {
+        let mut chunks = drawn();
+        edit_json(&mut chunks, "CONT", edit);
+        s.reject(name, section, description, Raw::new(chunks).bytes());
+    }
+    let mut chunks = drawn();
+    edit_json(&mut chunks, "LAYT", |l| {
+        let items = l["pages"][0]["items"].as_array_mut().unwrap();
+        let p = items.iter_mut().find(|i| i["kind"] == "path").unwrap();
+        p["d"] = json!("M 0 0 L 1.5 2");
+    });
+    s.reject(
+        "path-item-bad-data",
+        "§4.3",
+        "A path item whose data has a decimal.",
+        Raw::new(chunks).bytes(),
+    );
+
     // Footnotes.
     let noted = || {
         explode(&typeset(

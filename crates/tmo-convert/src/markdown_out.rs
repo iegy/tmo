@@ -111,6 +111,8 @@ fn block(b: &Block, names: Names) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         Block::Toc { .. } => "[TOC]".to_string(),
+        // Markdown has no drawings: keep the description.
+        Block::Drawing { alt, .. } => format!("*[{}]*", escape(alt)),
         Block::Footnote {
             id, blocks: inner, ..
         } => {
@@ -258,7 +260,7 @@ fn collect_inline(list: &[Block], out: &mut Vec<String>) {
                 }
             }
             Block::Code { text, .. } => out.push(format!("`{}`", text.replace('\n', " "))),
-            Block::Image { alt, .. } => out.push(escape(alt)),
+            Block::Image { alt, .. } | Block::Drawing { alt, .. } => out.push(escape(alt)),
             Block::List { items, .. } => items.iter().for_each(|i| collect_inline(i, out)),
             Block::Quote { blocks, .. } => collect_inline(blocks, out),
             Block::Table { rows, .. } => rows

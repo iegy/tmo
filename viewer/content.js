@@ -17,6 +17,46 @@ function jump(from, id) {
   if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Path data: only the commands the format defines, with whole numbers.
+const PATH_DATA = /^(?:[MLCQZ]|-?\d+|[\s,])+$/;
+
+/** A vector drawing as inline SVG, built node by node (spec §4.2). */
+function drawing(b) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  const w = Number(b.width);
+  const h = Number(b.height);
+  if (!(w > 0 && h > 0)) return null;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", b.alt || "رسم");
+  svg.style.maxWidth = "100%";
+  svg.style.height = "auto";
+  svg.style.aspectRatio = `${w} / ${h}`;
+  const paint = (el, attr, color) => {
+    if (!COLOR.test(color || "")) return false;
+    el.setAttribute(attr, color.slice(0, 7));
+    if (color.length === 9) {
+      el.setAttribute(`${attr}-opacity`, (parseInt(color.slice(7), 16) / 255).toFixed(3));
+    }
+    return true;
+  };
+  for (const s of b.shapes || []) {
+    if (typeof s.d !== "string" || !PATH_DATA.test(s.d)) continue;
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", s.d);
+    if (!paint(path, "fill", s.fill)) path.setAttribute("fill", "none");
+    if (paint(path, "stroke", s.stroke)) {
+      path.setAttribute("stroke-width", String(Number(s.stroke_width) > 0 ? Number(s.stroke_width) : 100));
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+    }
+    if (s.even_odd) path.setAttribute("fill-rule", "evenodd");
+    svg.append(path);
+  }
+  return svg;
+}
+
 const MARK_TAGS = { bold: "strong", italic: "em", underline: "u", strike: "s", code: "code", sup: "sup", sub: "sub" };
 
 function spans(parent, list) {
@@ -161,6 +201,18 @@ export function renderBlocks(parent, blocks, options = {}) {
         } else {
           el.className = "missing";
           el.textContent = `صورة: ${b.alt || "بلا وصف"}`;
+        }
+        break;
+      }
+      case "drawing": {
+        const svg = drawing(b);
+        if (!svg) continue;
+        el = document.createElement("figure");
+        el.append(svg);
+        if (b.caption && b.caption.length) {
+          const cap = document.createElement("figcaption");
+          spans(cap, b.caption);
+          el.append(cap);
         }
         break;
       }

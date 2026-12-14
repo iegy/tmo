@@ -10,6 +10,7 @@
 //! - `docx` (feature `docx`, on by default): Word documents to TMO.
 //! - `pdf` (feature `pdf`, on by default): PDF files to TMO, best effort.
 //! - `html` (feature `html`, on by default): HTML pages to TMO.
+//! - `svg` (feature `svg`, on by default): SVG drawings to `drawing` blocks.
 
 pub mod markdown {
     use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -313,6 +314,17 @@ pub mod markdown {
                     if let Some((text, lang)) = self.code.take() {
                         let id = self.id();
                         let text = text.strip_suffix('\n').unwrap_or(&text).to_string();
+                        // A ```svg block is a drawing.
+                        #[cfg(feature = "svg")]
+                        if lang
+                            .as_deref()
+                            .is_some_and(|l| l.eq_ignore_ascii_case("svg"))
+                        {
+                            if let Some(b) = crate::drawing_block(&text, id.clone(), None) {
+                                self.push_block(b);
+                                return;
+                            }
+                        }
                         self.push_block(Block::Code {
                             style: Default::default(),
                             id,
@@ -448,6 +460,35 @@ pub mod html;
 mod markdown_out;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+#[cfg(feature = "svg")]
+pub mod svg;
+
+/// A `drawing` block from SVG markup, if it draws anything.
+#[cfg(feature = "svg")]
+pub(crate) fn drawing_block(
+    svg: &str,
+    id: String,
+    alt: Option<String>,
+) -> Option<tmo_core::model::Block> {
+    if svg.len() > 4 << 20 {
+        return None;
+    }
+    let d = svg::to_drawing(svg)?;
+    let alt = alt
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .or(d.title)
+        .unwrap_or_else(|| "رسم".to_string());
+    Some(tmo_core::model::Block::Drawing {
+        id,
+        width: d.width,
+        height: d.height,
+        shapes: d.shapes,
+        alt,
+        caption: Vec::new(),
+        style: Default::default(),
+    })
+}
 
 use tmo_core::model::{Block, Content, Direction, Manifest, Metadata};
 

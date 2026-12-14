@@ -245,6 +245,16 @@ impl Document {
                             return invalid(format!("page {page_no}: bad rectangle"));
                         }
                     }
+                    Item::Path(p) => {
+                        if let Some(block) = &p.block {
+                            if !ids.contains(block.as_str()) {
+                                return invalid(format!("page {page_no}: unknown block `{block}`"));
+                            }
+                        }
+                        if let Err(e) = p.shape.check() {
+                            return invalid(format!("page {page_no}: bad path: {e}"));
+                        }
+                    }
                 }
             }
         }

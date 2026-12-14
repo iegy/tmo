@@ -313,3 +313,49 @@ fn attached_files_and_annotations_are_kept() {
     assert!(find(&pdf, b"/JavaScript").is_none());
     assert!(find(&pdf, b"/Launch").is_none());
 }
+
+#[test]
+fn drawings_become_vector_paths_in_a_figure() {
+    let fonts =
+        tmo_text::FontStack::new(vec![tmo_text::Font::from_bytes(FONT.to_vec(), 0).unwrap()])
+            .unwrap();
+    let doc = Document::new(
+        Manifest::new("ar", Direction::Rtl),
+        Content {
+            page: None,
+            blocks: vec![Block::Drawing {
+                id: "d".into(),
+                width: 20_000,
+                height: 10_000,
+                shapes: vec![
+                    Shape {
+                        d: "M 0 0 L 20000 0 L 20000 10000 Z".into(),
+                        fill: Some("#C62828".into()),
+                        stroke: None,
+                        stroke_width: None,
+                        even_odd: false,
+                    },
+                    Shape {
+                        d: "M 0 5000 Q 10000 0 20000 5000".into(),
+                        fill: None,
+                        stroke: Some("#0969DA".into()),
+                        stroke_width: Some(300),
+                        even_odd: false,
+                    },
+                ],
+                alt: "مثلث ومنحنى".into(),
+                caption: vec![],
+                style: Default::default(),
+            }],
+        },
+    );
+    let fixed = tmo_layout::typeset(&doc, &fonts, &tmo_layout::LayoutOptions::a4()).unwrap();
+    let pdf = to_pdf(&fixed, &PdfOptions::default()).unwrap();
+    let all: Vec<u8> = streams(&pdf).concat();
+    let text = String::from_utf8_lossy(&all);
+    assert!(text.contains(" m\n") && text.contains(" l\n"), "lines");
+    assert!(text.contains(" c\n"), "the curve became a cubic");
+    assert!(text.contains("\nf\n") && text.contains("\nS\n"));
+    assert!(text.contains("/Figure << /MCID"));
+    assert!(find(&pdf, b"/Type /Pages").is_some());
+}

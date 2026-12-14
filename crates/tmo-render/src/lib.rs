@@ -199,6 +199,38 @@ fn svg_page(
                     );
                 }
             }
+            Item::Path(p) => {
+                let Ok(path) = tmo_core::path::Path::parse(&p.shape.d) else {
+                    continue;
+                };
+                let shape = &p.shape;
+                let mut paint = match &shape.fill {
+                    Some(f) => fill_attrs(f),
+                    None => r#"fill="none""#.to_string(),
+                };
+                if shape.even_odd {
+                    paint.push_str(r#" fill-rule="evenodd""#);
+                }
+                if let Some(s) = &shape.stroke {
+                    let (rgb, a) = color(s);
+                    let _ = write!(
+                        paint,
+                        r#" stroke="{rgb}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round""#,
+                        shape.line_width()
+                    );
+                    if let Some(a) = a {
+                        let _ = write!(paint, r#" stroke-opacity="{a:.3}""#);
+                    }
+                }
+                // Path data is in tu: scale it to points.
+                let _ = writeln!(
+                    body,
+                    r#"<path transform="translate({} {}) scale(0.01)" d="{}" {paint}/>"#,
+                    num(pt(p.x), 2),
+                    num(pt(p.y), 2),
+                    path.to_data()
+                );
+            }
             Item::Rect(r) => {
                 let _ = writeln!(
                     body,
