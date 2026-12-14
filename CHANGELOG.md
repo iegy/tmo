@@ -7,6 +7,23 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+<div dir="rtl">
+
+- **تحكم كامل في الصور:** اضغط على أي صورة في المحرر يظهر حواليها إطار: اسحب ركن علشان تكبّرها أو تصغّرها، واسحب الدايرة اللي فوقها علشان تلفّها. وفي لوحة الصورة: العرض بالسنتيمتر أو ربع/نص/كامل السطر، واللف بالدرجة أو ربع لفة، والوصف، والتعليق، والمسح.
+- **أمام النص أو خلفه:** الصورة تقدر تبقى مع النص (زي الأول)، أو فوق الكلام، أو تحته زي العلامة المائية أو الختم. والصورة اللي أمام النص أو خلفه بتسحبها على الصفحة اللي جنب المحرر لأي مكان.
+- الصور الملفوفة واللي قدام النص أو وراه بتطلع زي ما هي في PDF وفي الطباعة، وملفات Word اللي فيها صور ملفوفة أو عائمة بتتفتح بنفس الشكل.
+
+</div>
+
+An `image` block may now have `rotate` (degrees), `wrap` (`inline`,
+`front` or `behind`) and `position` (`[x, y]` in tu from the corner of the
+text area) — spec §4.2. A picture in front of or behind the text takes no
+room; layout draws it after or before the page's text. `LAYT` image items
+gained `rotate`. The SVG renderer, the PDF writer and Word import (rotation,
+`behindDoc`, `wrapNone` and margin-relative anchors) follow.
+
 ## v0.6.0
 
 <div dir="rtl">

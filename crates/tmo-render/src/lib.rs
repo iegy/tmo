@@ -319,9 +319,26 @@ fn svg_page(
                 let Some((uri, alt)) = images.get(&i.image) else {
                     continue;
                 };
+                // A turned picture turns about the centre of its box.
+                let turn = if i.rotate.rem_euclid(360) == 0 {
+                    String::new()
+                } else {
+                    format!(
+                        r#" transform="rotate({} {} {})""#,
+                        i.rotate.rem_euclid(360),
+                        num(pt(i.x) + pt(i.w) / 2.0, 2),
+                        num(pt(i.y) + pt(i.h) / 2.0, 2)
+                    )
+                };
+                // The block it shows, so an editor can find it on the page.
+                let block = i
+                    .block
+                    .as_deref()
+                    .map(|b| format!(r#" data-block="{}""#, escape(b)))
+                    .unwrap_or_default();
                 let _ = writeln!(
                     body,
-                    r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" href="{uri}" role="img" aria-label="{}"/>"#,
+                    r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" href="{uri}" role="img" aria-label="{}"{block}{turn}/>"#,
                     num(pt(i.x), 2),
                     num(pt(i.y), 2),
                     num(pt(i.w), 2),

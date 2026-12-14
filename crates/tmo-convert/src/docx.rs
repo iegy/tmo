@@ -1610,7 +1610,9 @@ impl<'a, 'i> Conv<'a, 'i> {
         if let Some(part) = part {
             self.media.push((id.clone(), part));
         }
+        let place = float_place(n);
         self.push_block(Block::Image {
+            place,
             caption: Vec::new(),
             style: Default::default(),
             id,
@@ -1864,6 +1866,47 @@ impl<'a, 'i> Conv<'a, 'i> {
 /// The first branch of `mc:AlternateContent` (the richer one).
 fn choice<'a, 'i>(n: Node<'a, 'i>) -> Option<Node<'a, 'i>> {
     child(n, "Choice").or_else(|| child(n, "Fallback"))
+}
+
+/// How a DrawingML picture sits with the text: its turn (`a:xfrm rot`, in
+/// 60000ths of a degree) and, for a floating picture (`wp:anchor`) with no
+/// text wrapped around it, in front of or behind the text, at its offset
+/// from the margins when Word gives one.
+fn float_place(n: Node) -> tmo_core::model::ImagePlace {
+    use tmo_core::model::{ImagePlace, Wrap};
+    let mut place = ImagePlace::default();
+    if let Some(rot) = n
+        .descendants()
+        .find(|d| is(d, "xfrm"))
+        .and_then(|x| attr(x, "rot"))
+        .and_then(|r| r.parse::<i64>().ok())
+    {
+        place.rotate = ((rot / 60000).rem_euclid(360)) as i32;
+    }
+    let Some(anchor) = n.descendants().find(|d| is(d, "anchor")) else {
+        return place;
+    };
+    let behind = matches!(attr(anchor, "behindDoc"), Some("1" | "true"));
+    let no_wrap = anchor.children().any(|c| is(&c, "wrapNone"));
+    if !behind && !no_wrap {
+        return place;
+    }
+    place.wrap = if behind { Wrap::Behind } else { Wrap::Front };
+    let offset = |tag: &str| {
+        let p = anchor.children().find(|c| is(c, tag))?;
+        if attr(p, "relativeFrom") != Some("margin") {
+            return None;
+        }
+        let off = p.children().find(|c| is(c, "posOffset"))?.text()?;
+        off.trim()
+            .parse::<i64>()
+            .ok()
+            .map(|e| (e / 127).clamp(-1_000_000, 1_000_000) as i32)
+    };
+    if let (Some(x), Some(y)) = (offset("positionH"), offset("positionV")) {
+        place.position = Some([x, y]);
+    }
+    place
 }
 
 /// The URL of a `HYPERLINK "..."` field instruction (not `\l` anchors).

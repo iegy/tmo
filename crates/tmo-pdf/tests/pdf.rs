@@ -225,6 +225,7 @@ fn images_become_tagged_xobjects() {
             .unwrap();
     let blocks = (1..=4)
         .map(|n| Block::Image {
+            place: Default::default(),
             caption: Vec::new(),
             style: Default::default(),
             id: format!("i{n}"),

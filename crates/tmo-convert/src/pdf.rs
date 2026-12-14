@@ -2794,6 +2794,7 @@ fn blocks(rows: Vec<Row>, pages: &[PageGlyphs]) -> Vec<Block> {
             RowKind::Picture { image, width } => {
                 close(&mut open, &mut out, &mut ids);
                 out.push(Block::Image {
+                    place: Default::default(),
                     caption: Vec::new(),
                     style: Default::default(),
                     id: ids.next("i"),

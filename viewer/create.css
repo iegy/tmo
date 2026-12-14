@@ -257,3 +257,36 @@ dialog.setup { width: min(94vw, 460px); }
 }
 .wys .raw-label { flex: none; font-weight: 700; color: var(--ink); }
 .wys .raw code { background: none; direction: ltr; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+
+/* ---------- Pictures ---------- */
+.wys img.picked { outline: 2px solid #1565C0; outline-offset: 2px; }
+.wys img.floating { outline: 1.5px dashed #6A8CA0; outline-offset: 3px; opacity: .92; }
+.wys img { transition: transform .12s ease; }
+.pic-frame { position: fixed; z-index: 30; pointer-events: none; }
+.pic-frame[hidden] { display: none; }
+.pic-frame i, .pic-frame b {
+  position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid #1565C0;
+  border-radius: 3px; pointer-events: auto; touch-action: none;
+}
+.pic-frame i[data-h="nw"] { left: -7px; top: -7px; cursor: nwse-resize; }
+.pic-frame i[data-h="ne"] { right: -7px; top: -7px; cursor: nesw-resize; }
+.pic-frame i[data-h="sw"] { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.pic-frame i[data-h="se"] { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.pic-frame b { left: calc(50% - 7px); top: -30px; border-radius: 50%; cursor: grab; }
+.pic-frame b::after { content: ""; position: absolute; left: 4px; top: 12px; width: 2px; height: 14px; background: #1565C0; }
+.pop .pic-panel { display: grid; gap: 8px; font-size: 13.5px; min-width: 300px; }
+.pop .pic-panel .prow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pop .pic-panel .prow > span:first-child { width: 4.2em; color: var(--ink-soft); }
+.pop .pic-panel button {
+  border: 1px solid var(--chrome-line); border-radius: 6px; background: var(--chrome);
+  padding: 3px 10px; cursor: pointer; font: inherit; color: var(--ink);
+}
+.pop .pic-panel button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.pop .pic-panel input { height: 30px; border: 1.5px solid var(--chrome-line); border-radius: 6px; padding: 0 6px; font: inherit; color: var(--ink); }
+.pop .pic-panel input[type="number"] { width: 5em; }
+.pop .pic-panel input[type="text"] { flex: 1; min-width: 12em; }
+.pop .pic-panel .acts { justify-content: flex-end; }
+.pop .pic-panel .hint { margin: 0; font-size: 12.5px; color: var(--ink-soft); }
+.sheet image.movable { cursor: move; touch-action: none; }
+.sheet image.movable:hover { outline: 2px dashed #1565C0; }
+.sheet image.dragging { opacity: .8; }

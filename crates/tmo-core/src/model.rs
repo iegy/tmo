@@ -134,6 +134,9 @@ pub enum Block {
         /// Text shown under the picture.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Span>,
+        /// Turned, and set in front of or behind the text (spec §4.2.5).
+        #[serde(flatten)]
+        place: ImagePlace,
         #[serde(default, skip_serializing_if = "BlockStyle::is_empty")]
         style: BlockStyle,
     },
@@ -240,6 +243,42 @@ pub enum Align {
     Center,
     /// Both sides (the last line of a paragraph at the start).
     Justify,
+}
+
+/// How a picture sits with the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wrap {
+    /// In the flow: the text goes above and below it.
+    #[default]
+    Inline,
+    /// Over the text, which runs as if the picture were not there.
+    Front,
+    /// Under the text, like a watermark.
+    Behind,
+}
+
+impl Wrap {
+    pub fn is_inline(&self) -> bool {
+        *self == Wrap::Inline
+    }
+}
+
+/// Where and how a picture is placed (spec §4.2.5). All of it is
+/// optional; the default is an upright picture in the flow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImagePlace {
+    /// Clockwise turn about the centre, in degrees (0 to 359).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub rotate: i32,
+    #[serde(default, skip_serializing_if = "Wrap::is_inline")]
+    pub wrap: Wrap,
+    /// For a picture in front of or behind the text: its top-left corner,
+    /// in tu from the top-left corner of the body (inside the margins) of
+    /// the page its block falls on. Without it, the picture stays where it
+    /// would be in the flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[i32; 2]>,
 }
 
 /// Vertical alignment in a table cell.
@@ -1109,10 +1148,14 @@ pub struct ImageItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<String>,
     pub image: u32,
+    /// The picture's box before it is turned.
     pub x: i32,
     pub y: i32,
     pub w: i32,
     pub h: i32,
+    /// Clockwise turn about the box's centre, in degrees.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub rotate: i32,
 }
 
 /// A filled rectangle.

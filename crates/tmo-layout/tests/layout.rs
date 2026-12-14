@@ -273,6 +273,7 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
 
 fn image(id: &str, image: u32, width: Option<i32>) -> Block {
     Block::Image {
+        place: Default::default(),
         caption: Vec::new(),
         style: Default::default(),
         id: id.into(),
@@ -767,6 +768,7 @@ fn image_captions_and_alignment() {
     let mut src = doc(
         Direction::Rtl,
         vec![Block::Image {
+            place: Default::default(),
             id: "img".into(),
             image: 1,
             alt: "صورة".into(),
@@ -1156,4 +1158,114 @@ fn form_fields_get_a_labelled_box_the_reader_can_fill() {
         .iter()
         .any(|(_, g)| g.block.as_deref() == Some("f1")));
     assert!(fixed.content.plain_text().contains("سؤال one"));
+}
+
+fn placed(id: &str, place: ImagePlace) -> Block {
+    match image(id, 1, Some(20000)) {
+        Block::Image {
+            id,
+            image,
+            alt,
+            width,
+            caption,
+            style,
+            ..
+        } => Block::Image {
+            id,
+            image,
+            alt,
+            width,
+            caption,
+            place,
+            style,
+        },
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn turned_pictures_take_their_turned_room() {
+    let mut src = doc(
+        Direction::Rtl,
+        vec![placed(
+            "turned",
+            ImagePlace {
+                rotate: 90,
+                ..Default::default()
+            },
+        )],
+    );
+    src.images.insert(1, png_header(400, 200));
+    let fixed = typeset(&src, &fonts(), &LayoutOptions::a4()).unwrap();
+    fixed.validate().unwrap();
+    let img = fixed.layout.as_ref().unwrap().pages[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Image(im) => Some(im.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((img.w, img.h, img.rotate), (20000, 10000, 90));
+    // The box is centred in the 10000 × 20000 room the turned picture takes.
+    assert_eq!(img.y, LayoutOptions::a4().margin + 5000);
+}
+
+#[test]
+fn pictures_in_front_and_behind_take_no_room_and_are_drawn_last_and_first() {
+    let text = || Block::Paragraph {
+        id: "p".into(),
+        content: vec![Span::plain("نص فوق الصورة وتحتها")],
+        style: Default::default(),
+    };
+    let mut src = doc(
+        Direction::Rtl,
+        vec![
+            placed(
+                "front",
+                ImagePlace {
+                    wrap: Wrap::Front,
+                    position: Some([1000, 2000]),
+                    ..Default::default()
+                },
+            ),
+            placed(
+                "behind",
+                ImagePlace {
+                    wrap: Wrap::Behind,
+                    ..Default::default()
+                },
+            ),
+            text(),
+        ],
+    );
+    src.images.insert(1, png_header(400, 200));
+    let opts = LayoutOptions::a4();
+    let fixed = typeset(&src, &fonts(), &opts).unwrap();
+    fixed.validate().unwrap();
+    let items = &fixed.layout.as_ref().unwrap().pages[0].items;
+    let block = |i: &Item| match i {
+        Item::Image(im) => im.block.clone(),
+        _ => None,
+    };
+    assert_eq!(block(&items[0]).as_deref(), Some("behind"));
+    assert_eq!(block(items.last().unwrap()).as_deref(), Some("front"));
+    // Placed from the top-left corner of the body.
+    match items.last().unwrap() {
+        Item::Image(im) => assert_eq!((im.x, im.y), (opts.margin + 1000, opts.margin + 2000)),
+        _ => unreachable!(),
+    }
+    // The text starts at the top, as if the pictures were not there.
+    let first_text = |d: &Document| {
+        d.layout.as_ref().unwrap().pages[0]
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Glyphs(g) => Some(g.y),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let alone = typeset(&doc(Direction::Rtl, vec![text()]), &fonts(), &opts).unwrap();
+    assert_eq!(first_text(&fixed), first_text(&alone));
 }

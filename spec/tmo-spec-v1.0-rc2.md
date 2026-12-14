@@ -340,6 +340,27 @@ the picture's natural size at 96 pixels per inch (1 px = 75 tu). Either
 way it is scaled down to fit the text width and the page. An `image`
 block MAY have a `caption`: spans shown under the picture.
 
+An `image` block MAY also say how it sits on the page:
+
+- `rotate`: degrees clockwise, an integer 0–359 (absent means 0). The
+  picture turns about its centre; with the text, it takes the room of its
+  turned box.
+- `wrap`: `"inline"` (the default: the picture has its own place between
+  the blocks around it), `"front"` (drawn over the text) or `"behind"`
+  (drawn under the text, like a watermark). A picture in front of or
+  behind the text takes no room: the text flows as if it were not there.
+- `position`: `[x, y]` in tu, for a picture in front of or behind the
+  text: the top-left corner of its turned box, measured from the top-left
+  corner of the text area (inside the margins) of the page the block falls
+  on. Without one, the picture is at the place it would have with the
+  text. Layout engines SHOULD keep at least half of the picture on the
+  page. Readers MUST ignore `position` for an inline picture.
+
+```json
+{ "id": "b7", "type": "image", "image": 2, "alt": "ختم الشركة",
+  "width": 7200, "rotate": 15, "wrap": "behind", "position": [30000, 52000] }
+```
+
 #### 4.2.1 Block styles
 
 Every block except `page_break` MAY have a `style` object. Each field is
@@ -471,7 +492,9 @@ The origin is the **top-left** corner of the page, y grows downward.
 - `font` is the `id` of a `FONT` chunk. Writers SHOULD number fonts from 1.
 - `image` items draw an `IMAG` chunk scaled into the given box (`x`, `y`
   is its top-left corner; `w`, `h` ≥ 0). The `image` MUST name an `IMAG`
-  chunk of the file. Readers SHOULD expose the block's `alt` text to
+  chunk of the file. An item MAY have `rotate` (degrees clockwise, 0–359):
+  the box is then turned about its centre. Items are drawn in order, so a
+  picture behind the text comes before the text items of its page. Readers SHOULD expose the block's `alt` text to
   assistive technology.
 - `rect` items draw filled rectangles (rules, table borders, backgrounds).
 - `path` items draw a shape: `x`, `y` (the top-left corner of the

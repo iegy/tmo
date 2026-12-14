@@ -983,15 +983,38 @@ fn page_content(
                     None => out.push_str("/Artifact BMC\n"),
                 }
                 page.images.insert(img.image);
-                let _ = writeln!(
-                    out,
-                    "q {} 0 0 {} {} {} cm /Im{} Do Q\nEMC",
-                    num(pt(img.w)),
-                    num(pt(img.h)),
-                    num(pt(img.x)),
-                    num(pt(height - img.y - img.h)),
-                    img.image
-                );
+                let turn = img.rotate.rem_euclid(360);
+                if turn == 0 {
+                    let _ = writeln!(
+                        out,
+                        "q {} 0 0 {} {} {} cm /Im{} Do Q\nEMC",
+                        num(pt(img.w)),
+                        num(pt(img.h)),
+                        num(pt(img.x)),
+                        num(pt(height - img.y - img.h)),
+                        img.image
+                    );
+                } else {
+                    // Clockwise on the page is counter-clockwise in PDF's
+                    // upward y: move to the centre, turn, then draw the
+                    // unit square scaled about it.
+                    let (sin, cos) = (-f64::from(turn)).to_radians().sin_cos();
+                    let _ = writeln!(
+                        out,
+                        "q 1 0 0 1 {} {} cm {} {} {} {} 0 0 cm {} 0 0 {} {} {} cm /Im{} Do Q\nEMC",
+                        num(pt(img.x) + pt(img.w) / 2.0),
+                        num(pt(height - img.y) - pt(img.h) / 2.0),
+                        num6(cos),
+                        num6(sin),
+                        num6(-sin),
+                        num6(cos),
+                        num(pt(img.w)),
+                        num(pt(img.h)),
+                        num(-pt(img.w) / 2.0),
+                        num(-pt(img.h) / 2.0),
+                        img.image
+                    );
+                }
             }
             Item::Path(p) => {
                 let elem = p.block.as_ref().and_then(|b| tree.by_block.get(b)).copied();

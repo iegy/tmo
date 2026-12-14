@@ -12,7 +12,7 @@ import "./app.js";
 import init, { TmoBuilder, TmoDocument, encryptTmo, markdownToTree, treeToMarkdown, markdownKeepsTree } from "./pkg-create/tmo_wasm.js";
 import { preparePrint, printDocument, printReady, cleanupPrint } from "./print.js";
 import { handOff, takeHandOff } from "./handoff.js";
-import { treeToDom, domToTree, lockedNode } from "./tree.js";
+import { treeToDom, domToTree, lockedNode, showPicture } from "./tree.js";
 import { isDesktop, saveFile } from "./desktop.js";
 
 const $ = (id) => document.getElementById(id);
@@ -264,6 +264,10 @@ function drawPages(doc) {
     svg.removeAttribute("width");
     svg.removeAttribute("height");
     svg.setAttribute("aria-hidden", "true");
+    for (const im of svg.querySelectorAll("image[data-block]")) {
+      const b = state.tree && findBlock(im.dataset.block);
+      if (b && b.wrap && b.wrap !== "inline") im.classList.add("movable");
+    }
   }
 }
 
@@ -828,7 +832,7 @@ async function addPictures(files) {
   if (state.visual) {
     insertPictures(added);
     saveImages();
-    toast("اكتب وصف للصورة: ده اللي بيتقري لمكفوفي البصر وبيظهر لو الصورة مفتحتش. اضغط على الصورة واكتب في الوصف من وضع Markdown", 6000);
+    toast("اضغط على الصورة علشان تكتب وصفها (ده اللي بيتقري لمكفوفي البصر)، وتغيّر حجمها أو تلفّها أو تحطها أمام النص أو خلفه.", 7000);
     return;
   }
   // Each picture becomes its own line, with the description selected so it
@@ -1734,6 +1738,280 @@ function hideToast() {
 // Text from a locked file lives only in this page: say so before it is lost.
 window.addEventListener("beforeunload", (e) => {
   if (state.private && state.unsaved) e.preventDefault();
+});
+
+// ------------------------------------------------------------ pictures
+//
+// Clicking a picture on the page picks it: handles to resize and turn it,
+// and a panel for its size, turn, place (with the text, in front of it or
+// behind it), description and caption. A picture in front of or behind the
+// text is moved by dragging it on the pages next to the editor.
+
+let picked = null;
+const frame = document.createElement("div");
+frame.className = "pic-frame";
+frame.hidden = true;
+frame.innerHTML = '<i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><b data-h="turn" title="لف الصورة"></b>';
+document.body.append(frame);
+
+// Lengths in the editor: a CSS pixel is 3/4 pt, 75 tu.
+const TU_PER_PX = 75;
+
+/** The document's body width and margins on the first page, in tu, and
+ *  whether its lines start on the right. */
+function bodyBox() {
+  const paper = $("paper").value;
+  const sizes = { a3: [84189, 119055], a4: [59528, 84189], a5: [41953, 59528], b5: [49890, 70866], letter: [61200, 79200], legal: [61200, 100800] };
+  let [w, h] = sizes[paper.replace("-landscape", "")] || sizes.a4;
+  if (paper.endsWith("-landscape")) [w, h] = [h, w];
+  const base = /^(a5|b5)/.test(paper) ? 4252 : 5669;
+  const m = (state.page && state.page.margins) || { top: base, bottom: base, start: base, end: base };
+  const dir = $("dir").value;
+  const firstText = (state.tree.blocks.find((b) => b.content && b.content.length) || { content: [] }).content.map((x) => x.text).join("");
+  const rtl = dir === "rtl" || (dir === "auto" && /[\u0590-\u08FF]/.test(firstText.match(/[A-Za-z\u0590-\u08FF]/)?.[0] || "ا"));
+  return { width: w - m.start - m.end, left: rtl ? m.end : m.start, top: m.top, rtl };
+}
+
+function pick(img) {
+  if (picked && picked !== img) picked.classList.remove("picked");
+  picked = img;
+  if (!img) {
+    frame.hidden = true;
+    return;
+  }
+  img.classList.add("picked");
+  placeFrame();
+  frame.hidden = false;
+}
+
+function placeFrame() {
+  if (!picked || !wys.contains(picked)) return pick(null);
+  const r = picked.getBoundingClientRect();
+  Object.assign(frame.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  const out = r.bottom < wys.getBoundingClientRect().top || r.top > wys.getBoundingClientRect().bottom;
+  frame.style.visibility = out ? "hidden" : "";
+}
+wys.addEventListener("scroll", placeFrame);
+wys.addEventListener("input", () => picked && requestAnimationFrame(placeFrame));
+window.addEventListener("resize", placeFrame);
+
+/** Changes a picture's settings and shows them. */
+function setPicture(img, change) {
+  Object.entries(change).forEach(([k, v]) => {
+    if (v === null || v === undefined || v === "") delete img.dataset[k];
+    else img.dataset[k] = typeof v === "string" ? v : JSON.stringify(v);
+  });
+  showPicture(img);
+  placeFrame();
+  wys.dispatchEvent(new Event("input"));
+}
+
+wys.addEventListener("click", (e) => {
+  const img = e.target.closest?.("img");
+  if (img && wys.contains(img)) {
+    pick(img);
+    picturePanel(img);
+  } else if (picked) {
+    pick(null);
+    if (pop.dataset.for === "picture") closePop();
+  }
+});
+
+// Handles: a corner resizes, keeping the shape; the round one turns.
+frame.addEventListener("pointerdown", (e) => {
+  const h = e.target.dataset.h;
+  if (!h || !picked) return;
+  e.preventDefault();
+  const img = picked;
+  const r = img.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const startW = img.offsetWidth;
+  const startX = e.clientX;
+  const startRot = parseInt(img.dataset.rotate, 10) || 0;
+  const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+  frame.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    if (h === "turn") {
+      let a = startRot + ((Math.atan2(ev.clientY - cy, ev.clientX - cx) - startAngle) * 180) / Math.PI;
+      a = Math.round(a / 5) * 5;
+      if (!ev.shiftKey) a = Math.abs(a % 90) < 6 ? Math.round(a / 90) * 90 : a;
+      img.dataset.rotate = ((a % 360) + 360) % 360;
+    } else {
+      const grow = (h.endsWith("e") ? 1 : -1) * (ev.clientX - startX);
+      const w = Math.max(24, startW + grow);
+      img.dataset.width = Math.round(w * TU_PER_PX);
+    }
+    showPicture(img);
+    placeFrame();
+  };
+  const up = () => {
+    frame.removeEventListener("pointermove", move);
+    frame.removeEventListener("pointerup", up);
+    frame.removeEventListener("pointercancel", up);
+    wys.dispatchEvent(new Event("input"));
+    if (pop.dataset.for === "picture") picturePanel(img);
+  };
+  frame.addEventListener("pointermove", move);
+  frame.addEventListener("pointerup", up);
+  frame.addEventListener("pointercancel", up);
+});
+
+/** The panel of a picked picture. */
+function picturePanel(img) {
+  pop.dataset.for = "picture";
+  pop.textContent = "";
+  const box = document.createElement("div");
+  box.className = "pic-panel";
+  const row = (label, ...kids) => {
+    const r = document.createElement("div");
+    r.className = "prow";
+    r.append(Object.assign(document.createElement("span"), { textContent: label }), ...kids);
+    box.append(r);
+    return r;
+  };
+  const btn = (text, title, on, pressed) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: text, title });
+    if (pressed !== undefined) b.setAttribute("aria-pressed", String(pressed));
+    b.addEventListener("click", () => {
+      on();
+      picturePanel(img);
+    });
+    return b;
+  };
+  const wrap = img.dataset.wrap || "";
+  row("المكان",
+    btn("مع النص", "الصورة في سطرها، والكلام فوقها وتحتها", () => setPicture(img, { wrap: null, position: null }), !wrap),
+    btn("أمام النص", "فوق الكلام، وتقدر تسحبها لأي مكان في الصفحة", () => setPicture(img, { wrap: "front" }), wrap === "front"),
+    btn("خلف النص", "تحت الكلام زي العلامة المائية، وتقدر تسحبها لأي مكان", () => setPicture(img, { wrap: "behind" }), wrap === "behind"));
+  // Width in cm, and quick sizes as parts of the line.
+  const body = bodyBox();
+  const cm = Object.assign(document.createElement("input"), { type: "number", min: 0.5, max: 60, step: 0.1, inputMode: "decimal" });
+  const now = parseInt(img.dataset.width, 10) || img.offsetWidth * TU_PER_PX;
+  cm.value = Math.round((now / 7200) * 2.54 * 10) / 10;
+  cm.setAttribute("aria-label", "العرض بالسنتيمتر");
+  cm.addEventListener("change", () => setPicture(img, { width: String(Math.round((+cm.value / 2.54) * 7200)) }));
+  const part = (f, label) => btn(label, `${label} من عرض السطر`, () => setPicture(img, { width: String(Math.round(body.width * f)) }));
+  row("العرض", cm, Object.assign(document.createElement("span"), { textContent: "سم" }), part(0.25, "ربع"), part(0.5, "نص"), part(1, "كامل"));
+  const turn = (d) => () => setPicture(img, { rotate: String(((((parseInt(img.dataset.rotate, 10) || 0) + d) % 360) + 360) % 360 || "") });
+  const deg = Object.assign(document.createElement("input"), { type: "number", min: 0, max: 359, step: 1, value: parseInt(img.dataset.rotate, 10) || 0 });
+  deg.setAttribute("aria-label", "زاوية اللف بالدرجات");
+  deg.addEventListener("change", () => setPicture(img, { rotate: String(((Math.round(+deg.value) % 360) + 360) % 360 || "") }));
+  row("اللف", btn("↺", "لف ربع لفة عكس عقارب الساعة", turn(-90)), btn("↻", "لف ربع لفة مع عقارب الساعة", turn(90)), deg, Object.assign(document.createElement("span"), { textContent: "درجة" }));
+  const alt = Object.assign(document.createElement("input"), { type: "text", value: img.getAttribute("alt") || "", placeholder: "اكتب إيه اللي في الصورة", dir: "auto" });
+  alt.addEventListener("input", () => {
+    img.setAttribute("alt", alt.value);
+    wys.dispatchEvent(new Event("input"));
+  });
+  row("الوصف", alt);
+  let capText = "";
+  try {
+    capText = JSON.parse(img.dataset.caption || "[]").map((x) => x.text).join("");
+  } catch {
+    capText = "";
+  }
+  const cap = Object.assign(document.createElement("input"), { type: "text", value: capText, placeholder: "كلام يظهر تحت الصورة (اختياري)", dir: "auto" });
+  cap.addEventListener("input", () => {
+    if (cap.value.trim()) img.dataset.caption = JSON.stringify([{ text: cap.value }]);
+    else delete img.dataset.caption;
+    wys.dispatchEvent(new Event("input"));
+  });
+  row("التعليق", cap);
+  const acts = document.createElement("div");
+  acts.className = "prow acts";
+  if (img.dataset.position) acts.append(btn("رجّعها لمكانها في النص", "تبقى عند الفقرة اللي هي فيها", () => setPicture(img, { position: null })));
+  acts.append(btn("مسح الصورة", "تتشال من المستند", () => {
+    const p = img.closest("p.pic") || img;
+    pick(null);
+    closePop();
+    p.remove();
+    wys.dispatchEvent(new Event("input"));
+  }));
+  box.append(acts);
+  if (wrap) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "اسحب الصورة على الصفحة اللي جنبك علشان تحطها في أي مكان." }));
+  pop.append(box);
+  pop.hidden = false;
+  const r = img.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const ph = pop.offsetHeight;
+  const below = r.bottom + 8;
+  pop.style.top = `${Math.max(8, below + ph < innerHeight ? below : Math.min(innerHeight - ph - 8, r.top + 8))}px`;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+}
+
+/** A block of the tree by id, wherever it is. */
+function findBlock(id, blocks = state.tree.blocks) {
+  for (const b of blocks) {
+    if (b.id === id) return b;
+    for (const inner of [b.blocks, ...(b.items || []), ...((b.rows || []).flat().map((c) => (Array.isArray(c) ? c : c.blocks)))]) {
+      const f = inner && findBlock(id, inner);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+// Pictures in front of or behind the text move by dragging them on the
+// pages.
+$("sheets").addEventListener("pointerdown", (e) => {
+  const el = e.target.closest?.("image[data-block]");
+  if (!el || !state.visual) return;
+  const id = el.dataset.block;
+  const img = wys.querySelector(`img[data-id="${CSS.escape(id)}"]`);
+  const b = findBlock(id);
+  if (!img || !b) return;
+  if (!b.wrap || b.wrap === "inline") {
+    pick(img);
+    img.scrollIntoView({ block: "nearest" });
+    picturePanel(img);
+    toast("علشان تحرّك الصورة بحرية، خليها «أمام النص» أو «خلف النص».", 4500);
+    return;
+  }
+  e.preventDefault();
+  const svg = el.ownerSVGElement;
+  const toSvg = (ev) => {
+    const p = svg.createSVGPoint();
+    p.x = ev.clientX;
+    p.y = ev.clientY;
+    return p.matrixTransform(svg.getScreenCTM().inverse());
+  };
+  const start = toSvg(e);
+  const turnAttr = el.getAttribute("transform") || "";
+  let d = { x: 0, y: 0 };
+  el.setPointerCapture(e.pointerId);
+  el.classList.add("dragging");
+  const move = (ev) => {
+    const p = toSvg(ev);
+    d = { x: p.x - start.x, y: p.y - start.y };
+    el.setAttribute("transform", `translate(${d.x} ${d.y}) ${turnAttr}`);
+  };
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+    el.classList.remove("dragging");
+    if (Math.abs(d.x) < 1 && Math.abs(d.y) < 1) {
+      pick(img);
+      picturePanel(img);
+      return;
+    }
+    // The turned box's corner, in tu, from the body's corner.
+    const x = +el.getAttribute("x") * 100;
+    const y = +el.getAttribute("y") * 100;
+    const w = +el.getAttribute("width") * 100;
+    const h = +el.getAttribute("height") * 100;
+    const a = ((b.rotate || 0) * Math.PI) / 180;
+    const bw = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a));
+    const bh = Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a));
+    const box = bodyBox();
+    const px = x + w / 2 - bw / 2 + d.x * 100 - box.left;
+    const py = y + h / 2 - bh / 2 + d.y * 100 - box.top;
+    setPicture(img, { position: [Math.round(px), Math.round(py)] });
+    rebuild();
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
 });
 
 // ------------------------------------------------------------ page setup

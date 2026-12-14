@@ -226,6 +226,7 @@ fn update_can_remove_chunks() {
 fn document_validation() {
     let mut doc = sample_doc();
     doc.content.blocks.push(Block::Image {
+        place: Default::default(),
         id: "b3".into(),
         image: 0,
         alt: "  ".into(),
@@ -246,6 +247,7 @@ fn document_validation() {
     let with_image = |image: u32, data: Option<Vec<u8>>| {
         let mut doc = sample_doc();
         doc.content.blocks.push(Block::Image {
+            place: Default::default(),
             id: "img".into(),
             image,
             alt: "شعار".into(),

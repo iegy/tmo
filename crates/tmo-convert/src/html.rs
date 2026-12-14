@@ -1298,6 +1298,7 @@ impl Conv {
             self.images.push((id.clone(), local_address(src)));
         }
         out.push(Block::Image {
+            place: Default::default(),
             caption: Vec::new(),
             style: Default::default(),
             id,

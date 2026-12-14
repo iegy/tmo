@@ -382,6 +382,7 @@ pub mod markdown {
                     self.image_srcs
                         .push((id.clone(), std::mem::take(&mut self.image_src)));
                     self.push_block(Block::Image {
+                        place: Default::default(),
                         caption: Vec::new(),
                         style: Default::default(),
                         id,

@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tmo_core::model::{
     Align, Block, BlockStyle, Border, Cell, Direction, FieldItem, FieldKind, GlyphItem, ImageItem,
-    Item, Layout, LinkItem, Margins, Mark, Page, PageSetup, PathItem, Profile, RectItem, Shape,
-    SimpleMark, Span, VAlign,
+    ImagePlace, Item, Layout, LinkItem, Margins, Mark, Page, PageSetup, PathItem, Profile,
+    RectItem, Shape, SimpleMark, Span, VAlign, Wrap,
 };
 use tmo_core::Document;
 use tmo_text::{BaseDirection, FontStack, GlyphRun, Line, Paragraph, ParagraphStyle, SpanStyle};
@@ -512,6 +512,9 @@ struct Flow {
     y: i32,
     /// Footnotes to draw at the foot of a slot: `(slot, items, height)`.
     notes: Vec<(usize, Vec<Item>, i32)>,
+    /// Pictures in front of (`false`) or behind (`true`) the text of a
+    /// page: `(page, item, behind)`, in page coordinates.
+    floats: Vec<(usize, Item, bool)>,
 }
 
 impl Flow {
@@ -525,6 +528,7 @@ impl Flow {
             column: 0,
             y: 0,
             notes: Vec::new(),
+            floats: Vec::new(),
         };
         f.new_page();
         f
@@ -547,6 +551,7 @@ impl Flow {
             column: 0,
             y: 0,
             notes: Vec::new(),
+            floats: Vec::new(),
         }
     }
 
@@ -910,6 +915,12 @@ impl Engine<'_> {
             Block::Code { .. } | Block::Table { .. } => (base / 4, base * 3 / 4),
             Block::Math { .. } => (base / 4, base),
             Block::Field { .. } => (0, base),
+            // In front of or behind the text: no room, so no space either.
+            Block::Image { place, caption, .. }
+                if !place.wrap.is_inline() && caption.is_empty() && flow.paginate =>
+            {
+                (0, 0)
+            }
             Block::Image { .. } | Block::Drawing { .. } => (0, base * 3 / 4),
             Block::Toc { .. } => (0, base * 3 / 4),
             Block::PageBreak { page, .. } => {
@@ -1001,8 +1012,9 @@ impl Engine<'_> {
                 alt,
                 width,
                 caption,
+                place,
                 ..
-            } => self.image(flow, id, *image, alt, *width, caption, inner, ctx)?,
+            } => self.image(flow, id, (*image, place), alt, *width, caption, inner, ctx)?,
             Block::Drawing {
                 id,
                 width,
@@ -1890,13 +1902,16 @@ impl Engine<'_> {
 
     /// An image at its natural size (96 pixels per inch) or its preferred
     /// width, scaled down to fit the area and the page, centred unless the
-    /// block says otherwise, with its caption under it.
+    /// block says otherwise, with its caption under it. A turned picture
+    /// takes the room of its turned box. One in front of or behind the
+    /// text takes no room: it is drawn over or under the page where its
+    /// block falls.
     #[allow(clippy::too_many_arguments)]
     fn image(
         &self,
         flow: &mut Flow,
         id: &str,
-        image: u32,
+        (image, place): (u32, &ImagePlace),
         alt: &str,
         width: Option<i32>,
         caption: &[Span],
@@ -1911,35 +1926,84 @@ impl Engine<'_> {
             None => self.image_placeholder(flow, alt, area)?,
             Some(info) => {
                 let (iw, ih) = (i64::from(info.width), i64::from(info.height));
+                let rotate = place.rotate.rem_euclid(360);
+                let (sin, cos) = (f64::from(rotate)).to_radians().sin_cos();
+                // The turned box of a w × h picture.
+                let turned = |w: i64, h: i64| {
+                    let (w, h) = (w as f64, h as f64);
+                    (
+                        (w * cos.abs() + h * sin.abs()).round() as i64,
+                        (w * sin.abs() + h * cos.abs()).round() as i64,
+                    )
+                };
                 // 1 px = 1/96 in = 75 tu.
-                let mut w = width.map_or(iw * 75, i64::from).min(i64::from(area.width));
-                let mut h = w * ih / iw;
-                if flow.paginate {
-                    let max_h = i64::from(flow.bottom() - flow.top());
-                    if h > max_h {
-                        h = max_h;
-                        w = h * iw / ih;
-                    }
+                let mut w = width.map_or(iw * 75, i64::from).max(1);
+                let mut h = (w * ih / iw).max(1);
+                // Scaled down so the turned box fits the column and the page.
+                let (bw, bh) = turned(w, h);
+                let max_w = i64::from(area.width).max(1);
+                let max_h = if flow.paginate {
+                    i64::from(flow.bottom() - flow.top()).max(1)
+                } else {
+                    i64::MAX
+                };
+                let floating = !place.wrap.is_inline() && flow.paginate;
+                let (lim_w, lim_h) = if floating {
+                    let s = flow.setup();
+                    (i64::from(s.width), i64::from(s.height))
+                } else {
+                    (max_w, max_h)
+                };
+                if bw > lim_w || bh > lim_h {
+                    let k = (lim_w as f64 / bw as f64).min(lim_h as f64 / bh as f64);
+                    w = ((w as f64 * k) as i64).max(1);
+                    h = ((h as f64 * k) as i64).max(1);
                 }
-                let (w, h) = (w.max(1) as i32, h.max(1) as i32);
-                flow.ensure(h);
+                let (bw, bh) = turned(w, h);
+                let (w, h, bw, bh) = (w as i32, h as i32, bw as i32, bh as i32);
                 let rtl = ctx.rtl.unwrap_or(self.rtl_doc);
                 let x = match (ctx.align, rtl) {
                     (Some(Align::Start), false) | (Some(Align::End), true) => area.x,
                     (Some(Align::Start), true) | (Some(Align::End), false) => {
-                        area.x + area.width - w
+                        area.x + area.width - bw
                     }
-                    _ => area.x + (area.width - w) / 2,
+                    _ => area.x + (area.width - bw) / 2,
                 };
-                flow.push(Item::Image(ImageItem {
-                    block: Some(id.to_string()),
-                    image,
-                    x,
-                    y: flow.y,
-                    w,
-                    h,
-                }));
-                flow.y += h;
+                if floating {
+                    let slot = flow.slots[flow.slot()];
+                    let s = &flow.setups[flow.page_setup[slot.page]];
+                    // The turned box's top-left corner on the page.
+                    let (bx, by) = match place.position {
+                        Some([px, py]) => (s.left() + px, s.margins.top + py),
+                        None => (slot.dx + x, flow.y),
+                    };
+                    // At least part of it stays on the page.
+                    let bx = bx.clamp(-bw / 2, s.width - bw / 2);
+                    let by = by.clamp(-bh / 2, s.height - bh / 2);
+                    let item = Item::Image(ImageItem {
+                        block: Some(id.to_string()),
+                        image,
+                        x: bx + (bw - w) / 2,
+                        y: by + (bh - h) / 2,
+                        w,
+                        h,
+                        rotate,
+                    });
+                    flow.floats
+                        .push((slot.page, item, place.wrap == Wrap::Behind));
+                } else {
+                    flow.ensure(bh);
+                    flow.push(Item::Image(ImageItem {
+                        block: Some(id.to_string()),
+                        image,
+                        x: x + (bw - w) / 2,
+                        y: flow.y + (bh - h) / 2,
+                        w,
+                        h,
+                        rotate,
+                    }));
+                    flow.y += bh;
+                }
             }
         }
         self.caption(flow, caption, area, ctx)?;
@@ -2159,9 +2223,23 @@ impl Engine<'_> {
             mut pages,
             page_setup,
             setups,
+            floats,
             ..
         } = flow;
         let numbers = self.decorate(&mut pages, &page_setup, &setups)?;
+        // Pictures behind the text are drawn first, those in front last
+        // (after headers and footers too), in the order of their blocks.
+        let mut under: Vec<Vec<Item>> = vec![Vec::new(); pages.len()];
+        for (page, item, behind) in floats {
+            if behind {
+                under[page].push(item);
+            } else {
+                pages[page].items.push(item);
+            }
+        }
+        for (page, items) in pages.iter_mut().zip(under) {
+            page.items.splice(0..0, items);
+        }
         Ok((pages, numbers))
     }
 

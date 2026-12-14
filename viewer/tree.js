@@ -395,12 +395,27 @@ function blockNode(b, picture, store) {
       }
       if (b.width) img.dataset.width = b.width;
       if (b.caption && b.caption.length) img.dataset.caption = JSON.stringify(b.caption);
+      if (b.rotate) img.dataset.rotate = b.rotate;
+      if (b.wrap && b.wrap !== "inline") img.dataset.wrap = b.wrap;
+      if (b.position) img.dataset.position = JSON.stringify(b.position);
+      showPicture(img);
       p.append(img);
       return p;
     }
     default:
       return lockedNode(b, store);
   }
+}
+
+/** Shows a picture's size and turn on the page; the settings themselves
+ *  are its data attributes. */
+export function showPicture(img) {
+  const w = parseInt(img.dataset.width, 10);
+  img.style.width = w > 0 ? num(tuToPt(w)) + "pt" : "";
+  const r = parseInt(img.dataset.rotate, 10) || 0;
+  img.style.transform = r ? `rotate(${r}deg)` : "";
+  img.classList.toggle("floating", !!img.dataset.wrap);
+  img.title = img.dataset.wrap === "front" ? "أمام النص: اسحبها على الصفحة اللي جنبك" : img.dataset.wrap === "behind" ? "خلف النص: اسحبها على الصفحة اللي جنبك" : "";
 }
 
 function tableNode(b, picture, store) {
@@ -487,6 +502,17 @@ function imageBlock(img, ctx) {
       b.caption = JSON.parse(img.dataset.caption);
     } catch {
       // Left out.
+    }
+  }
+  const r = (((parseInt(img.dataset.rotate, 10) || 0) % 360) + 360) % 360;
+  if (r) b.rotate = r;
+  if (img.dataset.wrap === "front" || img.dataset.wrap === "behind") {
+    b.wrap = img.dataset.wrap;
+    try {
+      const pos = JSON.parse(img.dataset.position || "null");
+      if (Array.isArray(pos) && pos.length === 2 && pos.every(Number.isFinite)) b.position = pos.map(Math.round);
+    } catch {
+      // Stays where its block is.
     }
   }
   const st = img.parentNode && img.parentNode.classList && img.parentNode.classList.contains("pic") ? styleOf(img.parentNode) : null;

@@ -168,6 +168,7 @@ fn images_are_drawn_with_their_description() {
         Content {
             page: None,
             blocks: vec![Block::Image {
+                place: Default::default(),
                 caption: Vec::new(),
                 style: Default::default(),
                 id: "i".into(),
@@ -193,6 +194,20 @@ fn images_are_drawn_with_their_description() {
     );
     use base64_check::encode;
     assert!(tag.contains(&format!("href=\"data:image/png;base64,{}\"", encode(&png))));
+    assert!(!tag.contains("rotate"));
+
+    // A turned picture turns about its centre.
+    let mut turned = doc.clone();
+    turned.layout.as_mut().unwrap().pages[0]
+        .items
+        .iter_mut()
+        .for_each(|i| {
+            if let tmo_core::model::Item::Image(im) = i {
+                im.rotate = 90;
+            }
+        });
+    let svg = page_to_svg(&turned, 0).unwrap();
+    assert!(svg.contains("transform=\"rotate(90 "), "{svg}");
 }
 
 /// A plain base64 encoder, to check the renderer's.
