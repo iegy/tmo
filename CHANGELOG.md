@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
-## Unreleased
+## v1.0.1
 
 <div dir="rtl">
 
