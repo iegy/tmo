@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
-## Unreleased
+## v1.0.0
 
 <div dir="rtl">
 
@@ -20,8 +20,21 @@ Each version's section is also its release notes on GitHub.
 - **التراجع بقى بيرجّع كل حاجة:** Ctrl+Z وزرار التراجع بيرجّعوا أي تغيير، مش الكتابة بس: الصور، والجداول، والمسافات، والتنسيق.
 - **المواصفات بقت نهائية (1.0):** صيغة الملف اتثبّتت، وأي ملف بيتعمل دلوقتي بيتكتب بالإصدار 1.0، وأي قارئ للإصدار 1.0 هيفتحه بنفس الشكل.
 - الصور الملفوفة واللي قدام النص أو وراه بتطلع زي ما هي في PDF وفي الطباعة، وملفات Word اللي فيها صور ملفوفة أو عائمة بتتفتح بنفس الشكل.
+- **الواجهة بالإنجليزي كمان:** الصفحة الرئيسية والعارض والمحرر بقوا باللغتين، وزرار بيبدّل بينهم واختيارك بيتفتكر. وفي README بالإنجليزي.
+- **دليل الاستخدام:** دليل كامل بالعربي والإنجليزي بالصور، من أول مستند لحد التوقيع والاستمارات وأداة `tmo`.
+- مكتبة JavaScript ‏(`@iegy/tmo`) ومكتبة Python ‏(`tmo-format`) جاهزين للنشر على npm وPyPI.
 
 </div>
+
+**TMO 1.0.** The format is final and this is the first stable release.
+New since v0.6.0: full picture controls in the editor (resize, rotate, in
+line with the text, in front of it or behind it, dragged anywhere), a table
+bar, an Insert menu (footnotes, contents, equations, form fields), find and
+replace that ignores diacritics and hamza forms, reader notes that follow
+their words through edits, undo for every change, an English interface for
+the home page, the viewer and the editor, and a user guide in Arabic and
+English. A hand-run Publish workflow is ready to send `@iegy/tmo` to npm and
+`tmo-format` to PyPI.
 
 An `image` block may now have `rotate` (degrees), `wrap` (`inline`,
 `front` or `behind`) and `position` (`[x, y]` in tu from the corner of the
