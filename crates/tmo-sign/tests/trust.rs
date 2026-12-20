@@ -282,3 +282,65 @@ fn time_format() {
     assert_eq!(t.len(), 20);
     assert!(t.starts_with("20") && t.ends_with('Z'));
 }
+
+/// The example with a file attached and then removed again, as two new
+/// revisions: the removed file is still in the second.
+fn with_removed_file(bytes: Vec<u8>) -> Vec<u8> {
+    let doc = Document::from_file(&parse(bytes.clone())).unwrap();
+    let mut more = doc.clone();
+    more.attachments.insert(
+        1,
+        tmo_core::Attachment::new("secret.txt", b"salaries 7731".to_vec()),
+    );
+    let attached = more.write_extras(bytes).unwrap();
+    doc.write_extras(attached).unwrap()
+}
+
+fn holds_secret(file: &TmoFile) -> bool {
+    file.revisions().unwrap().iter().any(|r| {
+        r.entries
+            .iter()
+            .any(|e| e.ty == ChunkType::FILE && file.decode(e).unwrap() == b"salaries 7731")
+    })
+}
+
+#[test]
+fn shared_files_leave_what_was_removed_behind() {
+    let file = parse(with_removed_file(sample()));
+    assert_eq!(file.revisions().unwrap().len(), 3);
+    assert!(holds_secret(&file));
+    assert!(!has_signatures(&file));
+
+    let shared = parse(for_sharing(&file).unwrap().into_owned());
+    assert_eq!(shared.revisions().unwrap().len(), 1);
+    assert!(!holds_secret(&shared));
+    assert_eq!(
+        Document::from_file(&shared).unwrap(),
+        Document::from_file(&file).unwrap()
+    );
+    // A file with one revision is handed on as it is.
+    let one = parse(sample());
+    assert_eq!(for_sharing(&one).unwrap().as_ref(), one.bytes());
+
+    // A signed file keeps its revisions, which its signatures need.
+    let k = SecretKey::generate().unwrap();
+    let signed = parse(with_removed_file(sign(sample(), &k, None, None).unwrap()));
+    assert!(has_signatures(&signed));
+    assert_eq!(for_sharing(&signed).unwrap().as_ref(), signed.bytes());
+    assert_eq!(verify(&signed).unwrap()[0].status, Status::Valid);
+}
+
+#[test]
+fn an_encrypted_file_compacts_and_still_opens() {
+    let enc = encrypt(&parse(sample()), "pw", FAST).unwrap();
+    let signed = parse(sign(enc, &SecretKey::generate().unwrap(), None, None).unwrap());
+    assert_eq!(signed.revisions().unwrap().len(), 2);
+    let compact = parse(Writer::compact(&signed).unwrap());
+    assert_eq!(compact.revisions().unwrap().len(), 1);
+    assert!(is_encrypted(&compact) && !has_signatures(&compact));
+    let dec = parse(decrypt(&compact, "pw").unwrap());
+    assert_eq!(
+        Document::from_file(&dec).unwrap(),
+        Document::from_file(&parse(sample())).unwrap()
+    );
+}

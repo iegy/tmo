@@ -235,3 +235,43 @@ fn markdown_and_trees_convert_both_ways() {
         )
     );
 }
+
+#[test]
+fn a_locked_form_is_saved_locked_again() {
+    let read = std::fs::read(format!(
+        "{}/../../conformance/valid/form-fields.tmo",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let params = tmo_sign::KdfParams {
+        m_kib: 256,
+        t: 1,
+        p: 1,
+    };
+    let locked = tmo_sign::encrypt(&tmo_core::TmoFile::parse(read).unwrap(), "سر", params).unwrap();
+    let opened = tmo_wasm::Opened::open(locked.clone(), Some("سر")).unwrap();
+    let answers = r#"{"nick":"محمد","city":"أسوان","agree":true}"#;
+    let filled = opened.fill(answers).unwrap();
+
+    // Still locked, as strongly, and only the password opens it.
+    let file = tmo_core::TmoFile::parse(filled.clone()).unwrap();
+    assert!(tmo_sign::is_encrypted(&file));
+    assert_eq!(tmo_sign::kdf_params(&file).unwrap(), params);
+    let needle = "محمد".as_bytes();
+    assert!(!filled.windows(needle.len()).any(|w| w == needle));
+    assert!(tmo_wasm::Opened::open(filled.clone(), None).is_err());
+    let again = tmo_wasm::Opened::open(filled, Some("سر")).unwrap();
+    let form = &again.document().form;
+    assert_eq!(form["nick"], tmo_core::FormValue::Text("محمد".into()));
+    assert_eq!(form["agree"], tmo_core::FormValue::Bool(true));
+
+    // Opened with the answers, to export without the password again.
+    let doc = opened.filled(answers).unwrap();
+    assert_eq!(&doc.document().form, form);
+    assert!(tmo_sign::is_encrypted(
+        &tmo_core::TmoFile::parse(doc.bytes().to_vec()).unwrap()
+    ));
+    assert!(doc.to_pdf("form.tmo").unwrap().starts_with(b"%PDF-"));
+    // The file opened is left as it was.
+    assert_eq!(opened.bytes(), locked.as_slice());
+}

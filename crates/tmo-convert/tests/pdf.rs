@@ -225,3 +225,61 @@ fn colors_weights_sizes_and_alignment_come_back() {
     assert_eq!(align(2), Some(Align::Justify));
     assert_eq!(align(3), Some(Align::End));
 }
+
+fn conformance(name: &str) -> (tmo_core::Document, Vec<u8>) {
+    let bytes = std::fs::read(format!(
+        "{}/../../conformance/valid/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let file = tmo_core::TmoFile::parse(bytes.clone()).unwrap();
+    (tmo_core::Document::from_file(&file).unwrap(), bytes)
+}
+
+#[test]
+fn answers_filled_into_a_tmo_pdf_are_read_back() {
+    // A blank form exported to PDF, then filled in a PDF reader: the PDF's
+    // fields hold the answers, the attached original does not.
+    let (blank, blank_bytes) = conformance("form-fields.tmo");
+    let (answered, _) = conformance("form-answers.tmo");
+    let opts = tmo_pdf::PdfOptions {
+        attach: Some(("form.tmo", &blank_bytes)),
+        ..Default::default()
+    };
+    let filled_pdf = tmo_pdf::to_pdf(&answered, &opts).unwrap();
+    assert_eq!(pdf::embedded_tmo(&filled_pdf), Some(blank_bytes.clone()));
+    let answers = pdf::form_answers(&filled_pdf);
+    assert_eq!(answers["nick"], "محمد");
+    assert_eq!(answers["city"], "أسوان");
+    assert_eq!(answers["agree"], "yes");
+
+    let mut doc = blank.clone();
+    let (changed, refused) = pdf::take_answers(&mut doc, &answers);
+    assert_eq!(changed, ["city", "agree", "nick"]);
+    assert!(refused.is_empty());
+    assert_eq!(doc.form, answered.form);
+    // Nothing new: nothing changes.
+    assert_eq!(pdf::take_answers(&mut doc, &answers), (vec![], vec![]));
+
+    // Answers cleared in the PDF are cleared in the document too.
+    let blank_pdf = tmo_pdf::to_pdf(&blank, &Default::default()).unwrap();
+    let empty = pdf::form_answers(&blank_pdf);
+    assert_eq!(empty["agree"], "no");
+    assert_eq!(empty["nick"], "");
+    let (changed, _) = pdf::take_answers(&mut doc, &empty);
+    assert_eq!(changed.len(), 3);
+    assert!(!doc.form.contains_key("nick") && !doc.form.contains_key("city"));
+
+    // An answer that does not fit its field is left out, and the rest kept.
+    let mut odd = answers.clone();
+    odd.insert("city".into(), "الجيزة".into());
+    let mut doc = blank.clone();
+    let (changed, refused) = pdf::take_answers(&mut doc, &odd);
+    assert_eq!((changed.len(), refused), (2, vec!["city".to_string()]));
+    assert!(!doc.form.contains_key("city"));
+    doc.validate().unwrap();
+
+    // Other PDFs have no answers to give.
+    assert!(pdf::form_answers(b"%PDF-1.7\n%broken").is_empty());
+    assert!(pdf::form_answers(&exported(true).0).is_empty());
+}

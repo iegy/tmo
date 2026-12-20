@@ -1814,6 +1814,7 @@ dependencies = [
  "tmo-sign",
  "tmo-text",
  "wasm-bindgen",
+ "zeroize",
 ]
 
 [[package]]

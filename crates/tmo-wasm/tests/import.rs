@@ -167,3 +167,58 @@ fn opening_for_editing_names_what_editing_drops() {
     };
     assert!(plain.lost.is_empty(), "{:?}", plain.lost);
 }
+
+#[test]
+fn a_tmo_pdf_brings_back_the_answers_filled_into_it() {
+    let read = |name: &str| {
+        let bytes = std::fs::read(format!(
+            "{}/../../conformance/valid/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let doc = tmo_core::Document::from_file(&tmo_core::TmoFile::parse(bytes.clone()).unwrap())
+            .unwrap();
+        (doc, bytes)
+    };
+    // Exported blank, then filled in a PDF reader.
+    let (_, blank) = read("form-fields.tmo");
+    let (answered, _) = read("form-answers.tmo");
+    let opts = tmo_pdf::PdfOptions {
+        attach: Some(("form.tmo", &blank)),
+        ..Default::default()
+    };
+    let pdf = tmo_pdf::to_pdf(&answered, &opts).unwrap();
+    let Ok(import) = tmo_wasm::pdf_import(&pdf) else {
+        panic!("import")
+    };
+    assert_eq!(import.source, "tmo");
+    assert_eq!(import.answers, 3);
+    let kept: serde_json::Value = serde_json::from_str(&import.kept).unwrap();
+    assert_eq!(kept["form"]["nick"], "محمد");
+    assert_eq!(kept["form"]["agree"], true);
+}
+
+#[test]
+fn an_exported_pdf_carries_only_the_latest_revision() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/report-ar.tmo"
+    ))
+    .unwrap();
+    let doc =
+        tmo_core::Document::from_file(&tmo_core::TmoFile::parse(bytes.clone()).unwrap()).unwrap();
+    let mut more = doc.clone();
+    more.attachments.insert(
+        1,
+        tmo_core::Attachment::new("secret.txt", b"salaries 7731".to_vec()),
+    );
+    let removed = doc.write_extras(more.write_extras(bytes).unwrap()).unwrap();
+    let opened = tmo_wasm::Opened::open(removed.clone(), None).unwrap();
+    let pdf = opened.to_pdf("report.tmo").unwrap();
+    let inside = tmo_convert::pdf::embedded_tmo(&pdf).unwrap();
+    let file = tmo_core::TmoFile::parse(inside).unwrap();
+    assert_eq!(file.revisions().unwrap().len(), 1);
+    let needle = b"salaries 7731";
+    assert!(!file.bytes().windows(needle.len()).any(|w| w == needle));
+    assert!(removed.windows(needle.len()).any(|w| w == needle));
+}

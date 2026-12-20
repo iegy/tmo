@@ -7,6 +7,25 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+<div dir="rtl">
+
+- **المرفق اللي بتمسحه بيتمسح بجد:** `tmo detach` كان بيشيل الملف في مراجعة جديدة والمراجعة القديمة فاضلة فيها نسخته، فأي حد يقدر يطلّعها. دلوقتي الملف بيتكتب من غير المراجعات القديمة. ولو المستند موقّع، الأداة بتسألك تختار: `--purge` يمسح القديم والتوقيعات معاه، أو `--keep-history` يحافظ على التوقيعات والملف يفضل قابل للاسترجاع.
+- **الـ PDF مبقاش بيشيل تاريخ المستند:** الملف الأصلي اللي جوه الـ PDF المصدَّر بقى آخر نسخة بس، فأي مرفق أو إجابة أو تعليق اتشال قبل كده مبيروحش مع الـ PDF. المستند الموقّع بس هو اللي بيتحط كامل، علشان توقيعاته تفضل تتأكد.
+- **إجابات الـ PDF مبقتش بتضيع:** لو استمارة اتصدّرت PDF واتملت في Acrobat أو أي قارئ، استيرادها في المحرر أو بـ `tmo build` بيرجّع الأصل ومعاه الإجابات اللي اتكتبت في الـ PDF (كمراجعة جديدة، فالتوقيعات القديمة بتفضل تتأكد).
+- **الاستمارة المقفولة بكلمة سر بتتحفظ:** في العارض، حفظ استمارة مقفولة بعد تعبئتها كان بيفشل. دلوقتي بيتحفظ نسخة معبّأة مقفولة بنفس كلمة السر وبنفس قوة القفل، وتنزيلها PDF بالإجابات بقى شغال.
+
+</div>
+
+Fixes from an outside review: removing an attached file really removes it
+(`tmo detach` rewrites the file without the earlier revisions, and asks a
+signed document's owner to choose `--purge` or `--keep-history`); an
+exported PDF carries only the latest revision of an unsigned document;
+answers filled into a PDF exported from TMO come back when it is imported;
+and a password-locked form can be saved, locked again with the same
+password.
+
 ## v1.0.0
 
 <div dir="rtl">

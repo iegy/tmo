@@ -157,12 +157,23 @@ enum Command {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
-    /// Remove an attached file, as a new revision.
+    /// Remove an attached file. The document is rewritten without its
+    /// earlier revisions, so the removed file is really gone. A signed
+    /// document needs --purge or --keep-history to say which to give up.
     Detach {
         file: PathBuf,
         name: String,
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// For a signed document: drop the earlier revisions, and with them
+        /// every signature, so the removed file cannot be recovered.
+        #[arg(long, conflicts_with = "keep_history")]
+        purge: bool,
+        /// For a signed document: remove the file as a new revision, so the
+        /// signatures stay valid but the file can still be recovered from
+        /// the earlier revisions.
+        #[arg(long)]
+        keep_history: bool,
     },
     /// List the comments and highlights readers added.
     Notes { file: PathBuf },
@@ -242,7 +253,13 @@ fn main() -> ExitCode {
         } => attach(file, attachments, description, out),
         Command::Attachments { file } => attachments(file),
         Command::Extract { file, name, out } => extract(file, name, out),
-        Command::Detach { file, name, out } => detach(file, name, out),
+        Command::Detach {
+            file,
+            name,
+            out,
+            purge,
+            keep_history,
+        } => detach(file, name, out, purge, keep_history),
         Command::Notes { file } => notes(file),
         Command::Fields { file } => fields(file),
         Command::Fill { file, answers, out } => fill(file, answers, out),
@@ -607,7 +624,13 @@ fn extract(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
     Ok(())
 }
 
-fn detach(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
+fn detach(
+    path: PathBuf,
+    name: String,
+    out: Option<PathBuf>,
+    purge: bool,
+    keep_history: bool,
+) -> Res {
     let file = open_plain(&path)?;
     let mut doc = Document::from_file(&file)?;
     let before = doc.attachments.len();
@@ -615,10 +638,33 @@ fn detach(path: PathBuf, name: String, out: Option<PathBuf>) -> Res {
     if doc.attachments.len() == before {
         return Err(format!("no attached file named {name}").into());
     }
+    // Removing is a new revision, and the earlier ones still hold the file,
+    // so only the latest is kept. A signature needs the revision it covers:
+    // the signer chooses which to keep.
+    let signed = tmo_sign::has_signatures(&file);
+    if signed && !purge && !keep_history {
+        return Err(format!(
+            "{} is signed. Its signatures need the earlier revisions, and those still hold {name}. \
+             Use --purge to drop them and the signatures, so {name} is gone for good, \
+             or --keep-history to keep the signatures and leave {name} recoverable",
+            path.display()
+        )
+        .into());
+    }
     let bytes = doc.write_extras(file.into_bytes())?;
+    let bytes = if keep_history {
+        bytes
+    } else {
+        tmo_core::Writer::compact(&TmoFile::parse(bytes)?)?
+    };
     let out = out.unwrap_or(path);
     std::fs::write(&out, bytes)?;
     println!("removed {name}; wrote {}", out.display());
+    if signed && purge {
+        println!("earlier revisions and every signature were dropped");
+    } else if keep_history {
+        println!("earlier revisions were kept, and {name} can still be recovered from them");
+    }
     Ok(())
 }
 
@@ -885,16 +931,56 @@ fn build(
             // Checked like any .tmo file before it is written out.
             let file = TmoFile::parse(original.clone())?;
             file.verify_all()?;
-            if !tmo_sign::is_encrypted(&file) {
-                Document::from_file(&file)?.validate()?;
+            // What was filled into the PDF's form since it was exported is
+            // added to the original as a new revision, which keeps its
+            // signatures checkable.
+            let answers = tmo_convert::pdf::form_answers(&source);
+            let mut changed = Vec::new();
+            let mut refused = Vec::new();
+            let mut locked_answers = false;
+            let bytes = if tmo_sign::is_encrypted(&file) {
+                locked_answers = answers.values().any(|a| !a.is_empty() && a != "no");
+                original
+            } else {
+                let mut doc = Document::from_file(&file)?;
+                doc.validate()?;
+                (changed, refused) = tmo_convert::pdf::take_answers(&mut doc, &answers);
+                if changed.is_empty() {
+                    original
+                } else {
+                    doc.write_extras(original)?
+                }
+            };
+            std::fs::write(&out, &bytes)?;
+            if changed.is_empty() {
+                println!(
+                    "wrote {} ({} bytes): the original .tmo file this PDF was exported from, as is \
+                     (--rebuild rebuilds it from the pages instead)",
+                    out.display(),
+                    bytes.len()
+                );
+            } else {
+                println!(
+                    "wrote {} ({} bytes): the original .tmo file this PDF was exported from, \
+                     with the answers filled into the PDF since then ({}) as a new revision \
+                     (--rebuild rebuilds it from the pages instead)",
+                    out.display(),
+                    bytes.len(),
+                    changed.join(", ")
+                );
             }
-            std::fs::write(&out, &original)?;
-            println!(
-                "wrote {} ({} bytes): the original .tmo file this PDF was exported from, as is \
-                 (--rebuild rebuilds it from the pages instead)",
-                out.display(),
-                original.len()
-            );
+            if !refused.is_empty() {
+                println!(
+                    "note: these answers in the PDF do not fit their fields and were left out: {}",
+                    refused.join(", ")
+                );
+            }
+            if locked_answers {
+                println!(
+                    "note: the original is locked with a password, so answers filled into the \
+                     PDF after it was exported, if any, could not be added to it"
+                );
+            }
             return Ok(());
         }
     }
@@ -1029,8 +1115,11 @@ fn convert(file: PathBuf, out: PathBuf, no_attach: bool, actual_text: bool) -> R
         fonts: answers.fonts,
         runs: answers.runs,
     };
+    // Only the latest revision goes in, unless signatures need the rest:
+    // what was removed from the document does not travel with the PDF.
+    let shared = tmo_sign::for_sharing(&tmo)?;
     let opts = tmo_pdf::PdfOptions {
-        attach: (!no_attach).then_some((name.as_str(), tmo.bytes())),
+        attach: (!no_attach).then_some((name.as_str(), &shared[..])),
         actual_text,
         fields: Some(&looks),
     };

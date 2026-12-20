@@ -750,7 +750,9 @@ async function loadImport(file, kind = importKind(file)) {
     }
     if (!note) note = L(" عدّل اللي تحبه، وبعدين نزّل الملف.", " Edit what you like, then download the file.");
   } else if (doc.source === "tmo") {
-    note = L(" الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.", " This file was exported from TMO and carries the original inside, so it came back exactly as it was.");
+    note = doc.answers
+      ? L(` الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان، ومعاه ${doc.answers === 1 ? "إجابة اتكتبت" : doc.answers === 2 ? "إجابتين اتكتبوا" : `${n(doc.answers)} ${doc.answers <= 10 ? "إجابات" : "إجابة"} اتكتبوا`} في الـ PDF بعد التصدير.`, ` This file was exported from TMO and carries the original inside, so it came back as it was, with ${n(doc.answers)} answer${doc.answers === 1 ? "" : "s"} filled into the PDF since then.`)
+      : L(" الملف ده متصدّر من TMO وجواه الملف الأصلي، فرجع زي ما كان بالظبط.", " This file was exported from TMO and carries the original inside, so it came back exactly as it was.");
   } else {
     if (doc.missing) {
       note += doc.source === "html"

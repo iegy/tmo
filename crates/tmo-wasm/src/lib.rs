@@ -37,6 +37,22 @@ pub struct Opened {
     info: String,
     /// The file as opened, attached to exported PDFs.
     bytes: Vec<u8>,
+    /// Whether the file is locked with a password.
+    locked: bool,
+    /// For a locked file: what it takes to save answers locked again.
+    #[cfg(feature = "create")]
+    unlocked: Option<Unlocked>,
+}
+
+/// A locked file opened with its password: the file decrypted, and the
+/// password and its key settings, kept in memory only, so answers can be
+/// saved and locked again just as strongly.
+#[cfg(feature = "create")]
+#[derive(Clone)]
+struct Unlocked {
+    plain: Vec<u8>,
+    password: zeroize::Zeroizing<String>,
+    params: tmo_sign::KdfParams,
 }
 
 #[derive(Serialize)]
@@ -93,10 +109,22 @@ impl Opened {
         // Signatures are checked on the file as received, before decryption.
         let signatures = tmo_sign::verify(&file).map_err(fail)?;
         let encrypted = tmo_sign::is_encrypted(&file);
+        #[cfg(feature = "create")]
+        let mut unlocked = None;
         let doc = if encrypted {
             let password = password.ok_or("the document is encrypted")?;
-            let plain = tmo_sign::decrypt(&file, password).map_err(fail)?;
-            Document::from_file(&TmoFile::parse(plain).map_err(fail)?).map_err(fail)?
+            let plain =
+                TmoFile::parse(tmo_sign::decrypt(&file, password).map_err(fail)?).map_err(fail)?;
+            let doc = Document::from_file(&plain).map_err(fail)?;
+            #[cfg(feature = "create")]
+            {
+                unlocked = Some(Unlocked {
+                    plain: plain.into_bytes(),
+                    password: zeroize::Zeroizing::new(password.to_owned()),
+                    params: tmo_sign::kdf_params(&file).map_err(fail)?,
+                });
+            }
+            doc
         } else {
             Document::from_file(&file).map_err(fail)?
         };
@@ -147,6 +175,9 @@ impl Opened {
             layers,
             info,
             bytes,
+            locked: encrypted,
+            #[cfg(feature = "create")]
+            unlocked,
         })
     }
 
@@ -353,10 +384,9 @@ impl Opened {
         serde_json::to_string(&list).map_err(fail)
     }
 
-    /// The file with the answers filled in as a new revision, so signatures
-    /// over earlier revisions stay valid. `answers` is JSON,
+    /// The document with the answers filled in. `answers` is JSON,
     /// `{name: "text" | true | false}`; an empty text clears a field.
-    pub fn fill(&self, answers: &str) -> Result<Vec<u8>, Error> {
+    fn answered(&self, answers: &str) -> Result<Document, Error> {
         let answers: std::collections::BTreeMap<String, tmo_core::FormValue> =
             serde_json::from_str(answers).map_err(fail)?;
         let mut doc = self.doc.clone();
@@ -367,14 +397,78 @@ impl Opened {
             };
             doc.set_field(&name, &raw).map_err(fail)?;
         }
-        doc.write_extras(self.bytes.clone()).map_err(fail)
+        Ok(doc)
+    }
+
+    /// The file with the answers filled in as a new revision, so signatures
+    /// over earlier revisions stay valid. `answers` is JSON,
+    /// `{name: "text" | true | false}`; an empty text clears a field.
+    ///
+    /// A locked file is filled in and locked again with the same password,
+    /// as a new file (spec §7.2: its signatures are not kept). Locking
+    /// needs the create module.
+    pub fn fill(&self, answers: &str) -> Result<Vec<u8>, Error> {
+        let doc = self.answered(answers)?;
+        Ok(self.write_answers(&doc)?.0)
+    }
+
+    /// The file with `doc`'s answers, and for a locked file the same
+    /// decrypted.
+    #[cfg(feature = "create")]
+    fn write_answers(&self, doc: &Document) -> Result<(Vec<u8>, Option<Vec<u8>>), Error> {
+        let Some(u) = &self.unlocked else {
+            return Ok((doc.write_extras(self.bytes.clone()).map_err(fail)?, None));
+        };
+        let filled =
+            TmoFile::parse(doc.write_extras(u.plain.clone()).map_err(fail)?).map_err(fail)?;
+        let locked = tmo_sign::encrypt(&filled, &u.password, u.params).map_err(fail)?;
+        Ok((locked, Some(filled.into_bytes())))
+    }
+
+    #[cfg(not(feature = "create"))]
+    fn write_answers(&self, doc: &Document) -> Result<(Vec<u8>, Option<Vec<u8>>), Error> {
+        if self.locked {
+            return Err(
+                "a locked form is saved by the create module, which can lock it again".into(),
+            );
+        }
+        Ok((doc.write_extras(self.bytes.clone()).map_err(fail)?, None))
+    }
+
+    /// The document with the answers filled in ([`Opened::fill`]), opened:
+    /// to export it to PDF without asking for the password again.
+    #[cfg(feature = "create")]
+    pub fn filled(&self, answers: &str) -> Result<Opened, Error> {
+        let doc = self.answered(answers)?;
+        let (bytes, plain) = self.write_answers(&doc)?;
+        let unlocked = plain
+            .zip(self.unlocked.as_ref())
+            .map(|(plain, u)| Unlocked { plain, ..u.clone() });
+        Ok(Opened {
+            doc,
+            layers: self.layers.clone(),
+            info: self.info.clone(),
+            bytes,
+            locked: self.locked,
+            unlocked,
+        })
+    }
+
+    /// The file to attach to an exported PDF: its latest revision alone,
+    /// unless signatures need the earlier ones (see
+    /// [`tmo_sign::for_sharing`]).
+    fn shared(&self) -> Result<Vec<u8>, Error> {
+        let file = TmoFile::parse(self.bytes.clone()).map_err(fail)?;
+        Ok(tmo_sign::for_sharing(&file).map_err(fail)?.into_owned())
     }
 
     /// The document as a tagged PDF with the same look, the real text, and
-    /// the original `.tmo` attached under `name`.
+    /// the original `.tmo` attached under `name` (without the revisions
+    /// before the latest, unless it is signed).
     pub fn to_pdf(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let shared = self.shared()?;
         let opts = tmo_pdf::PdfOptions {
-            attach: Some((name, &self.bytes)),
+            attach: Some((name, &shared)),
             actual_text: false,
             fields: None,
         };
@@ -400,8 +494,9 @@ impl Opened {
             fonts: answers.fonts,
             runs: answers.runs,
         };
+        let shared = self.shared()?;
         let opts = tmo_pdf::PdfOptions {
-            attach: Some((name, &self.bytes)),
+            attach: Some((name, &shared)),
             actual_text: false,
             fields: Some(&looks),
         };
@@ -506,6 +601,12 @@ impl TmoDocument {
     /// new revision.
     pub fn fill(&self, answers: &str) -> Result<Vec<u8>, JsError> {
         self.0.fill(answers).map_err(js)
+    }
+
+    /// [`Opened::filled`]: the document with the answers, opened.
+    #[cfg(feature = "create")]
+    pub fn filled(&self, answers: &str) -> Result<TmoDocument, JsError> {
+        self.0.filled(answers).map(TmoDocument).map_err(js)
     }
 
     /// The semantic content tree as JSON (the `CONT` chunk).
@@ -1044,6 +1145,9 @@ pub struct EditorImport {
     pub kept: String,
     /// For a `.tmo` file: its attached files.
     pub attachments: Vec<EditorAttachment>,
+    /// For a PDF exported from TMO: how many answers filled into the PDF's
+    /// form since then were taken into the original.
+    pub answers: usize,
 }
 
 /// An attached file of a document opened for editing.
@@ -1233,6 +1337,7 @@ fn editor_import(
         encrypted: false,
         page,
         lost: lost_in_editing(doc),
+        answers: 0,
     }
 }
 
@@ -1292,8 +1397,8 @@ pub fn import_word(bytes: &[u8]) -> Result<String, JsError> {
 }
 
 /// Reads a PDF for the editor: the original `.tmo` a PDF exported from TMO
-/// carries (unless it is encrypted), else the content rebuilt from the
-/// pages. On failure the error is a short code: `encrypted` (needs a
+/// carries (unless it is encrypted), with what was filled into the PDF's
+/// form since then, else the content rebuilt from the pages. On failure the error is a short code: `encrypted` (needs a
 /// password), `empty` (no text or pictures, such as a blank scan),
 /// `toolarge` or `invalid`.
 ///
@@ -1309,8 +1414,11 @@ pub fn pdf_import(bytes: &[u8]) -> Result<EditorImport, &'static str> {
             }
             tmo_core::Document::from_file(&file).ok()
         });
-        if let Some(doc) = doc {
-            return Ok(editor_import(&doc, "tmo", Vec::new()));
+        if let Some(mut doc) = doc {
+            let (changed, _) = pdf::take_answers(&mut doc, &pdf::form_answers(bytes));
+            let mut import = editor_import(&doc, "tmo", Vec::new());
+            import.answers = changed.len();
+            return Ok(import);
         }
     }
     let imported = pdf::import(bytes, &Default::default()).map_err(|e| match e {

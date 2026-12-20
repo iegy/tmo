@@ -65,11 +65,16 @@ async function openBytes(bytes, name) {
   adopt(doc, name, bytes);
 }
 
-function adopt(doc, name, bytes) {
+function adopt(doc, name, bytes, password = null) {
   if (state.doc) state.doc.free();
+  if (state.lockedForm) state.lockedForm.free();
+  state.lockedForm = null;
   cleanupPrint();
   state.doc = doc;
   state.bytes = bytes;
+  // A locked form's answers are saved locked again, with the same password:
+  // it stays in this page's memory while the document is open, no longer.
+  state.password = password;
   state.info = JSON.parse(doc.info());
   state.name = name;
   $("error").hidden = true;
@@ -151,7 +156,7 @@ $("unlock").addEventListener("submit", async (e) => {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const doc = TmoDocument.withPassword(locked.bytes, password);
-    adopt(doc, locked.name, locked.bytes);
+    adopt(doc, locked.name, locked.bytes, password);
   } catch (err) {
     setUnlockStatus(messageOf(err), true);
     $("password").select();
@@ -434,9 +439,22 @@ function syncFields() {
   }
 }
 
-/** The open document with what the reader filled in. */
-function filledBytes() {
-  return state.doc.fill(JSON.stringify(state.answers));
+/** The open document with what the reader filled in. A locked one is
+ *  filled in and locked again with its password, by the create module
+ *  (the viewer's own module cannot lock). */
+async function filledBytes() {
+  const answers = JSON.stringify(state.answers);
+  if (!state.info.encrypted) return state.doc.fill(answers);
+  return (await lockedForm()).fill(answers);
+}
+
+/** The open locked document, opened by the create module. */
+async function lockedForm() {
+  if (!state.lockedForm) {
+    const m = await loadCreateModule();
+    state.lockedForm = m.TmoDocument.withPassword(state.bytes, state.password);
+  }
+  return state.lockedForm;
 }
 
 function missingRequired() {
@@ -469,26 +487,37 @@ async function download(bytes, type, name) {
   return true;
 }
 
-$("saveForm").addEventListener("click", () => {
+$("saveForm").addEventListener("click", async () => {
   const missing = missingRequired();
   if (missing.length) {
     toast(L(`حقول مطلوبة لم تُملأ: ${missing.map((f) => f.label).join("، ")}`, `Required fields not filled in: ${missing.map((f) => f.label).join(", ")}`), 5000);
     return;
   }
+  const locked = state.info.encrypted;
+  // Locking again derives the key from the password: about a second.
+  if (locked) toast(L("جارٍ قفل النسخة المعبّأة بكلمة السر…", "Locking the filled-in copy with the password…"), 10000);
   try {
     const name = (state.name || "document.tmo").replace(/\.tmo$/i, "") + L("-معبأ.tmo", "-filled.tmo");
-    download(filledBytes(), "application/octet-stream", name).then(
-      (ok) => ok && toast(L("حُفظت نسخة معبّأة. الأصل لم يتغير، والتوقيعات القديمة ما زالت صالحة", "Saved a filled-in copy. The original is unchanged, and its signatures still hold")),
-    );
+    const bytes = await filledBytes();
+    if (await download(bytes, "application/octet-stream", name)) {
+      const signed = locked && state.info.signatures && state.info.signatures.length;
+      toast(locked
+        ? signed
+          ? L("حُفظت نسخة معبّأة، مقفولة بنفس كلمة السر. الأصل لم يتغير، وتوقيعاته تبقى عليه وحده، لأن القفل من جديد يصنع ملفًا جديدًا", "Saved a filled-in copy, locked with the same password. The original is unchanged; its signatures stay on it only, since locking again makes a new file")
+          : L("حُفظت نسخة معبّأة، مقفولة بنفس كلمة السر. الأصل لم يتغير", "Saved a filled-in copy, locked with the same password. The original is unchanged")
+        : L("حُفظت نسخة معبّأة. الأصل لم يتغير، والتوقيعات القديمة ما زالت صالحة", "Saved a filled-in copy. The original is unchanged, and its signatures still hold"), locked ? 6000 : 2200);
+    }
   } catch (e) {
     toast(L(`تعذّر الحفظ: ${messageOf(e)}`, `Could not save: ${messageOf(e)}`), 5000);
   }
 });
 
-/** The document to export: with the answers, when there are any. */
-function exportDoc() {
+/** The document to export: with the answers, when there are any. A locked
+ *  one needs the create module, which is loaded for forms anyway. */
+async function exportDoc() {
   if (!Object.keys(state.answers).length) return { doc: state.doc, free: false };
-  return { doc: new TmoDocument(filledBytes()), free: true };
+  if (state.info.encrypted) return { doc: (await lockedForm()).filled(JSON.stringify(state.answers)), free: true };
+  return { doc: new TmoDocument(await filledBytes()), free: true };
 }
 
 /** A link on a page: a place in the document, or an address shown first. */
@@ -1232,7 +1261,9 @@ async function pdfBytes(name) {
   if (state.fields.length) {
     try {
       const [m, font] = await Promise.all([loadCreateModule(), fetchFont()]);
-      const doc = new m.TmoDocument(filledBytes());
+      const doc = state.info.encrypted
+        ? (await lockedForm()).filled(JSON.stringify(state.answers))
+        : new m.TmoDocument(await filledBytes());
       try {
         return doc.toPdfWithAnswers(name, font);
       } finally {
@@ -1242,7 +1273,7 @@ async function pdfBytes(name) {
       console.warn("answers left to the PDF reader:", e);
     }
   }
-  const out = exportDoc();
+  const out = await exportDoc();
   try {
     return out.doc.toPdf(name);
   } finally {

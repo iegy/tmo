@@ -611,6 +611,26 @@ fn open(key: &[u8; 32], sealed: &[u8], aad: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
+/// Whether any revision of the file carries a signature, valid or not.
+pub fn has_signatures(file: &TmoFile) -> bool {
+    file.revisions().is_ok_and(|revs| {
+        revs.iter()
+            .any(|r| r.entries.iter().any(|e| e.ty == ChunkType::SIGN))
+    })
+}
+
+/// The file to hand on to someone else, such as inside an exported PDF.
+/// A signed file is kept whole, since its signatures need the revisions
+/// they cover. Otherwise only the latest revision is kept, so a file,
+/// answer or comment that was removed or replaced does not go along with
+/// it in an earlier revision.
+pub fn for_sharing(file: &TmoFile) -> Result<std::borrow::Cow<'_, [u8]>> {
+    if has_signatures(file) || file.revisions()?.len() < 2 {
+        return Ok(std::borrow::Cow::Borrowed(file.bytes()));
+    }
+    Ok(std::borrow::Cow::Owned(Writer::compact(file)?))
+}
+
 /// Whether the latest revision is encrypted (has a `LOCK` chunk).
 pub fn is_encrypted(file: &TmoFile) -> bool {
     file.has(ChunkType::LOCK, 0)
@@ -668,6 +688,21 @@ pub fn encrypt(file: &TmoFile, password: &str, params: KdfParams) -> Result<Vec<
     let json = serde_json::to_vec_pretty(&lock).map_err(|e| TrustError::BadLock(e.to_string()))?;
     w.add_chunk(ChunkType::LOCK, 0, &json, Encoding::Stored)?;
     Ok(w.finish()?)
+}
+
+/// The key derivation settings of an encrypted file's password, so it can
+/// be locked again just as strongly.
+pub fn kdf_params(file: &TmoFile) -> Result<KdfParams> {
+    let lock_entry = file
+        .entry(ChunkType::LOCK, 0)
+        .ok_or(TrustError::NotEncrypted)?;
+    let lock: Lock = serde_json::from_slice(&file.decode(lock_entry)?)
+        .map_err(|e| TrustError::BadLock(e.to_string()))?;
+    lock.recipients
+        .iter()
+        .find(|r| r.kind == "password" && r.kdf == "argon2id")
+        .map(|r| r.params)
+        .ok_or_else(|| TrustError::BadLock("no password recipient".into()))
 }
 
 /// Decrypts the latest revision and returns a plain file with one

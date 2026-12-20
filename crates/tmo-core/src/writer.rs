@@ -184,6 +184,19 @@ impl Writer {
         before != self.entries.len()
     }
 
+    /// The latest revision of `file` alone, as a new file with one revision
+    /// ("compaction", spec §6). Chunks are copied as stored, so encrypted
+    /// ones stay encrypted. Earlier revisions, and with them anything that
+    /// was removed or replaced, are gone; so are signatures, which name the
+    /// revision they cover.
+    pub fn compact(file: &TmoFile) -> Result<Vec<u8>> {
+        let mut w = Writer::new();
+        for e in file.entries().iter().filter(|e| e.ty != ChunkType::SIGN) {
+            w.add_stored_chunk(e.ty, e.id, file.stored(e)?, e.encoding, e.flags, e.raw_len)?;
+        }
+        w.finish()
+    }
+
     /// Writes the chunk table and trailer and returns the file bytes.
     pub fn finish(mut self) -> Result<Vec<u8>> {
         let count = u32::try_from(self.entries.len())

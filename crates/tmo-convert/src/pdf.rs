@@ -99,6 +99,147 @@ pub fn embedded_tmo(bytes: &[u8]) -> Option<Vec<u8>> {
     found
 }
 
+/// The most form fields read from a PDF.
+const MAX_FIELDS: usize = 10_000;
+
+/// What was typed or ticked into the PDF's own form fields (its AcroForm),
+/// by field name: a text or a choice as it is, a box as `yes` or `no`. A
+/// field left empty is there with an empty text, so an answer cleared in
+/// the PDF is cleared by [`take_answers`] too.
+pub fn form_answers(bytes: &[u8]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Ok(doc) = load(bytes) else {
+        return out;
+    };
+    let form = doc
+        .catalog()
+        .ok()
+        .and_then(|c| c.get(b"AcroForm").ok())
+        .and_then(|o| dict(&doc, o));
+    let Some(Object::Array(fields)) = form
+        .and_then(|f| f.get(b"Fields").ok())
+        .and_then(|o| deref(&doc, o))
+    else {
+        return out;
+    };
+    for f in fields {
+        form_field(&doc, f, "", None, 0, &mut out);
+    }
+    out
+}
+
+/// One field of an AcroForm and the fields below it. A field's full name
+/// is its parents' names and its own, joined by dots; its type may come
+/// from a parent.
+fn form_field(
+    doc: &PdfDoc,
+    obj: &Object,
+    parent: &str,
+    parent_type: Option<&[u8]>,
+    depth: u32,
+    out: &mut BTreeMap<String, String>,
+) {
+    if depth > MAX_DEPTH || out.len() >= MAX_FIELDS {
+        return;
+    }
+    let Some(d) = dict(doc, obj) else {
+        return;
+    };
+    let full = match d.get(b"T").ok().and_then(|o| raw_text_string(doc, o)) {
+        Some(t) if parent.is_empty() => t,
+        Some(t) => format!("{parent}.{t}"),
+        None => parent.to_string(),
+    };
+    let ty = name(doc, d, b"FT").or(parent_type);
+    // Kids with names of their own are fields; the rest are this field's
+    // widgets.
+    if let Some(Object::Array(kids)) = d.get(b"Kids").ok().and_then(|o| deref(doc, o)) {
+        let mut fields = false;
+        for kid in kids {
+            if dict(doc, kid).is_some_and(|k| k.has(b"T")) {
+                fields = true;
+                form_field(doc, kid, &full, ty, depth + 1, out);
+            }
+        }
+        if fields {
+            return;
+        }
+    }
+    if full.is_empty() {
+        return;
+    }
+    let value = d.get(b"V").ok().and_then(|o| deref(doc, o));
+    let answer = match ty {
+        Some(b"Btn") => {
+            let state = match value {
+                Some(Object::Name(n)) => Some(n.as_slice()),
+                _ => name(doc, d, b"AS"),
+            };
+            if state.is_some_and(|s| s != b"Off") {
+                "yes"
+            } else {
+                "no"
+            }
+            .to_string()
+        }
+        Some(b"Tx" | b"Ch") => match value {
+            Some(v @ Object::String(..)) => raw_text_string(doc, v).unwrap_or_default(),
+            // A list that allows several choices: the first.
+            Some(Object::Array(a)) => a
+                .first()
+                .and_then(|v| raw_text_string(doc, v))
+                .unwrap_or_default(),
+            _ => String::new(),
+        },
+        _ => return,
+    };
+    out.entry(full).or_insert(answer);
+}
+
+/// Puts the answers of a PDF's form ([`form_answers`]) into `doc`, the
+/// document the PDF was exported from, where they differ from its own.
+/// Returns the names of the fields that changed, and of those whose answer
+/// does not fit the field (too long, not one of the choices), which are
+/// left as they were.
+pub fn take_answers(
+    doc: &mut tmo_core::Document,
+    answers: &BTreeMap<String, String>,
+) -> (Vec<String>, Vec<String>) {
+    use tmo_core::model::FieldKind;
+    use tmo_core::FormValue;
+    let fields: Vec<(String, FieldKind)> = doc
+        .fields()
+        .into_iter()
+        .filter_map(|b| match b {
+            Block::Field { name, field, .. } => Some((name.clone(), *field)),
+            _ => None,
+        })
+        .collect();
+    let (mut changed, mut refused) = (Vec::new(), Vec::new());
+    for (name, kind) in fields {
+        let Some(answer) = answers.get(&name) else {
+            continue;
+        };
+        let now = match (doc.form.get(&name), kind) {
+            (Some(FormValue::Text(t)), _) => t.clone(),
+            (Some(FormValue::Bool(true)), _) => "yes".into(),
+            (_, FieldKind::Checkbox) => "no".into(),
+            (_, _) => String::new(),
+        };
+        if *answer == now {
+            continue;
+        }
+        let before = doc.form.clone();
+        if doc.set_field(&name, answer).is_ok() {
+            changed.push(name);
+        } else {
+            doc.form = before;
+            refused.push(name);
+        }
+    }
+    (changed, refused)
+}
+
 /// Converts a PDF to a TMO content tree.
 pub fn to_content(bytes: &[u8]) -> Result<Content> {
     Ok(read(bytes, false)?.0)
