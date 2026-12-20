@@ -3,7 +3,7 @@
 
 [package]
 name = "tmo-desktop"
-description = "TMO Studio for the desktop: the viewer and the editor in a window of their own, opening .tmo files"
+description = "TMO Studio for the desktop and Android: the viewer and the editor in a window of their own, opening .tmo files"
 version = "1.0.1"
 edition = "2021"
 license = "Apache-2.0"
@@ -13,6 +13,12 @@ repository = "https://github.com/iegy/tmo"
 rust-version = "1.85"
 publish = false
 
+# The app is a library so that Android can load it; `main.rs` starts it on
+# the desktop.
+[lib]
+name = "tmo_studio"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -20,7 +26,14 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+
+# One window on the desktop; Android keeps one app on its own.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
+
+# Android hands over files as content:// links, read through this plugin.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-fs = "2"
 
 # Not part of the main workspace: it needs the system's web view to build.
 [workspace]

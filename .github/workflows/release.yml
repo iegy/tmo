@@ -4,8 +4,8 @@
 name: Release
 
 # Builds the `tmo` tool for Windows, macOS and Linux and publishes a GitHub
-# release. Run it from the Actions tab with a version tag (for example
-# v0.1.0), or push such a tag.
+# release, with TMO Studio for the desktop and for Android. Run it from the
+# Actions tab with a version tag (for example v0.1.0), or push such a tag.
 on:
   push:
     tags: ["v*"]
@@ -165,8 +165,19 @@ jobs:
           name: desktop-${{ matrix.name }}
           path: out/*
 
+  # TMO Studio for Android: a signed APK, tried on an emulator first.
+  android:
+    needs: build
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+    secrets: inherit
+
+  # Android is added when it built; without it the release still gets the
+  # desktop installers, and this run shows the Android failure.
   attach:
-    needs: [release, desktop]
+    needs: [release, desktop, android]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.desktop.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -174,6 +185,11 @@ jobs:
           pattern: desktop-*
           path: installers
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.android.result == 'success' }}
+        with:
+          name: android
+          path: installers
       - name: Add the installers to the release
         env:
           GH_TOKEN: ${{ github.token }}

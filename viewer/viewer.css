@@ -30,6 +30,9 @@
 /* English pages wait, hidden, until their text is swapped (lang.js, i18n.js). */
 .i18n-wait body { visibility: hidden; }
 html, body { height: 100%; margin: 0; }
+/* The desk scrolls, never the page: a phone would otherwise widen the page
+   to fit anything poking past its edge, and push it sideways. */
+html { overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--desk); overflow: hidden; }
 button, input, label { font: inherit; }
 button, input { color: inherit; }
@@ -400,11 +403,14 @@ a.text { display: inline-flex; align-items: center; color: inherit; }
 @media (max-width: 760px) {
   :root { --bar-h: 104px; }
   .reading { max-width: none; margin: 0 auto 40px; padding: 22px 18px 36px; box-shadow: none; }
+  /* Long lines of code wrap on a phone rather than run off the side. */
+  .reading pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .bar { flex-wrap: wrap; height: auto; min-height: var(--bar-h); padding: 8px 10px; gap: 8px; }
   .tools { order: 3; flex-basis: 100%; gap: 6px; }
-  .search { flex: 1; }
+  /* The search box takes what the buttons leave, down to a small phone. */
+  .search { flex: 1; min-width: 0; }
   .zoom-group { display: none; }
-  .search input { width: 100%; min-width: 0; }
+  .search input, .bar.tight .search input { width: 100%; min-width: 0; }
   .brand { flex: 1; }
   .side {
     position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 4;

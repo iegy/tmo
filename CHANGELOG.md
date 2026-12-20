@@ -7,6 +7,21 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## Unreleased
+
+<div dir="rtl">
+
+- **TMO Studio على أندرويد:** نفس العارض والمحرر كتطبيق أندرويد (`TMO-Studio-…-android.apk` مع كل إصدار). بيفتح ملفات `.tmo` من مدير الملفات أو من "مشاركة"، وبيحفظ من شاشة الحفظ بتاعة أندرويد، ومن غير إنترنت.
+- **العارض على الموبايل:** بعد فتح مستند على شاشة موبايل، الصفحة كلها كانت بتتزق لجنب وحتة منها تختفي، بسبب شريط الأدوات اللي كان أعرض من الشاشة. دلوقتي خانة البحث بتصغر على قد المساحة، وسطور الكود الطويلة بتتلف.
+
+</div>
+
+TMO Studio for Android: the same viewer and editor as an Android app
+(`TMO-Studio-…-android.apk` with each release). It opens `.tmo` files from a
+file manager or from Share, saves through Android's save screen, and works
+offline. On a phone, the viewer no longer slides sideways after a document
+opens: the toolbar fits the screen and long lines of code wrap.
+
 ## v1.0.1
 
 <div dir="rtl">

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["tmo"],
+        "name": "TMO document",
+        "description": "TMO document",
+        "mimeType": "application/x-tmo",
+        "androidIntentActionFilters": ["view", "send"]
+      },
+      {
+        "ext": ["tmo"],
+        "name": "TMO document",
+        "description": "TMO document",
+        "mimeType": "application/octet-stream",
+        "androidIntentActionFilters": ["view", "send"]
+      }
+    ]
+  }
+}
