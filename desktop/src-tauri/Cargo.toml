@@ -4,7 +4,7 @@
 [package]
 name = "tmo-desktop"
 description = "TMO Studio for the desktop and Android: the viewer and the editor in a window of their own, opening .tmo files"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Mohammed Hussein <https://iegy.net>"]

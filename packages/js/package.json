@@ -1,6 +1,6 @@
 {
   "name": "@iegy/tmo",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Read, verify, draw, convert and create TMO (.tmo) documents: an open, Arabic-first replacement for PDF",
   "license": "Apache-2.0",
   "author": "Mohammed Hussein (https://iegy.net)",
