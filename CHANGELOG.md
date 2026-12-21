@@ -7,6 +7,26 @@ SPDX-License-Identifier: Apache-2.0
 
 Each version's section is also its release notes on GitHub.
 
+## v1.0.3
+
+<div dir="rtl">
+
+- **المحرر بقى سريع:** في المستندات الطويلة المحرر كان بيعلّق بعد كل وقفة في الكتابة (مستند 98 صفحة: 9 ثواني على الكمبيوتر، وعلى أندرويد الصفحة كانت بتموت). دلوقتي الصفحات بتتجهّز في الخلفية وبيترسم بس اللي على الشاشة، فالكتابة مابتقفش خالص.
+- **المستندات:** كل اللي بتكتبه بيتحفظ في المتصفح، وزرار «المستندات» بيعمل مستند جديد أو يفتح واحد قديم. فتح ملف مابقاش يمسح المستند اللي كنت فيه.
+- **الحفظ زي Word:** أول مرة «حفظ» بيسألك المكان، وبعدها بيحفظ في نفس الملف، ومعاه «حفظ باسم…». ده في التطبيق وفي Chrome وEdge على الكمبيوتر؛ في المتصفحات التانية الحفظ بينزّل نسخة زي الأول.
+- **عدد الكلمات** في شريط الحالة، وعدد الكلمات المحددة.
+- **الكتابة على الموبايل:** خيارات الملف بقت في قايمة، والكتابة بتبدأ تحت الشريط على طول.
+
+</div>
+
+The editor no longer stalls on long documents: pages are set in the
+background and only those on screen are drawn. Everything written in the
+editor is kept in the browser, with a Documents list to start a new
+document or open an earlier one. Save asks where the first time and then
+saves into the same file (the app, and Chrome and Edge on a computer), with
+Save as… beside it. The status line counts words, and on a phone the file
+options fold into a menu so writing starts right under the top bar.
+
 ## v1.0.2
 
 <div dir="rtl">
