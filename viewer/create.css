@@ -33,6 +33,7 @@ a.text { display: inline-flex; align-items: center; color: inherit; text-decorat
 #fontName { font-weight: 600; }
 
 .modes { display: none; }
+.create .more { display: none; }
 
 /* ---------- Studio ---------- */
 .studio {
@@ -125,6 +126,20 @@ dialog.lock::backdrop { background: rgba(2, 58, 70, .35); }
 
 /* ---------- Page setup ---------- */
 dialog.setup { width: min(94vw, 460px); }
+dialog.docs { width: min(94vw, 460px); }
+.docs ul { list-style: none; margin: 12px 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.docs li { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--chrome-line); }
+.docs li:first-child { border-top: 0; }
+.docs .doc-open {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 10px 8px; border: 0; background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; border-radius: 8px;
+}
+.docs .doc-open:hover { background: var(--side); }
+.docs .doc-open bdi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.docs .doc-open small { color: var(--ink-soft); font-size: 12px; }
+.docs li.current .doc-open small { color: var(--ink); }
+.docs .doc-del { flex: none; }
+.docs .doc-del svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .setup fieldset { border: 1px solid var(--chrome-line); border-radius: 10px; margin: 0 0 12px; padding: 8px 12px 4px; }
 .setup legend { font-size: 13.5px; color: var(--ink-soft); padding: 0 4px; }
 .setup .cols4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -157,11 +172,50 @@ dialog.setup { width: min(94vw, 460px); }
   .field select { font-size: 14px; }
 }
 @media (max-width: 760px) {
-  .create .tools { flex-wrap: wrap; }
-  .modes { display: flex; order: -1; flex-basis: 100%; gap: 4px; }
+  /* A phone, as in a word processor's phone app: one short bar on top, one
+     row of formatting buttons that scrolls sideways, and the rest of the
+     screen to write on. The file's settings and exports are behind the
+     menu button, with the title, the author and the language. */
+  .create .bar { height: auto; min-height: 52px; gap: 8px; padding: 6px 10px; flex-wrap: wrap; }
+  .create .brand { flex: none; align-self: flex-start; padding-top: 6px; }
+  .create .brand .name { display: none; }
+  .create .mark { font-size: 0; gap: 0; }
+  .create .tools { flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .modes { display: flex; flex: 1; gap: 4px; min-width: 0; }
   .modes button {
-    flex: 1; height: 34px; border: 1px solid var(--chrome-line); background: var(--paper);
-    border-radius: 8px; font-size: 14px; cursor: pointer;
+    flex: 1; height: 38px; border: 1px solid var(--chrome-line); background: var(--paper);
+    border-radius: 8px; font-size: 14px; cursor: pointer; min-width: 0;
+  }
+  .create .more {
+    display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
+    border: 1px solid var(--chrome-line); border-radius: 8px; background: var(--paper); cursor: pointer;
+  }
+  .create .more svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .create .more[aria-expanded="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .create #saveBtn { height: 40px; padding: 0 12px; }
+  body.create:not(.menu-open) .tools > :not(.modes):not(.more):not(#saveBtn) { display: none; }
+  body.create:not(.menu-open) .meta-row, body.create:not(.menu-open) .credit { display: none; }
+  body.create.menu-open .tools { padding-bottom: 4px; }
+  /* The menu starts on a line of its own, under the bar's buttons. */
+  body.create.menu-open .tools::after { content: ""; order: 1; flex-basis: 100%; }
+  body.create.menu-open .tools > .field, body.create.menu-open .tools > .text {
+    order: 2; flex: 1 1 30%; justify-content: center; min-height: 40px;
+    border: 1px solid var(--chrome-line); border-radius: 8px; background: var(--paper);
+  }
+  body.create.menu-open .tools > .field { flex-basis: 45%; font-size: 13.5px; }
+  body.create.menu-open .tools > .field select { flex: 1; border: 0; }
+  body.create.menu-open .tools > .font-field { flex-basis: 100%; }
+  .create .fmt {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none; padding: 4px 6px; gap: 0;
+  }
+  .create .fmt::-webkit-scrollbar { display: none; }
+  .create .fmt .grp { flex: none; }
+  .create .fmt button { height: 40px; min-width: 40px; }
+  .create .fmt select { height: 40px; }
+  .create .wys {
+    width: 100%; margin: 0; padding: 14px 16px 40vh; box-shadow: none; border-radius: 0;
+    font-size: 17px; align-self: stretch;
   }
   .modes button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
   .spacer { display: none; }
@@ -169,7 +223,8 @@ dialog.setup { width: min(94vw, 460px); }
   .write, .preview { min-width: 0; }
   .studio[data-mode="write"] .preview, .studio[data-mode="preview"] .write { display: none; }
   .meta-row { padding: 10px 10px 0; flex-wrap: wrap; }
-  .meta-row .import { flex: 1 0 100%; justify-content: center; }
+  .meta-row #title, .meta-row #author { flex: 1 1 100%; }
+  .meta-row .import { flex: 1 1 40%; justify-content: center; }
   .fmt { padding: 6px 6px; }
   #src { padding: 14px 14px 40px; font-size: 17px; }
   .preview { padding: 0 10px 30px; }

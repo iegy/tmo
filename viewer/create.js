@@ -15,7 +15,8 @@ import { handOff, takeHandOff } from "./handoff.js";
 import { treeToDom, domToTree, lockedNode, showPicture, cssColor } from "./tree.js";
 import { makeHistory } from "./history.js";
 import * as grid from "./tables.js";
-import { isDesktop, saveFile } from "./desktop.js";
+import { isDesktop, saveFile, saveAgain } from "./desktop.js";
+import * as library from "./library.js";
 import { EN, L, LOCALE, translatePage, languageLink } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -104,6 +105,10 @@ const state = {
 
 async function start() {
   const legacy = restoreDraft();
+  if (!state.docId) state.docId = library.newId();
+  library.getFile(state.docId).then((handle) => {
+    if (handle && !state.target) state.target = { handle, name: handle.name };
+  }, () => {});
   try {
     state.visual = localStorage.getItem(EDITOR_KEY) !== "md";
   } catch {
@@ -414,9 +419,50 @@ function built(bytes, sizes, gen, doc, asked = []) {
   if (layout.here) layout.here.free();
   layout.here = doc || null;
   placeSheets();
-  const pages = EN ? `${n(state.pages)} page${state.pages === 1 ? "" : "s"}` : state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
-  setStatus([pages, sizeText(bytes.length), L("الخط مدمج جوه الملف", "font embedded in the file")]);
+  state.words = countWords(state.tree);
+  showFacts();
 }
+
+// ---------------------------------------------------------------- word count
+
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’_-]*/gu;
+const wordsIn = (text) => (text.match(WORD) || []).length;
+
+/** The words written: the text of every block, without equations,
+ *  drawings or form fields. */
+function countWords(tree) {
+  let count = 0;
+  const walk = (v) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") {
+      if (v.type === "math" || v.type === "drawing" || v.type === "field") return;
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "text" && typeof x === "string") count += wordsIn(x);
+        else if (typeof x === "object") walk(x);
+      }
+    }
+  };
+  walk(tree);
+  return count;
+}
+
+const wordsText = (c) => EN ? `${n(c)} word${c === 1 ? "" : "s"}` : c === 1 ? "كلمة واحدة" : c === 2 ? "كلمتان" : c >= 3 && c <= 10 ? `${n(c)} كلمات` : `${n(c)} كلمة`;
+
+/** The status line: pages, words (those selected too, as in a word
+ *  processor), and the file's size. */
+function showFacts() {
+  if (state.stale || !state.bytes) return;
+  const pages = EN ? `${n(state.pages)} page${state.pages === 1 ? "" : "s"}` : state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
+  const sel = getSelection();
+  const picked = state.visual && sel.rangeCount && !sel.isCollapsed && wys.contains(sel.anchorNode) ? wordsIn(sel.toString()) : 0;
+  const words = picked ? L(`${n(picked)} من ${n(state.words)} كلمة`, `${n(picked)} of ${n(state.words)} words`) : wordsText(state.words);
+  setStatus([pages, words, sizeText(state.bytes.length), L("الخط مدمج جوه الملف", "font embedded in the file")]);
+}
+let factsTimer = 0;
+document.addEventListener("selectionchange", () => {
+  clearTimeout(factsTimer);
+  factsTimer = setTimeout(showFacts, 150);
+});
 
 /** The file as written now, set here if the worker has not set it yet;
  *  false when the text has a problem. */
@@ -575,25 +621,47 @@ function sizeText(bytes) {
 
 // ---------------------------------------------------------------- draft
 
+/** The document as it is kept: its text and the fields beside it. */
+function draftData() {
+  return {
+    tree: state.tree,
+    sources: state.sources,
+    page: state.page,
+    kept: state.kept,
+    id: state.docId,
+    title: $("title").value,
+    author: $("author").value,
+    paper: $("paper").value,
+    dir: $("dir").value,
+  };
+}
+
 function saveDraft() {
   // Text from a file that was locked with a password stays in this page
   // only: it is never written to the browser's storage, and the draft kept
   // from before is left as it was.
   if (state.private || !state.tree) return;
   try {
-    localStorage.setItem(DRAFT, JSON.stringify({
-      tree: state.tree,
-      sources: state.sources,
-      page: state.page,
-      kept: state.kept,
-      title: $("title").value,
-      author: $("author").value,
-      paper: $("paper").value,
-      dir: $("dir").value,
-    }));
+    localStorage.setItem(DRAFT, JSON.stringify(draftData()));
   } catch {
     // Private mode or full storage: the draft just is not kept.
   }
+  clearTimeout(state.snapTimer);
+  state.snapTimer = setTimeout(snapshot, 3000);
+}
+
+/** Puts the fields of a kept document back (the draft or one from the
+ *  documents list). */
+function applyDraft(d) {
+  $("title").value = d.title || "";
+  $("author").value = d.author || "";
+  if ([...$("paper").options].some((o) => o.value === d.paper)) $("paper").value = d.paper;
+  if (["auto", "rtl", "ltr"].includes(d.dir)) $("dir").value = d.dir;
+  state.tree = { blocks: d.tree.blocks };
+  state.sources = Array.isArray(d.sources) ? d.sources : [];
+  state.page = d.page && typeof d.page === "object" ? d.page : null;
+  state.kept = d.kept && typeof d.kept === "object" ? d.kept : null;
+  if (typeof d.id === "string") state.docId = d.id;
 }
 
 /** Restores the draft; returns its Markdown when it is an older draft. */
@@ -605,17 +673,14 @@ function restoreDraft() {
     d = null;
   }
   if (!d) return null;
+  if (d.tree && Array.isArray(d.tree.blocks)) {
+    applyDraft(d);
+    return null;
+  }
   $("title").value = d.title || "";
   $("author").value = d.author || "";
   if ([...$("paper").options].some((o) => o.value === d.paper)) $("paper").value = d.paper;
   if (["auto", "rtl", "ltr"].includes(d.dir)) $("dir").value = d.dir;
-  if (d.tree && Array.isArray(d.tree.blocks)) {
-    state.tree = { blocks: d.tree.blocks };
-    state.sources = Array.isArray(d.sources) ? d.sources : [];
-    state.page = d.page && typeof d.page === "object" ? d.page : null;
-    state.kept = d.kept && typeof d.kept === "object" ? d.kept : null;
-    return null;
-  }
   return typeof d.src === "string" ? d.src : null;
 }
 
@@ -636,7 +701,7 @@ function firstHeading() {
 async function download(data, name, type) {
   if (isDesktop) {
     try {
-      return (await saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name)) !== false;
+      return (await saveFile(data instanceof Uint8Array ? data : new Uint8Array(data), name)) != null;
     } catch (e) {
       toast(L(`تعذّر الحفظ: ${e}`, `Could not save: ${e}`), 5000);
       return false;
@@ -665,13 +730,253 @@ function needBytes() {
   return false;
 }
 
-$("saveBtn").addEventListener("click", async () => {
-  if (!needBytes()) return;
-  if (await download(state.bytes, `${baseName()}.tmo`, "application/octet-stream")) {
-    state.unsaved = false;
-    toast(L("نُزّل الملف", "File downloaded"));
+// ----------------------------------------------------------------- save
+//
+// As in a word processor: the first save asks where, and later saves go
+// into the same file without asking. That works in the app (a file picked
+// in its save dialog) and in browsers that let a page write a file the user
+// picked (Chrome and Edge on a computer). Elsewhere each save downloads a
+// copy; the document itself is kept in the browser either way (library.js).
+
+const canPick = isDesktop || typeof window.showSaveFilePicker === "function";
+
+/** Writes the file into `state.target`; false when that cannot be done. */
+async function saveInPlace(bytes) {
+  const t = state.target;
+  try {
+    if (t.number) {
+      await saveAgain(bytes, t.number);
+      return true;
+    }
+    if (t.handle) {
+      const ok = (await t.handle.queryPermission({ mode: "readwrite" })) === "granted"
+        || (await t.handle.requestPermission({ mode: "readwrite" })) === "granted";
+      if (!ok) return false;
+      const w = await t.handle.createWritable();
+      await w.write(bytes);
+      await w.close();
+      return true;
+    }
+  } catch {
+    // Gone, moved or no longer allowed: ask where instead.
   }
+  return false;
+}
+
+/** Asks where to save, and saves there; the file is the document's from
+ *  now on. False when the user cancelled. */
+async function saveAsk(bytes) {
+  const name = `${baseName()}.tmo`;
+  if (isDesktop) {
+    try {
+      const number = await saveFile(bytes, name);
+      if (number == null) return false;
+      state.target = { number, name };
+      return true;
+    } catch (e) {
+      toast(L(`تعذّر الحفظ: ${e}`, `Could not save: ${e}`), 5000);
+      return false;
+    }
+  }
+  if (typeof window.showSaveFilePicker === "function") {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "TMO", accept: { "application/x-tmo": [".tmo"] } }] });
+    } catch (e) {
+      if (e && e.name === "AbortError") return false;
+      return download(bytes, name, "application/octet-stream");
+    }
+    state.target = { handle, name: handle.name };
+    library.putFile(state.docId, state.private ? null : handle).catch(() => {});
+    return saveInPlace(bytes);
+  }
+  return download(bytes, name, "application/octet-stream");
+}
+
+async function save(ask) {
+  if (!needBytes()) return;
+  const bytes = state.bytes;
+  const done = (!ask && state.target && (await saveInPlace(bytes))) || (await saveAsk(bytes));
+  if (!done) return;
+  state.unsaved = false;
+  snapshot();
+  toast(state.target
+    ? L(`اتحفظ في «${state.target.name}»`, `Saved in “${state.target.name}”`)
+    : L("نُزّل الملف", "File downloaded"));
+}
+
+$("saveBtn").addEventListener("click", () => save(false));
+$("saveAsBtn").addEventListener("click", () => save(true));
+if (canPick) {
+  $("saveBtn").textContent = L("حفظ", "Save");
+  $("saveBtn").title = L("حفظ (Ctrl+S): أول مرة بتختار مكانه، وبعدها بيتحفظ في نفس الملف", "Save (Ctrl+S): the first time you choose where; after that it saves into the same file");
+} else {
+  $("saveAsBtn").hidden = true;
+}
+
+// ------------------------------------------------------------ documents
+//
+// Every document written here is kept in the browser (library.js), so
+// starting a new one or opening a file never loses the one before: it is
+// in the documents list. A locked file's text is never kept.
+
+// The pictures and attached files last written for the open document, to
+// write them again only when they change.
+let keptMedia = null;
+
+/** What the documents list calls the open document. */
+function docTitle() {
+  const first = state.tree.blocks.find((b) => Array.isArray(b.content) && b.content.some((x) => typeof x.text === "string" && x.text.trim()));
+  const words = first ? first.content.map((x) => x.text || "").join("").trim() : "";
+  return $("title").value.trim() || firstHeading() || words.slice(0, 60) || L("مستند من غير عنوان", "Untitled document");
+}
+
+/** Keeps the open document in the documents list (now). */
+async function snapshot() {
+  clearTimeout(state.snapTimer);
+  state.snapTimer = null;
+  if (state.private || !state.tree || isUntouched()) return;
+  const used = usedImages();
+  const images = [...state.images].filter(([name]) => used.has(name));
+  const same = keptMedia && keptMedia.id === state.docId
+    && keptMedia.images.length === images.length
+    && keptMedia.images.every(([name, img], i) => name === images[i][0] && img === images[i][1])
+    && keptMedia.attachments.length === state.attachments.length
+    && keptMedia.attachments.every((a, i) => a === state.attachments[i]);
+  const media = same ? undefined : { id: state.docId, images, attachments: [...state.attachments] };
+  try {
+    await library.putDoc({ ...draftData(), title: docTitle(), updated: Date.now() }, media);
+    if (media) keptMedia = media;
+  } catch {
+    // Private mode or full storage: the list just does not get it.
+  }
+}
+
+/** Before the editor gets another document: keeps the open one, or, when
+ *  it cannot be kept (a locked file), asks. False to stay. */
+async function leaveDoc() {
+  if (state.private && state.unsaved) {
+    return confirm(L("المستند ده جه من ملف مقفول بكلمة سر، ومش بيتحفظ في المتصفح. لو كمّلت من غير ما تحفظه، التعديلات هتضيع. نكمّل؟", "This document came from a locked file and is not kept in the browser. If you go on without saving it, your edits are lost. Continue?"));
+  }
+  if (state.timer) rebuild();
+  await snapshot();
+  await saveImages();
+  return true;
+}
+
+/** Gives the editor a document of its own: a new id and no file yet. */
+function freshDoc() {
+  state.docId = library.newId();
+  state.target = null;
+  keptMedia = null;
+}
+
+/** Shows the document that is now in `state` (after the fields and tree
+ *  were set). */
+function showDoc() {
+  setEditor(state.visual || !markdownKeeps());
+  state.dirty = false;
+  state.unsaved = false;
+  rebuild();
+  saveImages();
+}
+
+async function newDoc() {
+  if (!(await leaveDoc())) return;
+  newDocument();
+  freshDoc();
+  state.images.clear();
+  feedImages();
+  for (const id of ["title", "author"]) $(id).value = "";
+  state.tree = { blocks: [{ type: "paragraph", content: [] }] };
+  state.sources = [];
+  showDoc();
+  if (state.visual) wys.focus();
+}
+
+async function openDoc(id) {
+  if (id === state.docId) return;
+  if (!(await leaveDoc())) return;
+  let d;
+  try {
+    d = await library.getDoc(id);
+  } catch {
+    d = null;
+  }
+  if (!d || !d.tree || !Array.isArray(d.tree.blocks)) {
+    toast(L("تعذّر فتح المستند ده", "Could not open this document"));
+    return;
+  }
+  newDocument();
+  state.target = null;
+  applyDraft(d);
+  state.images.clear();
+  for (const [name, img] of d.media.images) state.images.set(name, img);
+  feedImages();
+  state.attachments = d.media.attachments || [];
+  keepExtras();
+  keptMedia = { id, images: d.media.images, attachments: state.attachments.slice() };
+  library.getFile(id).then((handle) => {
+    if (handle && state.docId === id) state.target = { handle, name: handle.name };
+  }, () => {});
+  showDoc();
+}
+
+// The list, newest first, with the open document marked.
+async function showDocs() {
+  const list = $("docsList");
+  list.textContent = "";
+  let docs = [];
+  try {
+    await snapshot();
+    docs = await library.listDocs();
+  } catch {
+    docs = [];
+  }
+  $("docsEmpty").hidden = docs.length > 0;
+  const when = new Intl.DateTimeFormat(L("ar-EG", "en"), { dateStyle: "medium", timeStyle: "short" });
+  for (const d of docs) {
+    const li = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "doc-open";
+    const title = document.createElement("bdi");
+    title.textContent = d.title || L("مستند من غير عنوان", "Untitled document");
+    const time = document.createElement("small");
+    time.textContent = d.id === state.docId ? L("مفتوح دلوقتي", "Open now") : when.format(d.updated);
+    open.append(title, time);
+    open.addEventListener("click", () => {
+      $("docsDlg").close();
+      openDoc(d.id);
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "icon doc-del";
+    del.title = L(`امسح «${title.textContent}»`, `Delete “${title.textContent}”`);
+    del.setAttribute("aria-label", del.title);
+    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
+    del.hidden = d.id === state.docId;
+    del.addEventListener("click", async () => {
+      if (!confirm(L(`المستند «${title.textContent}» هيتمسح من المتصفح. الملفات اللي حفظتها منه مش هتتمسح. نكمّل؟`, `“${title.textContent}” will be deleted from the browser. Files you saved from it are not deleted. Continue?`))) return;
+      await library.deleteDoc(d.id).catch(() => {});
+      li.remove();
+      $("docsEmpty").hidden = list.children.length > 0;
+    });
+    if (d.id === state.docId) li.className = "current";
+    li.append(open, del);
+    list.append(li);
+  }
+}
+
+$("docsBtn").addEventListener("click", async () => {
+  await showDocs();
+  $("docsDlg").showModal();
 });
+$("docsNew").addEventListener("click", () => {
+  $("docsDlg").close();
+  newDoc();
+});
+$("docsClose").addEventListener("click", () => $("docsDlg").close());
 
 // Printing: the pages as they are in the preview, each at its paper size,
 // with nothing added by the browser (see print.js).
@@ -953,10 +1258,12 @@ async function loadImport(file, kind = importKind(file)) {
   } finally {
     clearTimeout(reading);
   }
-  if (!isUntouched() && !confirm(L(`المستند اللي في المحرر هيتبدّل بمحتوى ملف ${name}. نكمّل؟`, `The document in the editor will be replaced by the ${name} file. Continue?`))) {
+  // The document in the editor stays in the documents list.
+  if (!(await leaveDoc())) {
     hideToast();
     return;
   }
+  freshDoc();
   // A locked file's text and pictures stay out of the browser's storage.
   state.private = doc.source === "tmo-file" && doc.encrypted;
   state.images.clear();
@@ -1052,8 +1359,9 @@ writeArea.addEventListener("drop", async (e) => {
     loadImport(file);
   } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
     const text = await file.text();
-    if (!isUntouched() && !confirm(L("المستند اللي في المحرر هيتبدّل بمحتوى الملف. نكمّل؟", "The document in the editor will be replaced by the file. Continue?"))) return;
+    if (!(await leaveDoc())) return;
     newDocument();
+    freshDoc();
     fromMarkdown(text);
     setEditor(state.visual);
     state.unsaved = true;
@@ -1166,15 +1474,21 @@ function openDb() {
   });
 }
 
+/** The names of the pictures the text uses. */
+function usedImages() {
+  const used = new Set(state.sources);
+  if (state.visual) wys.querySelectorAll("img[data-src]").forEach((i) => used.add(i.dataset.src));
+  else {
+    const text = $("src").value;
+    for (const name of state.images.keys()) if (text.includes(`(${name})`) || text.includes(`(<${name}>)`)) used.add(name);
+  }
+  return used;
+}
+
 async function saveImages() {
   if (state.private) return;
   try {
-    const used = new Set(state.sources);
-    if (state.visual) wys.querySelectorAll("img[data-src]").forEach((i) => used.add(i.dataset.src));
-    else {
-      const text = $("src").value;
-      for (const name of state.images.keys()) if (text.includes(`(${name})`) || text.includes(`(<${name}>)`)) used.add(name);
-    }
+    const used = usedImages();
     const db = await openDb();
     const tx = db.transaction(DB.store, "readwrite");
     const store = tx.objectStore(DB.store);
@@ -1195,6 +1509,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "hidden") return;
   if (state.timer) rebuild();
   saveImages();
+  snapshot();
 });
 
 async function restoreImages() {
@@ -2042,6 +2357,15 @@ function setMode(mode) {
   $("modeWrite").setAttribute("aria-selected", String(mode === "write"));
   $("modePreview").setAttribute("aria-selected", String(mode === "preview"));
 }
+// On a phone the file's settings and exports are behind one button.
+function setMenu(open) {
+  document.body.classList.toggle("menu-open", open);
+  $("moreBtn").setAttribute("aria-expanded", String(open));
+}
+$("moreBtn").addEventListener("click", () => setMenu(!document.body.classList.contains("menu-open")));
+for (const id of ["modeWrite", "modePreview", "wys", "src"]) $(id).addEventListener("focus", () => setMenu(false));
+$("modeWrite").addEventListener("click", () => setMenu(false));
+$("modePreview").addEventListener("click", () => setMenu(false));
 $("modeWrite").addEventListener("click", () => setMode("write"));
 $("modePreview").addEventListener("click", () => setMode("preview"));
 

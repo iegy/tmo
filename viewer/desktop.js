@@ -10,11 +10,18 @@ const tauri = typeof window !== "undefined" ? window.__TAURI__ : null;
 
 export const isDesktop = Boolean(tauri && tauri.core);
 
-/** Saves `bytes` through the save dialog. Resolves to true when saved, false
- *  when the user cancelled. */
+/** Saves `bytes` through the save dialog. Resolves to a number to save into
+ *  the same file again with `saveAgain`, or null when the user cancelled. */
 export async function saveFile(bytes, name) {
   return tauri.core.invoke("save_file", bytes, {
     headers: { "x-file-name": encodeURIComponent(name) },
+  });
+}
+
+/** Saves `bytes` into the file `saveFile` gave `number` for, without asking. */
+export async function saveAgain(bytes, number) {
+  return tauri.core.invoke("save_again", bytes, {
+    headers: { "x-file": String(number) },
   });
 }
 

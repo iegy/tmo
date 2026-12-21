@@ -470,7 +470,7 @@ function missingRequired() {
 async function download(bytes, type, name) {
   if (isDesktop) {
     try {
-      return (await saveFile(bytes, name)) !== false;
+      return (await saveFile(bytes, name)) != null;
     } catch (e) {
       toast(L(`تعذّر الحفظ: ${e}`, `Could not save: ${e}`), 5000);
       return false;

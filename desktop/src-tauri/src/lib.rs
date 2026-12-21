@@ -8,25 +8,28 @@
 //! four small things the browser cannot:
 //!
 //! - it is what `.tmo` files open with, and hands those files to the page;
-//! - it saves files through the system's save dialog;
+//! - it saves files through the system's save dialog, and again into a
+//!   file saved that way, without asking, as a word processor does;
 //! - it opens web and mail links in the user's own browser;
 //! - on the desktop, it keeps one window: opening a second file uses the
 //!   first one.
 //!
 //! The page can read only files the user chose (opened with the app or
-//! picked in a dialog), never other paths, and runs no code from them.
+//! picked in a dialog), never other paths, and runs no code from them. It
+//! can write only files the user picked in the save dialog, and knows them
+//! by a number, not by their path.
 //!
 //! On Android, files come as `content://` links rather than paths; they are
 //! read and written through the file system plugin, which asks Android for
 //! them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 /// The most a `.tmo` file may weigh for the page to read it.
@@ -38,6 +41,9 @@ struct Opened {
     pending: Mutex<Vec<String>>,
     /// Every file the user opened; the only ones the page may read.
     allowed: Mutex<HashSet<String>>,
+    /// Files the user picked in the save dialog since the app started, by
+    /// the number the page knows them by: the only ones it may write.
+    saved: Mutex<HashMap<u32, FilePath>>,
 }
 
 fn is_tmo(path: &str) -> bool {
@@ -112,14 +118,11 @@ fn read_file(app: AppHandle, path: String, state: State<Opened>) -> Result<Respo
     Ok(Response::new(bytes))
 }
 
-/// Saves the bytes the page sends through the system's save dialog.
-/// The suggested name comes in the `x-file-name` header, percent-encoded.
-/// Returns false when the user cancelled.
-#[tauri::command]
-async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String> {
-    let bytes: std::borrow::Cow<[u8]> = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.into(),
-        // Android's web view hands the bytes over as a list of numbers.
+/// The bytes the page sends: raw, or (from Android's web view) a list of
+/// numbers.
+fn body(request: &Request<'_>) -> Result<Vec<u8>, String> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
         InvokeBody::Json(list) => list
             .as_array()
             .and_then(|list| {
@@ -127,9 +130,41 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String>
                     .map(|n| n.as_u64().and_then(|n| u8::try_from(n).ok()))
                     .collect::<Option<Vec<u8>>>()
             })
-            .ok_or("no data")?
-            .into(),
-    };
+            .ok_or_else(|| "no data".to_string()),
+    }
+}
+
+/// Writes `bytes` over the file at `target`.
+fn write_to(app: &AppHandle, target: FilePath, bytes: &[u8]) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use std::io::Write;
+        use tauri_plugin_fs::{FsExt, OpenOptions};
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        let mut file = app.fs().open(target, options).map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        let path = target.into_path().map_err(|e| e.to_string())?;
+        std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Saves the bytes the page sends through the system's save dialog.
+/// The suggested name comes in the `x-file-name` header, percent-encoded.
+/// Returns the number to save into the same file again with
+/// [`save_again`], or nothing when the user cancelled.
+#[tauri::command]
+async fn save_file(
+    app: AppHandle,
+    request: Request<'_>,
+    state: State<'_, Opened>,
+) -> Result<Option<u32>, String> {
+    let bytes = body(&request)?;
     let name = request
         .headers()
         .get("x-file-name")
@@ -151,23 +186,38 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String>
         dialog.add_filter("TMO", &["application/octet-stream"])
     };
     let Some(target) = dialog.blocking_save_file() else {
-        return Ok(false);
+        return Ok(None);
     };
-    #[cfg(target_os = "android")]
-    {
-        use std::io::Write;
-        use tauri_plugin_fs::{FsExt, OpenOptions};
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        let mut file = app.fs().open(target, options).map_err(|e| e.to_string())?;
-        file.write_all(&bytes).map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let path = target.into_path().map_err(|e| e.to_string())?;
-        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
-    }
-    Ok(true)
+    write_to(&app, target.clone(), &bytes)?;
+    let mut saved = state.saved.lock().map_err(|e| e.to_string())?;
+    let number = saved.len() as u32 + 1;
+    saved.insert(number, target);
+    Ok(Some(number))
+}
+
+/// Saves the bytes the page sends into a file saved through the dialog
+/// before, by its number (the `x-file` header).
+#[tauri::command]
+async fn save_again(
+    app: AppHandle,
+    request: Request<'_>,
+    state: State<'_, Opened>,
+) -> Result<(), String> {
+    let bytes = body(&request)?;
+    let number: u32 = request
+        .headers()
+        .get("x-file")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .ok_or("no file")?;
+    let target = state
+        .saved
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get(&number)
+        .cloned()
+        .ok_or("this file was not saved by the user")?;
+    write_to(&app, target, &bytes)
 }
 
 /// Opens a web or mail link in the user's own browser or mail program.
@@ -229,6 +279,7 @@ pub fn run() {
             take_pending,
             read_file,
             save_file,
+            save_again,
             open_link
         ])
         .build(tauri::generate_context!())

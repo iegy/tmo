@@ -4,7 +4,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="author" content="Mohammed Hussein (محمد حسين), https://iegy.net">
 <meta name="copyright" content="© 2026 Mohammed Hussein">
 <title data-en="Write a TMO document">إنشاء مستند TMO</title>
@@ -67,6 +67,8 @@
     <button class="text" id="printBtn" title="طباعة (Ctrl+P)" data-en-title="Print (Ctrl+P)" data-en="Print">طباعة</button>
     <button class="text" id="pdfBtn">PDF</button>
     <button class="text" id="lockBtn" data-en="Locked copy">مقفول بكلمة سر</button>
+    <button class="text" id="saveAsBtn" type="button" title="حفظ نسخة في ملف تاني" data-en-title="Save a copy in another file" data-en="Save as…">حفظ باسم…</button>
+    <button class="icon more" id="moreBtn" type="button" aria-expanded="false" aria-controls="studio" title="الملف: الورق والاتجاه والخط والعنوان والتصدير" data-en-title="File: paper, direction, font, title and export" aria-label="خيارات الملف" data-en-aria-label="File options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <button class="primary small" id="saveBtn" title="تنزيل ملف .tmo (Ctrl+S)" data-en-title="Download the .tmo file (Ctrl+S)" data-en="Download">تنزيل الملف</button>
   </div>
 </header>
@@ -76,6 +78,10 @@
     <div class="meta-row">
       <input id="title" type="text" placeholder="العنوان (لو سبته فاضي: أول عنوان في النص)" data-en-placeholder="Title (left empty: the first heading)" aria-label="العنوان" data-en-aria-label="Title">
       <input id="author" type="text" placeholder="الكاتب" data-en-placeholder="Author" aria-label="الكاتب" data-en-aria-label="Author">
+      <button class="import" id="docsBtn" type="button" title="مستند جديد، أو مستند كتبته قبل كده" data-en-title="A new document, or one you wrote before">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
+        <span data-en="Documents">المستندات</span>
+      </button>
       <button class="import" id="wordBtn" type="button" title="افتح ملف .tmo أو Word ‎(.docx)‎ أو PDF أو صفحة HTML واشتغل عليه هنا (أو اسحبه وأفلته على المحرر)" data-en-title="Open a .tmo, Word (.docx), PDF or HTML file and work on it here (or drag it onto the editor)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13l1.2 4 1.8-4 1.8 4L15 13"/></svg>
         <span data-en="Open file">فتح ملف</span>
@@ -213,6 +219,17 @@
       <button class="text" type="button" id="openCancel" data-en="Cancel">إلغاء</button>
     </div>
   </form>
+</dialog>
+
+<dialog class="lock docs" id="docsDlg" aria-labelledby="docsTitle">
+  <h2 id="docsTitle" data-en="Documents">المستندات</h2>
+  <p data-en="Everything you write here is kept in this browser on this device. Saved files are not affected.">كل اللي بتكتبه هنا بيتحفظ في المتصفح ده على جهازك. الملفات اللي حفظتها مش بتتأثر.</p>
+  <button class="primary small" type="button" id="docsNew" data-en="New document">مستند جديد</button>
+  <ul id="docsList"></ul>
+  <p id="docsEmpty" data-en="No documents yet.">لسه مفيش مستندات.</p>
+  <div class="dlg-actions">
+    <button class="text" type="button" id="docsClose" data-en="Close">قفل</button>
+  </div>
 </dialog>
 
 <dialog class="lock setup" id="setupDlg" aria-labelledby="setupTitle">
