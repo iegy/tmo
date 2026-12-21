@@ -12,6 +12,8 @@ on:
       - "desktop/**"
       - "viewer/desktop.js"
       - "viewer/app.js"
+      - "viewer/create.js"
+      - "viewer/layout-worker.js"
       - ".github/workflows/android.yml"
       - ".github/android/**"
   workflow_dispatch:

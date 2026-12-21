@@ -112,7 +112,8 @@ async function start() {
   try {
     await init();
     state.defaultFont = await fetchFont();
-    state.builder = new TmoBuilder(state.defaultFont, undefined);
+    startWorker();
+    state.builder = new Builder(state.defaultFont, undefined);
     await restoreImages();
     // A draft from before the editor kept the tree is Markdown.
     if (!state.tree) fromMarkdown(legacy ?? STARTER);
@@ -225,6 +226,81 @@ function markdownKeeps() {
 }
 
 // ---------------------------------------------------------------- build
+//
+// The pages are set in a worker (layout-worker.js), so the page you type on
+// never waits for them, and only the pages near the screen are drawn. A
+// save, print or export that needs the file before the worker has it sets
+// it here at once. Without the worker (it failed to start, or broke), all
+// of it happens here.
+
+/** The builder: one here, and the same one in the worker, kept in step. */
+class Builder {
+  constructor(defaultFont, userFont) {
+    this.here = new TmoBuilder(defaultFont, userFont);
+    toWorker({ op: "reset", defaultFont, userFont: userFont ?? null });
+  }
+  addFont(data) {
+    const family = this.here.addFont(data);
+    toWorker({ op: "font", data });
+    return family;
+  }
+  setImage(name, data, width) {
+    const ok = this.here.setImage(name, data, width);
+    if (ok) toWorker({ op: "image", name, data, width });
+    return ok;
+  }
+  keep(kept) {
+    this.here.keep(kept);
+    toWorker({ op: "keep", kept });
+  }
+  keepAttachment(name, mime, description, data) {
+    this.here.keepAttachment(name, mime, description, data);
+    toWorker({ op: "attach", name, mime, description, data });
+  }
+  buildTree(...args) {
+    return this.here.buildTree(...args);
+  }
+  free() {
+    this.here.free();
+  }
+}
+
+const layout = {
+  worker: null,
+  busy: false, // a build is in the worker
+  again: false, // and another is wanted when it is done
+  gen: 0, // the latest build asked for
+  shownGen: -1, // the build whose pages are on screen
+  sizes: [], // [width, height] of each page of the shown build
+  svgs: [], // the SVG of each page drawn for the shown build
+  drawn: [], // the SVG each sheet shows now
+  here: null, // the shown build when it was set here, to draw its pages
+  asked: new Set(), // pages asked of the worker for the shown build
+};
+
+function startWorker() {
+  try {
+    layout.worker = new Worker(new URL("./layout-worker.js", import.meta.url), { type: "module" });
+  } catch {
+    layout.worker = null;
+    return;
+  }
+  layout.worker.onmessage = ({ data }) => fromWorker(data);
+  layout.worker.onerror = () => dropWorker();
+}
+
+function toWorker(message) {
+  if (layout.worker) layout.worker.postMessage(message);
+}
+
+// The worker failed: from now on the pages are set here.
+function dropWorker() {
+  if (!layout.worker) return;
+  layout.worker.terminate();
+  layout.worker = null;
+  layout.busy = false;
+  if (state.builder) rebuildHere();
+}
 
 // Something was written: the pages follow once the typing pauses.
 function schedule(edited = true) {
@@ -236,69 +312,247 @@ function schedule(edited = true) {
   state.timer = setTimeout(rebuild, 300);
 }
 
+/** Reads what is written; false when it cannot be read. */
+function readNow() {
+  if (!state.dirty) return true;
+  try {
+    readEditor();
+    state.dirty = false;
+    return true;
+  } catch (e) {
+    // It stays unread: the next build tries again, and a save refuses.
+    state.stale = true;
+    setStatus(L(`في مشكلة في النص: ${e.message || e}`, `There is a problem in the text: ${e.message || e}`), true);
+    return false;
+  }
+}
+
+/** What the builder is given: the tree and the fields beside it. */
+function buildArgs() {
+  return [JSON.stringify(contentTree()), JSON.stringify(state.sources), $("paper").value, $("dir").value, $("title").value, $("author").value];
+}
+
 function rebuild() {
   clearTimeout(state.timer);
   state.timer = null;
   if (!state.builder || !state.tree) return;
-  if (state.dirty) {
-    state.dirty = false;
-    try {
-      readEditor();
-    } catch (e) {
-      state.stale = true;
-      setStatus(L(`في مشكلة في النص: ${e.message || e}`, `There is a problem in the text: ${e.message || e}`), true);
-      return;
-    }
-  }
+  if (!readNow()) return;
   saveDraft();
   fetchMissingFonts();
-  let bytes;
-  try {
-    bytes = state.builder.buildTree(JSON.stringify(contentTree()), JSON.stringify(state.sources), $("paper").value, $("dir").value, $("title").value, $("author").value);
-  } catch (e) {
-    // The last good pages stay on screen, but they are not what is written
-    // now, so nothing is saved from them.
-    state.stale = true;
-    setStatus(L(`في مشكلة في النص: ${e.message || e}`, `There is a problem in the text: ${e.message || e}`), true);
+  layout.gen++;
+  if (!layout.worker) return rebuildHere();
+  // One build at a time: on a slow phone, typing does not pile them up.
+  if (layout.busy) {
+    layout.again = true;
     return;
   }
-  state.stale = false;
-  const doc = new TmoDocument(bytes);
-  try {
-    drawPages(doc);
-    state.bytes = bytes;
-    state.pages = doc.pageCount();
-    const pages = EN ? `${n(state.pages)} page${state.pages === 1 ? "" : "s"}` : state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
-    setStatus([pages, sizeText(bytes.length), L("الخط مدمج جوه الملف", "font embedded in the file")]);
-  } finally {
-    doc.free();
+  sendBuild();
+}
+
+function sendBuild() {
+  layout.busy = true;
+  layout.again = false;
+  layout.sentPages = nearPages();
+  toWorker({ op: "build", gen: layout.gen, args: buildArgs(), pages: layout.sentPages });
+}
+
+function fromWorker(m) {
+  if (m.op === "broken") return dropWorker();
+  if (m.op === "built") {
+    layout.busy = false;
+    // A build overtaken by more typing still shows, newer than what is on
+    // screen; its file is not saved (see bytesNow).
+    if (m.error) {
+      if (m.gen === layout.gen) buildFailed(m.error);
+    } else if (m.gen > layout.shownGen) {
+      // The worker sends the pages it was asked for with the file.
+      built(m.bytes, m.sizes.map((s) => Array.from(s)), m.gen, null, layout.sentPages);
+    }
+    if (layout.again || m.gen !== layout.gen) sendBuild();
+  } else if (m.op === "pages" && m.gen === layout.shownGen) {
+    for (const [i, svg] of Object.entries(m.svgs)) layout.svgs[i] = svg;
+    paintVisible();
   }
 }
 
-function drawPages(doc) {
-  const box = $("sheets");
-  const count = doc.pageCount();
-  while (box.children.length > count) box.lastChild.remove();
+// Sets the pages here, now: without the worker, and when a save needs the
+// file before the worker has it.
+function rebuildHere() {
+  let bytes;
+  try {
+    bytes = state.builder.buildTree(...buildArgs());
+  } catch (e) {
+    buildFailed(e.message || e);
+    return false;
+  }
+  const doc = new TmoDocument(bytes);
+  const sizes = [];
+  for (let i = 0; i < doc.pageCount(); i++) sizes.push(Array.from(doc.pageSize(i)));
+  built(bytes, sizes, layout.gen, doc);
+  return true;
+}
+
+function buildFailed(message) {
+  // The last good pages stay on screen, but they are not what is written
+  // now, so nothing is saved from them.
+  state.stale = true;
+  setStatus(L(`في مشكلة في النص: ${message}`, `There is a problem in the text: ${message}`), true);
+}
+
+/** A new file is set: its pages replace the ones on screen. `doc`, when
+ *  given, draws them here; otherwise the worker does, and has already been
+ *  asked for the pages `asked`. */
+function built(bytes, sizes, gen, doc, asked = []) {
+  state.stale = false;
+  state.bytes = bytes;
+  state.bytesGen = gen;
+  state.pages = sizes.length;
+  layout.shownGen = gen;
+  layout.sizes = sizes;
+  layout.svgs = [];
+  layout.asked = new Set(asked);
+  if (layout.here) layout.here.free();
+  layout.here = doc || null;
+  placeSheets();
+  const pages = EN ? `${n(state.pages)} page${state.pages === 1 ? "" : "s"}` : state.pages === 1 ? "صفحة واحدة" : state.pages === 2 ? "صفحتان" : `${n(state.pages)} صفحات`;
+  setStatus([pages, sizeText(bytes.length), L("الخط مدمج جوه الملف", "font embedded in the file")]);
+}
+
+/** The file as written now, set here if the worker has not set it yet;
+ *  false when the text has a problem. */
+function bytesNow() {
+  if (!state.builder || !state.tree) return false;
+  if (state.timer || state.dirty) rebuild();
+  if (state.dirty) return false;
+  if (state.bytes && state.bytesGen === layout.gen && !state.stale) return true;
+  return rebuildHere();
+}
+
+// ---------------------------------------------------------------- pages on screen
+//
+// Every page has its sheet, sized like the page, but only the sheets on or
+// near the screen hold their drawing: a long document is a few pages of
+// drawing however long it is, and a sheet is drawn again only when what it
+// shows changed.
+
+const sheetsBox = $("sheets");
+const nearSheets = new Set();
+const sheetWatch = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const i = +e.target.dataset.page;
+      if (e.isIntersecting) nearSheets.add(i);
+      else nearSheets.delete(i);
+    }
+    paintVisible();
+  }, { root: document.querySelector(".preview"), rootMargin: "150% 0px" })
+  : null;
+
+/** The pages on or near the screen (all of them without the observer). */
+function nearPages() {
+  if (!sheetWatch) return [...Array(layout.sizes.length || 0).keys()];
+  return [...nearSheets].sort((a, b) => a - b);
+}
+
+/** One sheet per page, each sized like its page. */
+function placeSheets() {
+  const count = layout.sizes.length;
+  while (sheetsBox.children.length > count) {
+    const last = sheetsBox.lastChild;
+    clearSheet(sheetsBox.children.length - 1);
+    sheetWatch?.unobserve(last);
+    nearSheets.delete(+last.dataset.page);
+    last.remove();
+  }
   for (let i = 0; i < count; i++) {
-    let sheet = box.children[i];
+    let sheet = sheetsBox.children[i];
     if (!sheet) {
       sheet = document.createElement("div");
       sheet.className = "sheet";
+      sheet.dataset.page = i;
       sheet.setAttribute("aria-label", L(`صفحة ${n(i + 1)}`, `Page ${n(i + 1)}`));
-      box.append(sheet);
+      sheetsBox.append(sheet);
+      sheetWatch?.observe(sheet);
     }
-    // The SVG comes from our own renderer: paths, rects, validated colours,
-    // and images as data: URIs with escaped alt text.
-    sheet.innerHTML = doc.pageSvg(i);
-    const svg = sheet.firstElementChild;
-    svg.removeAttribute("width");
-    svg.removeAttribute("height");
-    svg.setAttribute("aria-hidden", "true");
-    for (const im of svg.querySelectorAll("image[data-block]")) {
-      const b = state.tree && findBlock(im.dataset.block);
-      if (b && b.wrap && b.wrap !== "inline") im.classList.add("movable");
-    }
+    const [w, h] = layout.sizes[i];
+    const ratio = `${w} / ${h}`;
+    if (sheet.style.aspectRatio !== ratio) sheet.style.aspectRatio = ratio;
   }
+  paintVisible();
+}
+
+/** Draws the sheets near the screen, asking the worker for any page it has
+ *  not drawn yet, and empties the ones far from it. */
+function paintVisible() {
+  const near = new Set(nearPages());
+  const missing = [];
+  for (const i of near) {
+    let svg = layout.svgs[i];
+    if (svg === undefined && layout.here) svg = layout.svgs[i] = layout.here.pageSvg(i);
+    if (svg === undefined) {
+      if (!layout.asked.has(i)) missing.push(i);
+      continue;
+    }
+    if (layout.drawn[i] !== svg) paintSheet(i, svg);
+  }
+  if (missing.length && layout.worker) {
+    missing.forEach((i) => layout.asked.add(i));
+    toWorker({ op: "draw", gen: layout.shownGen, pages: missing });
+  }
+  for (let i = 0; i < layout.drawn.length; i++) {
+    if (layout.drawn[i] && !near.has(i)) clearSheet(i);
+  }
+  // Pages far away are not kept: they are asked for again when scrolled to.
+  for (const i of Object.keys(layout.svgs)) if (!near.has(+i)) delete layout.svgs[i];
+}
+
+function paintSheet(i, svgText) {
+  const sheet = sheetsBox.children[i];
+  if (!sheet) return;
+  // A page of text is shown as a picture: the browser draws it once, and
+  // typing beside it does not make it go over thousands of letters again.
+  // A page with pictures stays a drawing, as pictures on it are dragged.
+  if (!svgText.includes("<image")) {
+    layout.drawn[i] = svgText;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.hidden = true;
+    img.src = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
+    sheet.append(img);
+    // The page it replaces stays until it is ready, so nothing blinks.
+    const show = () => {
+      if (img.parentNode !== sheet) return;
+      for (const old of [...sheet.children]) {
+        if (old === img) break;
+        if (old.tagName === "IMG") URL.revokeObjectURL(old.src);
+        old.remove();
+      }
+      img.hidden = false;
+    };
+    img.decode().then(show, show);
+    return;
+  }
+  clearSheet(i);
+  layout.drawn[i] = svgText;
+  // The SVG comes from our own renderer: paths, rects, validated colours,
+  // and images as data: URIs with escaped alt text.
+  sheet.innerHTML = svgText;
+  const svg = sheet.firstElementChild;
+  svg.removeAttribute("width");
+  svg.removeAttribute("height");
+  svg.setAttribute("aria-hidden", "true");
+  for (const im of svg.querySelectorAll("image[data-block]")) {
+    const b = state.tree && findBlock(im.dataset.block);
+    if (b && b.wrap && b.wrap !== "inline") im.classList.add("movable");
+  }
+}
+
+/** Empties a sheet, letting go of the picture it showed. */
+function clearSheet(i) {
+  const sheet = sheetsBox.children[i];
+  if (sheet) for (const img of sheet.querySelectorAll(":scope > img")) URL.revokeObjectURL(img.src);
+  if (sheet) sheet.textContent = "";
+  layout.drawn[i] = undefined;
 }
 
 // `parts` is a message, or a list of facts shown with separators.
@@ -402,8 +656,7 @@ async function download(data, name, type) {
 // Every save, print and export uses what is written now: a build still
 // waiting for the typing to pause runs first.
 function needBytes() {
-  if (state.timer) rebuild();
-  if (state.stale) {
+  if (!bytesNow() && state.stale) {
     toast(L("في مشكلة في النص (مكتوبة فوق الصفحات). صلّحها الأول، علشان الملف يطلع باللي مكتوب دلوقتي.", "There is a problem in the text (shown above the pages). Fix it first, so the file has what is written now."), 6000);
     return false;
   }
@@ -521,7 +774,7 @@ $("fontFile").addEventListener("change", async (e) => {
   if (!file) return;
   const data = new Uint8Array(await file.arrayBuffer());
   try {
-    const b = new TmoBuilder(state.defaultFont, data);
+    const b = new Builder(state.defaultFont, data);
     state.builder.free();
     state.builder = b;
     feedBuilder();
@@ -535,7 +788,7 @@ $("fontFile").addEventListener("change", async (e) => {
   }
 });
 $("fontReset").addEventListener("click", () => {
-  const b = new TmoBuilder(state.defaultFont, undefined);
+  const b = new Builder(state.defaultFont, undefined);
   state.builder.free();
   state.builder = b;
   feedBuilder();
@@ -1276,7 +1529,8 @@ function fixNesting() {
 
 // An emptied page keeps one paragraph to type in.
 function keepOneParagraph() {
-  if (wys.textContent.trim() || wys.querySelector("img,table,hr,.raw,li")) return;
+  // Block by block, so a long document stops at its first words.
+  for (const b of wys.childNodes) if (b.textContent.trim() || (b.nodeType === 1 && (b.matches("img,table,hr,.raw,li") || b.querySelector("img,table,hr,.raw,li")))) return;
   wys.innerHTML = "<p><br></p>";
   const r = document.createRange();
   r.setStart(wys.firstChild, 0);

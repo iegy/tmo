@@ -103,7 +103,7 @@ a.text { display: inline-flex; align-items: center; color: inherit; text-decorat
   width: 100%; max-width: 680px; background: var(--paper);
   box-shadow: 0 1px 2px rgba(2, 58, 70, .18), 0 6px 22px rgba(2, 58, 70, .16);
 }
-.sheet svg { display: block; width: 100%; height: auto; }
+.sheet svg, .sheet > img { display: block; width: 100%; height: auto; }
 
 /* ---------- Lock dialog ---------- */
 dialog.lock {

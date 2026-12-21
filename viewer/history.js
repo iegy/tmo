@@ -7,6 +7,9 @@
 // page instead, with where the caret was.
 
 const LIMIT = 150;
+// Copies of a long document are big: past this many characters in all, the
+// oldest go, so a phone does not run out of memory.
+const BUDGET = 16e6;
 
 /** Where the caret is, as a path of child indexes from `root`. */
 function caretOf(root) {
@@ -57,7 +60,8 @@ export function makeHistory(root, onRestore) {
     }
     stack = stack.slice(0, at + 1);
     stack.push(snap);
-    if (stack.length > LIMIT) stack.shift();
+    let size = stack.reduce((sum, x) => sum + x.html.length, 0);
+    while (stack.length > 1 && (stack.length > LIMIT || size > BUDGET)) size -= stack.shift().html.length;
     at = stack.length - 1;
   }
 
